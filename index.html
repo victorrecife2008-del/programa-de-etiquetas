@@ -446,7 +446,7 @@ const Store = (() => {
   function configPadrao() {
     return {
       ajustes: {
-        nome: '', cnpj: '', responsaveis: [], tamanhoPadrao: '60x40', impressora: '',
+        nome: '', cnpj: '', responsaveis: [], tamanhoPadrao: '60x40', impressora: '', lembreteBackup: 'semanal',
         temp: { r: '0 °C a 4 °C', c: '−18 °C ou menos', a: 'Temperatura ambiente' }
       },
       categorias: ['Carnes', 'Guarnições', 'Molhos', 'Sobremesas'],
@@ -495,6 +495,25 @@ const Store = (() => {
       localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()) }));
       podeSalvarLocal = true;
     } catch (e) { podeSalvarLocal = false; }
+    if (typeof AutoBackup !== 'undefined') AutoBackup.agendar();
+  }
+  const jsonLocal = () => JSON.stringify({ app: 'etiquetas-producao', versao: 2, exportadoEm: new Date().toISOString(),
+    dados: { config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()) } });
+  const resumoLocal = () => ({ produtos: mem.produtos.filter((p) => !p.arquivado).length, lancamentos: mem.lanc.size });
+  function substituirLocal(texto) {
+    let j;
+    try { j = JSON.parse(texto); } catch (e) { return { ok: false, erro: 'Cópia inválida.' }; }
+    const d = j && j.dados;
+    if (!d || !Array.isArray(d.produtos)) return { ok: false, erro: 'Cópia inválida.' };
+    const backupAtual = mem.config.ultimoBackup;
+    mem.config = normConfig(d.config);
+    mem.config.ultimoBackup = backupAtual;
+    mem.produtos = d.produtos;
+    mem.lanc.clear();
+    (d.lancamentos || []).forEach((l) => mem.lanc.set(l.id, completar(l)));
+    salvarLocal();
+    emitir('dados');
+    return { ok: true, produtos: d.produtos.length, lancamentos: mem.lanc.size };
   }
   function iniciarLocal() {
     modo = 'local';
@@ -778,7 +797,7 @@ const Store = (() => {
 
   return {
     CONS, UNIDADES, ALERGENICOS, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
-    iniciar, aoMudar, carregarDia, diaCarregado, pendentes,
+    iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
     config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
     calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,
     doDia, totais, porProduto, vencemHoje, maisUsados, exportar, importar, limparExemplo,
@@ -977,6 +996,64 @@ const Pdf = (() => {
   return { gerar };
 })();
 
+// Cópias automáticas no próprio aparelho: uma por dia, guarda as últimas 14.
+// Protegem contra erros (apagar algo sem querer). Não protegem contra perder o celular.
+const AutoBackup = (() => {
+  const DB = 'etiquetas-copias', STORE = 'copias', MAX = 14;
+  let timer = null;
+  const disponivel = () => typeof indexedDB !== 'undefined';
+  function abrir() {
+    return new Promise((ok, erro) => {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'dia' });
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => erro(r.error);
+    });
+  }
+  async function tx(modo, fn) {
+    const db = await abrir();
+    return new Promise((ok, erro) => {
+      const t = db.transaction(STORE, modo);
+      const res = fn(t.objectStore(STORE));
+      t.oncomplete = () => { db.close(); ok(res && 'result' in res ? res.result : undefined); };
+      t.onerror = () => { db.close(); erro(t.error); };
+    });
+  }
+  async function salvarAgora() {
+    if (!disponivel() || Store.modo !== 'local') return false;
+    const resumo = Store.resumoLocal();
+    if (!resumo.produtos && !resumo.lancamentos) return false;
+    const copia = { dia: Store.diaKey(new Date()), em: new Date().toISOString(), produtos: resumo.produtos, lancamentos: resumo.lancamentos, json: Store.jsonLocal() };
+    try {
+      await tx('readwrite', (s) => s.put(copia));
+      const todas = await listar();
+      const sobra = todas.slice(MAX);
+      if (sobra.length) await tx('readwrite', (s) => sobra.forEach((c) => s.delete(c.dia)));
+      return true;
+    } catch (e) { return false; }
+  }
+  function agendar() {
+    if (!disponivel()) return;
+    clearTimeout(timer);
+    timer = setTimeout(salvarAgora, 4000);
+  }
+  async function listar() {
+    if (!disponivel()) return [];
+    try {
+      const todas = await tx('readonly', (s) => s.getAll());
+      return (todas || []).map(({ json, ...r }) => r).sort((a, b) => b.dia.localeCompare(a.dia));
+    } catch (e) { return []; }
+  }
+  async function restaurar(dia) {
+    const c = await tx('readonly', (s) => s.get(dia));
+    if (!c) return { ok: false, erro: 'Cópia não encontrada.' };
+    await salvarAgora(); // guarda o estado atual antes de voltar
+    return Store.substituirLocal(c.json);
+  }
+  window.addEventListener('pagehide', () => { if (timer) { clearTimeout(timer); salvarAgora(); } });
+  return { agendar, salvarAgora, listar, restaurar, disponivel };
+})();
+
 // Interface: roteador, telas e ações.
 (() => {
   const S = Store, esc = Label.esc;
@@ -1155,14 +1232,14 @@ const Pdf = (() => {
     const dias = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
     const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
     const dataTxt = dias[agora.getDay()] + ', ' + agora.getDate() + ' de ' + meses[agora.getMonth()];
-    const semBackup = S.totalLancamentos > 0 && (!cfg.ultimoBackup || (Date.now() - Date.parse(cfg.ultimoBackup)) > 7 * 864e5);
+    const semBackup = backupVencido();
     const tam = cfg.ajustes.tamanhoPadrao.replace('x', '×');
     let html = '<header class="hdr"><h1><span class="sup">' + esc(dataTxt) + '</span>Etiquetas</h1></header><div class="sec">';
     if (!S.podeSalvar) html += '<div class="aviso warn" role="alert">Este navegador não está deixando o app salvar os dados. O que você fizer agora some ao fechar. Abra o app pelo link em uma aba normal do navegador.</div>';
     if (cfg.exemplo) html += '<div class="aviso info">Estes são <b>produtos de exemplo</b>, com prazos fictícios. <button class="lnk" style="min-height:0;padding:0 4px" data-a="limpar">Começar do zero</button></div>';
     if (window.__pwa && window.__pwa.podeInstalar()) html += '<div class="aviso ok" style="display:flex;gap:10px;align-items:center"><span style="flex:1">Instale o app na tela inicial para abrir como um aplicativo, mesmo sem internet.</span><button class="btn peq" style="width:auto;padding:0 16px;flex:none" data-a="instalar">Instalar</button></div>';
     else if (window.__pwa && window.__pwa.dicaIos()) html += '<div class="aviso info">Para instalar no iPhone: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</div>';
-    if (semBackup) html += '<div class="aviso warn">Faz mais de 7 dias sem cópia de segurança. <a href="#/ajustes">Fazer backup</a></div>';
+    if (semBackup) html += '<div class="aviso warn" style="display:flex;gap:10px;align-items:center"><span style="flex:1">' + (cfg.ultimoBackup ? 'Hora do backup: o último foi em ' + S.fmtData(new Date(cfg.ultimoBackup)) + '.' : 'Você ainda não salvou um backup fora do celular.') + '</span><button class="btn peq" style="width:auto;padding:0 14px;flex:none" data-a="backupAgora">Salvar agora</button></div>';
     html += '<a class="card linha" href="#/ajustes" style="text-decoration:none;color:inherit;background:var(--green-bg);border-color:transparent"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1" style="color:var(--green-d)">' + esc(cfg.ajustes.impressora || 'Impressão por PDF') + '</span><span class="t2" style="color:var(--green-t)">Etiqueta padrão ' + tam + ' mm</span></span>' + I.seta + '</a>';
     html += '<div class="grid3">' +
       '<div class="stat"><b>' + tot.etiquetas + '</b><span>impressas hoje</span></div>' +
@@ -1178,6 +1255,7 @@ const Pdf = (() => {
     return {
       html,
       acoes: {
+        backupAgora: (b) => fazerBackup(b),
         instalar: async () => { const ok = await window.__pwa.instalar(); if (ok) toast('App instalado.'); atualizar(); },
         limpar: () => modal('<h3>Começar do zero?</h3><p>Os produtos e lançamentos de exemplo serão apagados. Seus ajustes ficam.</p><button class="btn perigo" data-m="sim">Apagar exemplos</button><button class="btn sec2" data-m="nao">Voltar</button>',
           { sim: async (b) => { b.disabled = true; b.textContent = 'Apagando…'; await S.limparExemplo(); fecharModal(); toast('Pronto. Cadastre seu primeiro produto.'); ir('#/produto/novo'); }, nao: fecharModal }),
@@ -1670,6 +1748,33 @@ const Pdf = (() => {
     return '﻿' + [cab].concat(rows).map((r) => r.map(q).join(';')).join('\r\n');
   }
 
+  function backupVencido() {
+    const cfg = S.config(), freq = cfg.ajustes.lembreteBackup || 'semanal';
+    if (freq === 'off' || S.totalLancamentos === 0) return false;
+    if (!cfg.ultimoBackup) return true;
+    const ultimo = new Date(cfg.ultimoBackup);
+    if (freq === 'diario') return S.diaKey(ultimo) !== S.diaKey(new Date());
+    return Date.now() - ultimo.getTime() > 7 * 864e5;
+  }
+  async function fazerBackup(b) {
+    if (b) { b.disabled = true; b.textContent = 'Preparando…'; }
+    let json;
+    try { json = await S.exportar(); } catch (e) { toast('Não foi possível ler os dados agora.'); atualizar(); return; }
+    const r = await salvarArquivo('etiquetas-backup-' + S.diaKey(new Date()) + '.json', json);
+    if (r === 'ok') toast('Backup salvo. Guarde o arquivo no Drive ou no WhatsApp.');
+    atualizar();
+  }
+  async function mostrarCopias() {
+    const el = $('#copias'); if (!el) return;
+    const lista = await AutoBackup.listar();
+    if (!$('#copias')) return;
+    el.innerHTML = lista.length ? lista.map((c) => {
+      const d = new Date(c.em);
+      return '<div class="card linha"><span class="tx"><span class="t1">' + (c.dia === S.diaKey(new Date()) ? 'Hoje' : S.fmtData(S.deKey(c.dia))) + ' · ' + S.fmtHora(d) + '</span><span class="t2">' + plural(c.produtos, 'produto', 'produtos') + ' · ' + plural(c.lancamentos, 'lançamento', 'lançamentos') + '</span></span>' +
+        '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="restCopia" data-v="' + esc(c.dia) + '">Voltar</button></div>';
+    }).join('') : '<p class="dica" style="margin:0">A primeira cópia é feita sozinha logo depois da primeira alteração.</p>';
+  }
+
   // ================= AJUSTES =================
   VIEWS.ajustes = () => {
     const cfg = S.config(), a = cfg.ajustes;
@@ -1697,7 +1802,13 @@ const Pdf = (() => {
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
+      '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
+      [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
+      '<span class="dica" style="margin-top:6px">Quando chegar a hora, a tela inicial mostra o botão "Salvar agora", que abre o compartilhar para guardar no Drive ou no WhatsApp.</span></div>' +
       '<div class="grid2"><button class="btn peq" data-a="backup">' + I.pdf + 'Fazer backup</button><label class="btn sec2 peq" style="cursor:pointer">Restaurar<input id="a-rest" type="file" accept=".json,application/json" style="display:none"></label></div>' +
+      (S.modo === 'local' && AutoBackup.disponivel()
+        ? '<h2 style="margin:14px 0 0;font-size:17px">Cópias automáticas</h2><p class="dica" style="margin:0">O app guarda sozinho uma cópia por dia neste celular (últimos 14 dias). Serve para voltar atrás se algo for apagado sem querer. Se o celular quebrar ou for perdido, só o backup salvo fora dele recupera os dados.</p><div class="lst" id="copias"><p class="dica" style="margin:0">Carregando…</p></div>'
+        : '') +
       '<p class="dica" style="text-align:center;margin:12px 0 0">' + plural(S.produtos().length, 'produto', 'produtos') + ' · ' + plural(S.totalLancamentos, 'lançamento carregado', 'lançamentos carregados') + '</p></div>';
     const salvarCampos = () => {
       a.nome = $('#a-nome').value.trim(); a.impressora = $('#a-imp').value.trim();
@@ -1710,6 +1821,7 @@ const Pdf = (() => {
     };
     return {
       html,
+      depois: () => { if (S.modo === 'local') mostrarCopias(); },
       acoes: {
         change: (el) => {
           if (el.id === 'a-rest' && el.files && el.files[0]) {
@@ -1729,13 +1841,15 @@ const Pdf = (() => {
         addResp: () => { const v = $('#a-resp').value.trim(); if (!v) return; if (!a.responsaveis.includes(v)) a.responsaveis.push(v); S.salvarConfig(); atualizar(); },
         tirarResp: (b) => { a.responsaveis.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
         tamPad: (b) => { a.tamanhoPadrao = b.dataset.v; S.salvarConfig(); atualizar(); },
-        backup: async (b) => {
-          b.disabled = true; b.textContent = 'Preparando…';
-          let json;
-          try { json = await S.exportar(); } catch (e) { toast('Não foi possível ler os dados agora.'); atualizar(); return; }
-          const r = await salvarArquivo('etiquetas-backup-' + S.diaKey(new Date()) + '.json', json);
-          if (r === 'ok') toast('Backup salvo. Guarde o arquivo no Drive ou no WhatsApp.');
-          atualizar();
+        backup: (b) => fazerBackup(b),
+        lembrete: (b) => { a.lembreteBackup = b.dataset.v; S.salvarConfig(); atualizar(); },
+        restCopia: (b) => {
+          const dia = b.dataset.v;
+          modal('<h3>Voltar para a cópia de ' + esc(dia === S.diaKey(new Date()) ? 'hoje' : S.fmtData(S.deKey(dia))) + '?</h3><p>Os produtos e lançamentos voltam a ficar como estavam nessa cópia. O que foi feito depois dela some, mas o estado de agora fica guardado como a cópia de hoje.</p>' +
+            '<button class="btn" data-m="sim">Voltar para esta cópia</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+            nao: fecharModal,
+            sim: async () => { fecharModal(); const r = await AutoBackup.restaurar(dia); toast(r.ok ? 'Pronto: ' + r.produtos + ' produtos e ' + r.lancamentos + ' lançamentos.' : r.erro); atualizar(); }
+          });
         }
       }
     };
