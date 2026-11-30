@@ -1,0 +1,32 @@
+ETIQUETAS DE PRODUÇÃO — app para celular (PWA)
+
+COMO PUBLICAR (escolha um, todos gratuitos)
+1) Netlify Drop: abra app.netlify.com/drop no computador e arraste esta pasta.
+   Em segundos ele mostra um endereço https://... — esse é o link do app.
+2) GitHub Pages: crie um repositório, envie estes arquivos e ative
+   Settings > Pages. O endereço fica https://SEU-USUARIO.github.io/REPOSITORIO/
+3) Qualquer hospedagem com HTTPS (o app precisa de https para instalar).
+
+COMO INSTALAR NO CELULAR
+- Android (Chrome): abra o link. Toque em "Instalar" na tela inicial do app
+  ou no menu (⋮) > "Instalar app".
+- iPhone (Safari): abra o link, toque em Compartilhar > "Adicionar à Tela de Início".
+
+COMO IMPRIMIR
+Toque em Imprimir e escolha:
+- "Enviar PDF para o app da impressora": o PDF já sai com uma etiqueta por
+  página no tamanho escolhido. Escolha o app da sua impressora térmica.
+- "Imprimir direto": usa a janela de impressão do celular (a impressora
+  precisa aparecer como impressora do sistema).
+Depois confirme quantas etiquetas saíram: só então a produção entra no relatório.
+
+DADOS
+Os dados ficam guardados no próprio celular. Cada celular tem os seus.
+Faça backup em Ajustes > Fazer backup e guarde o arquivo no Drive.
+Para passar os produtos para outro celular: backup em um, Restaurar no outro.
+Os produtos que vêm no app são exemplos com prazos fictícios: use
+"Começar do zero" na tela inicial e cadastre os seus.
+
+ATUALIZAR O APP
+Publique a pasta nova no mesmo endereço. Os celulares mostram
+"Nova versão disponível" e atualizam com um toque.

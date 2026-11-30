@@ -1,0 +1,1764 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F6F4A">
+<meta name="description" content="Etiquetas de validade para cozinha e relatório diário de produção.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Etiquetas">
+<title>Etiquetas de Produção</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#F6F5F1; --card:#FFFFFF; --ink:#1C1C1A; --quiet:#5C5B55; --line:#DDDBD3; --soft:#E9E7E0; --soft2:#EFEEE9;
+  --green:#1F6F4A; --green-d:#164F35; --green-bg:#E3F0E8; --green-t:#2E5E45;
+  --warn:#9A3412; --warn-bg:#FDEDE4; --warn-line:#F4C7AE; --warn-t:#7C2D12;
+  --r:#1E4E80; --r-bg:#E1ECF7; --c:#3F3580; --c-bg:#E6E3F5; --a:#6B5310; --a-bg:#F3EEDB;
+  --radius:12px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"DM Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--green)}
+.app{max-width:560px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:84px}
+.app.sem-nav{padding-bottom:0}
+.hdr{padding:20px 20px 10px;display:flex;align-items:center;gap:8px}
+.hdr h1{margin:0;font-size:26px;letter-spacing:-.4px;flex:1}
+.hdr.sub h1{font-size:20px}
+.hdr .sup{font-size:13px;color:var(--quiet);display:block;font-weight:400;letter-spacing:0}
+.voltar{width:44px;height:44px;margin-left:-10px;border:none;background:none;display:flex;align-items:center;justify-content:center;border-radius:10px}
+.sec{padding:6px 20px;display:flex;flex-direction:column;gap:12px}
+.sec-t{display:flex;justify-content:space-between;align-items:baseline;padding:14px 20px 6px}
+.sec-t h2{margin:0;font-size:17px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius)}
+.lbl{font-size:13px;font-weight:600;color:var(--quiet);display:block;margin-bottom:6px}
+.lbl .req{color:var(--warn)}
+.lbl .nota{font-weight:400}
+.campo{display:flex;flex-direction:column}
+.inp{height:48px;width:100%;min-width:0;border:1px solid var(--line);border-radius:var(--radius);padding:0 14px;font-size:16px;background:var(--card)}
+.inp:focus,.btn:focus-visible,.seg button:focus-visible,.chip:focus-visible,.lst-item:focus-visible{outline:3px solid #7FB89A;outline-offset:1px}
+.inp.erro{border-color:var(--warn)}
+.msg-erro{color:var(--warn);font-size:13px;margin-top:4px}
+.dica{font-size:12px;color:var(--quiet)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.btn{height:56px;border-radius:14px;border:none;background:var(--green);color:#fff;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;text-decoration:none}
+.btn:disabled{background:#A9C4B5;cursor:not-allowed}
+.btn.sec2{background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:600}
+.btn.peq{height:48px;font-size:15px}
+.btn.perigo{background:var(--card);color:var(--warn);border:1px solid var(--warn-line)}
+.lnk{background:none;border:none;color:var(--green);font-weight:600;font-size:14px;padding:10px 4px;min-height:44px}
+.lnk.perigo{color:var(--warn)}
+.seg{display:grid;gap:4px;background:var(--soft);padding:4px;border-radius:var(--radius)}
+.seg button{height:44px;border:none;border-radius:9px;background:transparent;font-size:14px;color:var(--quiet)}
+.seg button[aria-pressed=true]{background:#fff;font-weight:700;color:var(--green);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.seg button[data-c=r][aria-pressed=true]{color:var(--r)} .seg button[data-c=c][aria-pressed=true]{color:var(--c)} .seg button[data-c=a][aria-pressed=true]{color:var(--a)}
+.seg button:disabled{opacity:.45;text-decoration:line-through;cursor:not-allowed}
+.step{display:flex;align-items:center;gap:6px}
+.step button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:20px}
+.step .v{min-width:56px;text-align:center;font-size:17px;font-weight:700}
+.linha{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 14px}
+.linha .tx{flex:1;display:flex;flex-direction:column;min-width:0}
+.linha .t1{font-size:15px;font-weight:600}
+.linha .t2{font-size:12px;color:var(--quiet)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line);background:#fff;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
+.pill{font-size:12px;font-weight:600;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.pill.r{background:var(--r-bg);color:var(--r)} .pill.c{background:var(--c-bg);color:var(--c)} .pill.a{background:var(--a-bg);color:var(--a)}
+.pill.off{background:var(--soft2);color:var(--quiet);font-weight:400}
+.lst{display:flex;flex-direction:column;gap:8px}
+.lst-item{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;text-decoration:none;color:var(--ink);text-align:left;width:100%}
+.ava{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.stat{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:12px;display:flex;flex-direction:column;gap:2px}
+.stat b{font-size:22px} .stat span{font-size:12px;color:var(--quiet)}
+.stat.alerta{background:var(--warn-bg);border-color:transparent} .stat.alerta b{color:var(--warn)} .stat.alerta span{color:var(--warn-t)}
+.stat.ok{background:var(--green-bg);border-color:transparent} .stat.ok b{color:var(--green-d);font-size:16px;line-height:1.5} .stat.ok span{color:var(--green-t)}
+.aviso{border-radius:var(--radius);padding:12px 14px;font-size:14px}
+.aviso.ok{background:var(--green-bg);color:var(--green-d)}
+.aviso.warn{background:var(--warn-bg);color:var(--warn-t)}
+.aviso.info{background:var(--soft);color:var(--ink)}
+.box-val{border-radius:var(--radius);padding:10px 14px;display:flex;flex-direction:column}
+.box-val .a{font-size:16px;font-weight:700} .box-val .b{font-size:13px}
+.vazio{text-align:center;color:var(--quiet);padding:28px 10px;font-size:15px}
+.rodape-fixo{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 20px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px;margin-top:auto}
+.nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:center;z-index:5;padding-bottom:env(safe-area-inset-bottom)}
+.nav-in{display:grid;grid-template-columns:repeat(4,1fr);width:100%;max-width:560px}
+.nav a{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;text-decoration:none;color:var(--quiet);padding:8px 0 12px;min-height:56px}
+.nav a[aria-current=page]{color:var(--green);font-weight:600}
+.barra{height:6px;border-radius:3px;background:var(--soft2);display:flex}
+.barra span{height:6px;border-radius:3px;background:var(--green)}
+.cancelado{opacity:.6}
+.cancelado .t1{text-decoration:line-through}
+.tag-cancel{font-size:11px;font-weight:700;color:var(--warn);background:var(--warn-bg);border-radius:5px;padding:2px 6px}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:14px;z-index:30;max-width:90vw;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+.modal-fundo{position:fixed;inset:0;background:rgba(20,20,18,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.modal{background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;max-height:88vh;overflow:auto}
+.modal h3{margin:0;font-size:19px}
+.modal p{margin:0;color:var(--quiet);font-size:15px;line-height:1.4}
+.picker-lista{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
+.previa{background:var(--soft);border-radius:16px;min-height:230px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px;overflow:hidden}
+.previa-esc{transform-origin:center center}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ===== Etiqueta (em mm) ===== */
+.lb{background:#fff;color:#000;display:flex;flex-direction:column;overflow:hidden;font-family:"DM Sans",Arial,Helvetica,sans-serif;line-height:1.15;box-shadow:0 2px 8px rgba(0,0,0,.15);border-radius:1mm}
+.lb-top{display:flex;justify-content:space-between;align-items:flex-start;gap:1.5mm;border-bottom:.35mm solid #000}
+.lb-tit{font-weight:700;text-transform:uppercase;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.lb-tag{font-weight:700;border:.35mm solid #000;border-radius:.6mm;padding:0 .8mm;white-space:nowrap;flex:none}
+.lb-mid{display:flex;gap:2mm;flex:1;min-height:0;align-items:center;align-items:safe center}
+.lb-corpo{display:flex;flex-direction:column;flex:1;min-width:0;white-space:nowrap}
+.lb-corpo > div{overflow:hidden;text-overflow:ellipsis}
+.lb-val{font-weight:700;background:#000;color:#fff;padding:0 1mm;align-self:flex-start;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.lb-alerg{font-weight:700}
+.lb-cons-txt{font-weight:700}
+.lb-qr{flex:none} .lb-qr svg{width:100%;height:100%;display:block}
+.lb-rod{border-top:.25mm solid #000;padding-top:.5mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ===== Impressão ===== */
+#area-impressao{display:none}
+@media print{
+  html,body{background:#fff}
+  .app,.nav,.toast,.modal-fundo{display:none!important}
+  #area-impressao{display:block}
+  #area-impressao img{display:block;page-break-after:always;break-after:page}
+  #area-impressao img:last-child{page-break-after:auto;break-after:auto}
+  #area-impressao .rel{font-family:"DM Sans",Arial,sans-serif;color:#000;font-size:11pt}
+  .rel h1{font-size:16pt;margin:0 0 2mm} .rel .sub{color:#333;margin-bottom:5mm}
+  .rel table{width:100%;border-collapse:collapse;margin:3mm 0 6mm}
+  .rel th,.rel td{border-bottom:.2mm solid #999;padding:1.6mm 1.5mm;text-align:left;font-size:10pt;vertical-align:top}
+  .rel th{background:#eee;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .rel td.n{text-align:right;white-space:nowrap}
+  .rel h2{font-size:12pt;margin:4mm 0 1mm}
+  .rel .tot{display:flex;gap:8mm;font-size:11pt;margin-bottom:2mm}
+}
+
+</style>
+</head>
+<body>
+<main id="app" class="app"></main>
+<nav id="nav" class="nav" aria-label="Menu principal"></nav>
+<div id="area-impressao" aria-hidden="true"></div>
+<script>
+// Recursos de app instalável (PWA): service worker e botão "Instalar".
+(() => {
+  let pedido = null;
+  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  window.__pwa = {
+    podeInstalar: () => !!pedido && !standalone(),
+    dicaIos: () => ios && !standalone(),
+    instalar: async () => {
+      if (!pedido) return false;
+      pedido.prompt();
+      const r = await pedido.userChoice.catch(() => ({ outcome: 'dismissed' }));
+      pedido = null;
+      return r.outcome === 'accepted';
+    }
+  };
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); pedido = e;
+    if (window.__app) window.__app.atualizar();
+  });
+  window.addEventListener('appinstalled', () => { pedido = null; if (window.__app) window.__app.atualizar(); });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              const t = document.createElement('div');
+              t.className = 'toast'; t.setAttribute('role', 'status');
+              t.innerHTML = 'Nova versão disponível. <button class="lnk" style="color:#9fd6b8;min-height:0;padding:0 4px">Atualizar</button>';
+              t.querySelector('button').onclick = () => location.reload();
+              document.body.appendChild(t);
+            }
+          });
+        });
+      }).catch(() => { /* sem modo offline */ });
+    });
+  }
+})();
+
+</script>
+<script>
+// Gerador de QR Code (modo byte, correção M, versões 1–10).
+// Baseado no algoritmo de referência do padrão ISO/IEC 18004.
+const QR = (() => {
+  const ECC_PER_BLOCK_M = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
+  const BLOCKS_M = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  const FORMAT_M = 0; // bits de formato para o nível M
+
+  function rawModules(ver) {
+    let r = (16 * ver + 128) * ver + 64;
+    if (ver >= 2) {
+      const n = Math.floor(ver / 7) + 2;
+      r -= (25 * n - 10) * n - 55;
+      if (ver >= 7) r -= 36;
+    }
+    return r;
+  }
+  function dataCodewords(ver) {
+    return Math.floor(rawModules(ver) / 8) - ECC_PER_BLOCK_M[ver] * BLOCKS_M[ver];
+  }
+  function gfMul(x, y) {
+    let z = 0;
+    for (let i = 7; i >= 0; i--) {
+      z = (z << 1) ^ ((z >>> 7) * 0x11d);
+      z ^= ((y >>> i) & 1) * x;
+    }
+    return z & 0xff;
+  }
+  function rsDivisor(degree) {
+    const res = new Array(degree).fill(0);
+    res[degree - 1] = 1;
+    let root = 1;
+    for (let i = 0; i < degree; i++) {
+      for (let j = 0; j < res.length; j++) {
+        res[j] = gfMul(res[j], root);
+        if (j + 1 < res.length) res[j] ^= res[j + 1];
+      }
+      root = gfMul(root, 0x02);
+    }
+    return res;
+  }
+  function rsRemainder(data, div) {
+    const res = new Array(div.length).fill(0);
+    for (const b of data) {
+      const f = b ^ res.shift();
+      res.push(0);
+      div.forEach((c, i) => { res[i] ^= gfMul(c, f); });
+    }
+    return res;
+  }
+  function utf8(str) {
+    return Array.from(new TextEncoder().encode(str));
+  }
+
+  function encode(text) {
+    const bytes = utf8(text);
+    let ver = 0;
+    for (let v = 1; v <= 10; v++) {
+      const cc = v <= 9 ? 8 : 16;
+      if (4 + cc + bytes.length * 8 <= dataCodewords(v) * 8) { ver = v; break; }
+    }
+    if (!ver) throw new Error('Texto longo demais para o QR');
+    const bits = [];
+    const put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4);
+    put(bytes.length, ver <= 9 ? 8 : 16);
+    bytes.forEach((b) => put(b, 8));
+    const cap = dataCodewords(ver) * 8;
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - (bits.length % 8)) % 8);
+    for (let pad = 0xec; bits.length < cap; pad ^= 0xec ^ 0x11) put(pad, 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let b = 0;
+      for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+      data.push(b);
+    }
+
+    // Blocos + correção de erros, intercalados
+    const nBlocks = BLOCKS_M[ver], eccLen = ECC_PER_BLOCK_M[ver];
+    const rawCw = Math.floor(rawModules(ver) / 8);
+    const nShort = nBlocks - (rawCw % nBlocks);
+    const shortLen = Math.floor(rawCw / nBlocks);
+    const div = rsDivisor(eccLen);
+    const blocks = [];
+    for (let i = 0, k = 0; i < nBlocks; i++) {
+      const dat = data.slice(k, k + shortLen - eccLen + (i < nShort ? 0 : 1));
+      k += dat.length;
+      const ecc = rsRemainder(dat, div);
+      if (i < nShort) dat.push(0);
+      blocks.push(dat.concat(ecc));
+    }
+    const final = [];
+    for (let i = 0; i < blocks[0].length; i++) {
+      blocks.forEach((b, j) => {
+        if (i !== shortLen - eccLen || j >= nShort) final.push(b[i]);
+      });
+    }
+
+    // Matriz
+    const size = ver * 4 + 17;
+    const mod = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const setF = (x, y, dark) => { mod[y][x] = dark; fn[y][x] = true; };
+
+    for (let i = 0; i < size; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
+    const finder = (x, y) => {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy)), xx = x + dx, yy = y + dy;
+        if (xx >= 0 && xx < size && yy >= 0 && yy < size) setF(xx, yy, d !== 2 && d !== 4);
+      }
+    };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    if (ver > 1) {
+      const n = Math.floor(ver / 7) + 2;
+      const step = Math.ceil((ver * 4 + 4) / (n * 2 - 2)) * 2;
+      const pos = [6];
+      for (let p = size - 7; pos.length < n; p -= step) pos.splice(1, 0, p);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+          setF(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }
+    const drawFormat = (mask) => {
+      const d = (FORMAT_M << 3) | mask;
+      let r = d;
+      for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const b = ((d << 10) | r) ^ 0x5412;
+      const bit = (i) => ((b >>> i) & 1) !== 0;
+      for (let i = 0; i <= 5; i++) setF(8, i, bit(i));
+      setF(8, 7, bit(6)); setF(8, 8, bit(7)); setF(7, 8, bit(8));
+      for (let i = 9; i < 15; i++) setF(14 - i, 8, bit(i));
+      for (let i = 0; i < 8; i++) setF(size - 1 - i, 8, bit(i));
+      for (let i = 8; i < 15; i++) setF(8, size - 15 + i, bit(i));
+      setF(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (ver >= 7) {
+      let r = ver;
+      for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+      const b = (ver << 12) | r;
+      for (let i = 0; i < 18; i++) {
+        const dark = ((b >>> i) & 1) !== 0, a = size - 11 + (i % 3), c = Math.floor(i / 3);
+        setF(a, c, dark); setF(c, a, dark);
+      }
+    }
+    let idx = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - v : v;
+        if (!fn[y][x] && idx < final.length * 8) {
+          mod[y][x] = ((final[idx >>> 3] >>> (7 - (idx & 7))) & 1) !== 0;
+          idx++;
+        }
+      }
+    }
+
+    const maskFn = [
+      (x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x) => x % 3 === 0,
+      (x, y) => (x + y) % 3 === 0, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
+      (x, y) => ((x * y) % 2) + ((x * y) % 3) === 0, (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0,
+      (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0
+    ];
+    const applyMask = (m) => {
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++)
+        if (!fn[y][x] && maskFn[m](x, y)) mod[y][x] = !mod[y][x];
+    };
+    const penalty = () => {
+      let p = 0, dark = 0;
+      for (let y = 0; y < size; y++) {
+        let runR = 1, runC = 1;
+        for (let x = 0; x < size; x++) {
+          if (mod[y][x]) dark++;
+          if (x > 0) {
+            if (mod[y][x] === mod[y][x - 1]) { runR++; if (runR === 5) p += 3; else if (runR > 5) p++; } else runR = 1;
+            if (mod[x][y] === mod[x - 1][y]) { runC++; if (runC === 5) p += 3; else if (runC > 5) p++; } else runC = 1;
+          }
+          if (x < size - 1 && y < size - 1) {
+            const c = mod[y][x];
+            if (c === mod[y][x + 1] && c === mod[y + 1][x] && c === mod[y + 1][x + 1]) p += 3;
+          }
+        }
+      }
+      const total = size * size;
+      p += Math.floor(Math.abs(dark * 20 - total * 10) / total) * 10;
+      return p;
+    };
+    let best = 0, bestP = Infinity;
+    for (let m = 0; m < 8; m++) {
+      applyMask(m); drawFormat(m);
+      const p = penalty();
+      if (p < bestP) { bestP = p; best = m; }
+      applyMask(m);
+    }
+    applyMask(best); drawFormat(best);
+    return mod;
+  }
+
+  // SVG com zona de silêncio de 2 módulos (impressoras térmicas cortam pouco)
+  function svg(text) {
+    const m = encode(text), n = m.length, q = 2, s = n + q * 2;
+    let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
+      if (m[y][x]) d += 'M' + (x + q) + ' ' + (y + q) + 'h1v1h-1z';
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + s + ' ' + s +
+      '" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="' + s + '" height="' + s +
+      '" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
+  }
+  return { encode, svg };
+})();
+
+
+// Dados + regras de negócio. Dois modos:
+//  - nuvem: banco da página (compartilhado entre os celulares da equipe)
+//  - local: navegador deste aparelho (quando o banco não está disponível)
+const Store = (() => {
+  const KEY = 'etiquetas-producao.v1';
+  const KEY_PREF = 'etiquetas-producao.pref';
+  const CONS = {
+    r: { nome: 'Resfriado', curto: 'RESFRIADO' },
+    c: { nome: 'Congelado', curto: 'CONGELADO' },
+    a: { nome: 'Ambiente', curto: 'AMBIENTE' }
+  };
+  const UNIDADES = ['kg', 'L', 'un', 'porç.'];
+  const ALERGENICOS = ['Glúten', 'Leite', 'Ovo', 'Soja', 'Amendoim', 'Castanhas', 'Peixe', 'Crustáceos'];
+  const TAMANHOS = [
+    { k: '40x30', w: 40, h: 30 }, { k: '50x30', w: 50, h: 30 },
+    { k: '60x40', w: 60, h: 40 }, { k: '100x50', w: 100, h: 50 }
+  ];
+
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const p2 = (n) => String(n).padStart(2, '0');
+  const diaKey = (d) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+  const fmtData = (d, curta) => p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + (curta ? String(d.getFullYear()).slice(2) : d.getFullYear());
+  const fmtHora = (d) => p2(d.getHours()) + ':' + p2(d.getMinutes());
+  const addDias = (d, n) => { const x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; };
+  const deKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const num = (v) => {
+    if (typeof v === 'number') return v;
+    let s = String(v || '').trim();
+    s = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
+    const n = Number(s);
+    return s !== '' && Number.isFinite(n) ? n : NaN;
+  };
+  const fmtNum = (n) => (Math.round(n * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+
+  function configPadrao() {
+    return {
+      ajustes: {
+        nome: '', cnpj: '', responsaveis: [], tamanhoPadrao: '60x40', impressora: '',
+        temp: { r: '0 °C a 4 °C', c: '−18 °C ou menos', a: 'Temperatura ambiente' }
+      },
+      categorias: ['Carnes', 'Guarnições', 'Molhos', 'Sobremesas'],
+      exemplo: false,
+      ultimoBackup: null
+    };
+  }
+  function normConfig(c) {
+    const base = configPadrao();
+    const out = Object.assign(base, c || {});
+    out.ajustes = Object.assign(configPadrao().ajustes, (c || {}).ajustes || {});
+    out.ajustes.temp = Object.assign(configPadrao().ajustes.temp, ((c || {}).ajustes || {}).temp || {});
+    if (!Array.isArray(out.ajustes.responsaveis)) out.ajustes.responsaveis = [];
+    if (!Array.isArray(out.categorias)) out.categorias = configPadrao().categorias;
+    return out;
+  }
+  function produtosExemplo() {
+    const p = (nome, categoria, r, c, a, alerg, mais) => ({ id: uid(), nome, categoria, dias: { r, c, a }, alergenicos: alerg || [], maisUsados: !!mais, arquivado: false });
+    return [
+      p('Frango desfiado', 'Carnes', 3, 30, 0, [], true), p('Feijão cozido', 'Guarnições', 3, 30, 0, [], true),
+      p('Molho de tomate', 'Molhos', 5, 60, 0, [], true), p('Farofa pronta', 'Guarnições', 0, 0, 7, ['Glúten'], true),
+      p('Arroz branco', 'Guarnições', 3, 30, 0, []), p('Molho branco', 'Molhos', 3, 0, 0, ['Leite', 'Glúten']),
+      p('Carne moída refogada', 'Carnes', 3, 30, 0, []), p('Pudim', 'Sobremesas', 3, 0, 0, ['Leite', 'Ovo'])
+    ];
+  }
+
+  // ---------- estado em memória ----------
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), diasCarregados: new Set() };
+  let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
+  let podeSalvarLocal = true;
+  let rdb = null;                  // banco da página
+  const fila = {};                 // uma escrita por documento por vez
+  const ouvintes = new Set();
+  let avisoNuvem = '';             // texto de problema com o banco
+  let pref = {};
+  try { pref = JSON.parse(localStorage.getItem(KEY_PREF) || '{}') || {}; } catch (e) { pref = {}; }
+
+  const emitir = (motivo) => ouvintes.forEach((f) => { try { f(motivo); } catch (e) { /* ignora */ } });
+  const aoMudar = (f) => { ouvintes.add(f); return () => ouvintes.delete(f); };
+  const salvarPref = () => { try { localStorage.setItem(KEY_PREF, JSON.stringify(pref)); } catch (e) { /* sem armazenamento */ } };
+
+  // ---------- modo local ----------
+  function salvarLocal() {
+    if (modo !== 'local') return;
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()) }));
+      podeSalvarLocal = true;
+    } catch (e) { podeSalvarLocal = false; }
+  }
+  function iniciarLocal() {
+    modo = 'local';
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) {
+        const j = JSON.parse(raw);
+        mem.config = normConfig(j.config || { ajustes: j.ajustes, categorias: j.categorias, exemplo: j.exemplo, ultimoBackup: j.ultimoBackup });
+        mem.produtos = j.produtos || [];
+        (j.lancamentos || []).forEach((l) => mem.lanc.set(l.id, completar(l)));
+      } else {
+        mem.config = configPadrao(); mem.config.exemplo = true;
+        mem.produtos = produtosExemplo();
+        salvarLocal();
+      }
+    } catch (e) {
+      podeSalvarLocal = false;
+      mem.config = configPadrao(); mem.config.exemplo = true; mem.produtos = produtosExemplo();
+    }
+    emitir('carregado');
+  }
+
+  // ---------- modo nuvem ----------
+  function escrever(path, data) {
+    if (modo !== 'nuvem') { salvarLocal(); return Promise.resolve(); }
+    const ant = fila[path] || Promise.resolve();
+    const p = ant.then(() => (data === null ? rdb.doc(path).delete() : rdb.doc(path).set(clone(data))))
+      .catch((e) => {
+        if (e && e.code === 'unavailable') {
+          return new Promise((r) => setTimeout(r, 800 + Math.random() * 800))
+            .then(() => (data === null ? rdb.doc(path).delete() : rdb.doc(path).set(clone(data))));
+        }
+        throw e;
+      })
+      .catch((e) => {
+        avisoNuvem = e && e.code === 'invalid_argument' ? 'Você só tem permissão para ver. Peça acesso de Colaborador a quem compartilhou o app.'
+          : e && e.code === 'quota_exceeded' ? 'O banco do app está cheio. Faça um backup e apague dados antigos.'
+            : 'Não foi possível salvar agora. Confira a internet.';
+        emitir('erro');
+      });
+    fila[path] = p;
+    return p;
+  }
+  const pendentes = () => Promise.all(Object.values(fila));
+
+  function completar(l) {
+    const out = Object.assign({ reimpressoes: [], alergenicos: [], status: 'ok' }, l);
+    if (!out.dia) out.dia = diaKey(new Date(out.manipulacao));
+    if (!out.validadeDia) out.validadeDia = diaKey(new Date(out.validade));
+    return out;
+  }
+
+  async function iniciar() {
+    let db = null;
+    try {
+      if (window.claude && typeof window.claude.use === 'function') db = await window.claude.use('db');
+    } catch (e) { db = null; }
+    if (!db) { iniciarLocal(); return; }
+    rdb = db; modo = 'nuvem';
+    let chegou = { config: false, produtos: false, recentes: false };
+    const pronto = () => { if (chegou.config && chegou.produtos && chegou.recentes && !mem.pronto) { mem.pronto = true; clearTimeout(timer); emitir('carregado'); } };
+    const timer = setTimeout(() => { if (!mem.pronto) { avisoNuvem = 'Os dados ainda não chegaram. Confira a internet.'; mem.pronto = true; emitir('carregado'); } }, 10000);
+    const erroSub = (e) => {
+      avisoNuvem = e && e.code === 'revoked' ? 'O acesso a este app mudou.' : 'Conexão com os dados interrompida. Recarregue a página.';
+      if (!mem.pronto) { mem.pronto = true; clearTimeout(timer); }
+      emitir('erro');
+    };
+    rdb.doc('config/app').onSnapshot((s) => {
+      mem.config = normConfig(s.exists ? s.data() : null);
+      if (!s.metadata.fromCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
+      pronto(); if (mem.pronto) emitir('dados');
+    }, erroSub);
+    rdb.collection('produtos').onSnapshot((s) => {
+      mem.produtos = s.docs.map((d) => Object.assign({ alergenicos: [], arquivado: false, maisUsados: false }, clone(d.data()), { id: d.id }));
+      if (!s.metadata.fromCache) chegou.produtos = true;
+      pronto(); if (mem.pronto) emitir('dados');
+    }, erroSub);
+    const desde = diaKey(addDias(new Date(), -35));
+    const aplicar = (s) => {
+      s.docChanges().forEach((ch) => {
+        if (ch.type === 'removed' && !ch.doc.exists) return;
+        if (ch.type === 'removed') return; // saiu da janela de datas: mantém em memória
+        mem.lanc.set(ch.doc.id, completar(Object.assign(clone(ch.doc.data()), { id: ch.doc.id })));
+      });
+    };
+    rdb.collection('lancamentos').where('dia', '>=', desde).onSnapshot((s) => {
+      aplicar(s);
+      for (let i = 0; i <= 35; i++) mem.diasCarregados.add(diaKey(addDias(new Date(), -i)));
+      if (!s.metadata.fromCache) chegou.recentes = true;
+      pronto(); if (mem.pronto) emitir('dados');
+    }, erroSub);
+    rdb.collection('lancamentos').where('validadeDia', '==', diaKey(new Date())).onSnapshot((s) => {
+      aplicar(s); if (mem.pronto) emitir('dados');
+    }, erroSub);
+  }
+
+  async function carregarDia(k) {
+    if (modo !== 'nuvem' || mem.diasCarregados.has(k)) return;
+    mem.diasCarregados.add(k);
+    try {
+      const s = await rdb.collection('lancamentos').where('dia', '==', k).get();
+      s.docs.forEach((d) => mem.lanc.set(d.id, completar(Object.assign(clone(d.data()), { id: d.id }))));
+      emitir('dados');
+    } catch (e) { mem.diasCarregados.delete(k); avisoNuvem = 'Não foi possível carregar esse dia.'; emitir('erro'); }
+  }
+
+  // ---------- produtos ----------
+  const config = () => mem.config;
+  const salvarConfig = () => escrever('config/app', mem.config);
+  function produtos(incluirArquivados) {
+    return mem.produtos.filter((p) => incluirArquivados || !p.arquivado).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+  const produto = (id) => mem.produtos.find((p) => p.id === id) || null;
+  function salvarProduto(p) {
+    const erros = {};
+    const nome = (p.nome || '').trim();
+    if (!nome) erros.nome = 'Informe o nome.';
+    else if (mem.produtos.some((x) => !x.arquivado && x.id !== p.id && norm(x.nome) === norm(nome))) erros.nome = 'Já existe um produto com esse nome.';
+    if (!(p.categoria || '').trim()) erros.categoria = 'Escolha a categoria.';
+    const d = p.dias || {};
+    ['r', 'c', 'a'].forEach((k) => { if (!Number.isInteger(d[k]) || d[k] < 0 || d[k] > 365) erros['dias_' + k] = 'Use de 0 a 365 dias.'; });
+    if (!erros.dias_r && !erros.dias_c && !erros.dias_a && d.r + d.c + d.a === 0) erros.dias = 'Pelo menos uma conservação precisa ter dias.';
+    if (Object.keys(erros).length) return { ok: false, erros };
+    const novo = { id: p.id || uid(), nome, categoria: p.categoria.trim(), dias: { r: d.r, c: d.c, a: d.a },
+      alergenicos: (p.alergenicos || []).slice(), maisUsados: !!p.maisUsados, arquivado: false };
+    const i = mem.produtos.findIndex((x) => x.id === novo.id);
+    if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
+    const { id, ...corpo } = novo;
+    escrever('produtos/' + id, corpo);
+    if (!mem.config.categorias.includes(novo.categoria)) { mem.config.categorias.push(novo.categoria); salvarConfig(); }
+    return { ok: true, produto: novo };
+  }
+  function excluirProduto(id) {
+    const usado = Array.from(mem.lanc.values()).some((l) => l.produtoId === id) || modo === 'nuvem';
+    // Na nuvem nem todo o histórico está em memória: arquivar é sempre seguro.
+    const p = produto(id);
+    if (usado && p) {
+      p.arquivado = true; const { id: _i, ...corpo } = p; escrever('produtos/' + id, corpo);
+    } else {
+      mem.produtos = mem.produtos.filter((x) => x.id !== id); escrever('produtos/' + id, null);
+    }
+    return usado ? 'arquivado' : 'excluido';
+  }
+  const categorias = () => mem.config.categorias.slice().sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  function addCategoria(nome) {
+    nome = (nome || '').trim();
+    if (!nome) return false;
+    if (!mem.config.categorias.some((c) => norm(c) === norm(nome))) { mem.config.categorias.push(nome); salvarConfig(); }
+    return true;
+  }
+
+  // ---------- etiqueta / validade ----------
+  const calcValidade = (manip, dias) => addDias(manip, dias);
+  const lancs = () => Array.from(mem.lanc.values());
+  function proximoLote(data) {
+    const k = diaKey(data);
+    let max = 0;
+    lancs().forEach((l) => { if (l.dia === k) { const m = /-(\d+)$/.exec(l.lote); if (m) max = Math.max(max, Number(m[1])); } });
+    return 'L' + p2(data.getDate()) + p2(data.getMonth() + 1) + String(data.getFullYear()).slice(2) + '-' + p2(max + 1);
+  }
+  function loteUsado(lote, data) {
+    const k = diaKey(data);
+    return lancs().some((l) => l.lote === lote && l.dia === k && l.status !== 'cancelado');
+  }
+  function validarRascunho(r) {
+    const erros = {};
+    const p = produto(r.produtoId);
+    if (!p) erros.produto = 'Escolha o produto.';
+    else if (!p.dias[r.cons]) erros.cons = 'Esta conservação não é permitida para o produto.';
+    if (!(r.dias >= 1)) erros.dias = 'Mínimo de 1 dia.';
+    if (!(r.lote || '').trim()) erros.lote = 'Informe o lote.';
+    else if (loteUsado(r.lote.trim(), new Date(r.manipulacao))) erros.lote = 'Esse lote já foi usado hoje.';
+    if (!(r.responsavel || '').trim()) erros.responsavel = 'Informe o responsável.';
+    const q = num(r.qtdProd);
+    if (!(q > 0)) erros.qtdProd = 'Informe quanto foi produzido.';
+    else if ((r.unidade === 'un' || r.unidade === 'porç.') && !Number.isInteger(q)) erros.qtdProd = 'Para ' + r.unidade + ' use número inteiro.';
+    if (!(r.etiquetas >= 1 && r.etiquetas <= 99)) erros.etiquetas = 'De 1 a 99 etiquetas.';
+    return erros;
+  }
+
+  // ---------- lançamentos ----------
+  const gravarLanc = (l) => { const { id, ...corpo } = l; return escrever('lancamentos/' + id, corpo); };
+  function registrar(r, etiquetasImpressas, tamanho) {
+    const manip = new Date(r.manipulacao), p = produto(r.produtoId), val = calcValidade(manip, r.dias);
+    const l = completar({
+      id: uid(), criadoEm: new Date().toISOString(),
+      produtoId: p.id, produtoNome: p.nome, alergenicos: p.alergenicos.slice(),
+      cons: r.cons, dias: r.dias, padrao: r.dias === p.dias[r.cons],
+      manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
+      lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade,
+      etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: []
+    });
+    mem.lanc.set(l.id, l);
+    gravarLanc(l);
+    pref.ultimoResp = l.responsavel; salvarPref();
+    if (l.responsavel && !mem.config.ajustes.responsaveis.includes(l.responsavel)) { mem.config.ajustes.responsaveis.push(l.responsavel); salvarConfig(); }
+    return l;
+  }
+  const lancamento = (id) => mem.lanc.get(id) || null;
+  function reimpressao(id, n) { const l = lancamento(id); if (!l) return; l.reimpressoes = l.reimpressoes.concat({ em: new Date().toISOString(), n }); gravarLanc(l); }
+  function cancelar(id, motivo, quem) {
+    const l = lancamento(id); if (!l) return false;
+    Object.assign(l, { status: 'cancelado', motivo, canceladoEm: new Date().toISOString(), canceladoPor: quem || '' });
+    gravarLanc(l);
+    return true;
+  }
+  const doDia = (k) => lancs().filter((l) => l.dia === k).sort((a, b) => b.manipulacao.localeCompare(a.manipulacao));
+  const diaCarregado = (k) => modo !== 'nuvem' || mem.diasCarregados.has(k);
+  function totais(lista) {
+    const v = lista.filter((l) => l.status !== 'cancelado');
+    const porUn = {};
+    v.forEach((l) => { porUn[l.unidade] = (porUn[l.unidade] || 0) + l.qtdProd; });
+    const etiquetas = v.reduce((s, l) => s + l.etiquetas + l.reimpressoes.reduce((a, r) => a + r.n, 0), 0);
+    return { producoes: v.length, porUn, etiquetas };
+  }
+  function porProduto(lista) {
+    const g = {};
+    lista.filter((l) => l.status !== 'cancelado').forEach((l) => {
+      const k = l.produtoId + '|' + l.unidade;
+      if (!g[k]) g[k] = { produto: l.produtoNome, unidade: l.unidade, qtd: 0, producoes: 0, etiquetas: 0, cons: {} };
+      g[k].qtd += l.qtdProd; g[k].producoes++; g[k].etiquetas += l.etiquetas;
+      g[k].cons[l.cons] = (g[k].cons[l.cons] || 0) + l.qtdProd;
+    });
+    return Object.values(g);
+  }
+  const vencemHoje = () => { const k = diaKey(new Date()); return lancs().filter((l) => l.status !== 'cancelado' && l.validadeDia === k); };
+  function maisUsados() {
+    const desde = diaKey(addDias(new Date(), -30));
+    const cont = {};
+    lancs().filter((l) => l.status !== 'cancelado' && l.dia >= desde).forEach((l) => { cont[l.produtoId] = (cont[l.produtoId] || 0) + 1; });
+    const ativos = produtos();
+    const out = [];
+    ativos.filter((p) => p.maisUsados).concat(ativos.filter((p) => cont[p.id]).sort((a, b) => cont[b.id] - cont[a.id]))
+      .forEach((p) => { if (!out.includes(p) && out.length < 5) out.push(p); });
+    return out;
+  }
+
+  // ---------- backup ----------
+  async function exportar() {
+    let lista = lancs(), prods = mem.produtos;
+    if (modo === 'nuvem') {
+      const [sp, sl] = await Promise.all([rdb.collection('produtos').get(), rdb.collection('lancamentos').get()]);
+      prods = sp.docs.map((d) => Object.assign(clone(d.data()), { id: d.id }));
+      lista = sl.docs.map((d) => completar(Object.assign(clone(d.data()), { id: d.id })));
+    }
+    mem.config.ultimoBackup = new Date().toISOString();
+    salvarConfig();
+    return JSON.stringify({ app: 'etiquetas-producao', versao: 2, exportadoEm: mem.config.ultimoBackup,
+      dados: { config: mem.config, produtos: prods, lancamentos: lista } }, null, 1);
+  }
+  async function importar(texto, progresso) {
+    let j;
+    try { j = JSON.parse(texto); } catch (e) { return { ok: false, erro: 'Arquivo inválido.' }; }
+    const d = j && j.dados;
+    if (!j || j.app !== 'etiquetas-producao' || !d || !Array.isArray(d.produtos)) return { ok: false, erro: 'Esse arquivo não é um backup deste app.' };
+    mem.config = normConfig(d.config || { ajustes: d.ajustes, categorias: d.categorias, ultimoBackup: d.ultimoBackup });
+    mem.config.exemplo = false;
+    const ls = (d.lancamentos || []).map(completar);
+    d.produtos.forEach((p) => { const i = mem.produtos.findIndex((x) => x.id === p.id); if (i >= 0) mem.produtos[i] = p; else mem.produtos.push(p); });
+    ls.forEach((l) => mem.lanc.set(l.id, l));
+    if (modo === 'nuvem') {
+      const total = d.produtos.length + ls.length + 1; let feito = 0;
+      await salvarConfig(); feito++;
+      for (const p of d.produtos) { const { id, ...c } = p; await escrever('produtos/' + id, c); feito++; if (progresso) progresso(feito, total); }
+      for (const l of ls) { await gravarLanc(l); feito++; if (progresso) progresso(feito, total); }
+    } else salvarLocal();
+    emitir('dados');
+    return { ok: true, produtos: d.produtos.length, lancamentos: ls.length };
+  }
+  async function limparExemplo() {
+    const ids = mem.produtos.map((p) => p.id);
+    const lids = Array.from(mem.lanc.keys());
+    mem.produtos = []; mem.lanc.clear(); mem.config.exemplo = false;
+    if (modo === 'nuvem') {
+      for (const id of ids) await escrever('produtos/' + id, null);
+      for (const id of lids) await escrever('lancamentos/' + id, null);
+      await salvarConfig();
+    } else salvarLocal();
+    emitir('dados');
+  }
+
+  return {
+    CONS, UNIDADES, ALERGENICOS, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
+    iniciar, aoMudar, carregarDia, diaCarregado, pendentes,
+    config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
+    calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,
+    doDia, totais, porProduto, vencemHoje, maisUsados, exportar, importar, limparExemplo,
+    get modo() { return modo; }, get podeSalvar() { return modo === 'nuvem' || podeSalvarLocal; },
+    get aviso() { return avisoNuvem; }, limparAviso() { avisoNuvem = ''; },
+    get ultimoResp() { return pref.ultimoResp || ''; },
+    get totalLancamentos() { return mem.lanc.size; }
+  };
+})();
+
+
+// Etiqueta desenhada em canvas, em milímetros. A mesma função desenha a
+// prévia e as páginas do PDF, então o que se vê é o que sai.
+const Label = (() => {
+  const SPEC = {
+    '40x30': { pad: 1.6, titulo: 3.6, tag: 0, val: 4.0, corpo: 2.8, qr: 0, rodape: 0, lote: false, resp: false, hora: false },
+    '50x30': { pad: 1.6, titulo: 3.6, tag: 2.2, val: 4.0, corpo: 2.7, qr: 0, rodape: 0, lote: true, resp: false, hora: false },
+    '60x40': { pad: 2.0, titulo: 4.2, tag: 2.4, val: 3.6, corpo: 2.8, qr: 14, rodape: 1.9, lote: true, resp: true, hora: true },
+    '100x50': { pad: 2.6, titulo: 5.6, tag: 3.2, val: 5.2, corpo: 3.5, qr: 21, rodape: 2.6, lote: true, resp: true, hora: true }
+  };
+  const FONTE = '"DM Sans", Arial, Helvetica, sans-serif';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function qrTexto(d) {
+    // Curto de propósito: módulos maiores leem melhor em impressora térmica de 203 dpi.
+    const S = Store;
+    const nome = d.produtoNome.length > 24 ? d.produtoNome.slice(0, 24) : d.produtoNome;
+    return nome + '\nLote ' + d.lote + '\nVal ' + S.fmtData(d.validade, true) + ' ' + S.fmtHora(d.validade);
+  }
+
+  function cortar(ctx, txt, max) {
+    if (ctx.measureText(txt).width <= max) return txt;
+    let t = txt;
+    while (t.length > 1 && ctx.measureText(t + '…').width > max) t = t.slice(0, -1);
+    return t.trimEnd() + '…';
+  }
+  function quebrar(ctx, txt, max, linhas) {
+    const pal = txt.split(/\s+/), out = [];
+    let atual = '';
+    for (let i = 0; i < pal.length; i++) {
+      const tenta = atual ? atual + ' ' + pal[i] : pal[i];
+      if (ctx.measureText(tenta).width <= max || !atual) atual = tenta;
+      else {
+        out.push(atual); atual = pal[i];
+        if (out.length === linhas - 1) { atual = pal.slice(i).join(' '); break; }
+      }
+    }
+    if (atual) out.push(atual);
+    return out.slice(0, linhas).map((l, i, a) => (i === a.length - 1 ? cortar(ctx, l, max) : l));
+  }
+
+  // d: { produtoNome, cons, manipulacao: Date, validade: Date, lote, responsavel, alergenicos, qtdProd, unidade }
+  // k: pixels por milímetro
+  function desenhar(canvas, d, tamanhoK, ajustes, k) {
+    const S = Store;
+    const t = S.TAMANHOS.find((x) => x.k === tamanhoK) || S.TAMANHOS[2];
+    const s = SPEC[t.k];
+    canvas.width = Math.round(t.w * k); canvas.height = Math.round(t.h * k);
+    const ctx = canvas.getContext('2d');
+    const mm = (v) => v * k;
+    const fonte = (peso, tam) => { ctx.font = peso + ' ' + mm(tam).toFixed(2) + 'px ' + FONTE; };
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000'; ctx.strokeStyle = '#000'; ctx.textBaseline = 'alphabetic';
+    const x0 = mm(s.pad), x1 = canvas.width - mm(s.pad);
+    let y = mm(s.pad);
+
+    // Cabeçalho: nome + selo de conservação
+    let tagW = 0;
+    if (s.tag) {
+      fonte('700', s.tag);
+      const tagTxt = S.CONS[d.cons].curto;
+      tagW = ctx.measureText(tagTxt).width + mm(1.8);
+      const th = mm(s.tag * 1.35);
+      ctx.lineWidth = mm(0.35);
+      ctx.strokeRect(x1 - tagW + mm(0.2), y + mm(0.2), tagW - mm(0.4), th);
+      ctx.fillText(tagTxt, x1 - tagW + mm(0.9), y + mm(0.2) + th * 0.5 + mm(s.tag) * 0.36);
+    }
+    fonte('700', s.titulo);
+    const linhasTit = quebrar(ctx, d.produtoNome.toUpperCase(), x1 - x0 - (tagW ? tagW + mm(1.5) : 0), 2);
+    const lhT = mm(s.titulo * 1.12);
+    linhasTit.forEach((l, i) => ctx.fillText(l, x0, y + lhT * (i + 1) - mm(s.titulo) * 0.2));
+    y += Math.max(lhT * linhasTit.length, s.tag ? mm(s.tag * 1.35 + 0.4) : 0) + mm(s.pad * 0.45);
+    ctx.fillRect(x0, y, x1 - x0, mm(0.35));
+    y += mm(0.35);
+
+    // Rodapé (estabelecimento)
+    const est = [ajustes.nome, ajustes.cnpj ? 'CNPJ ' + ajustes.cnpj : ''].filter(Boolean).join(' · ');
+    let yFim = canvas.height - mm(s.pad);
+    if (s.rodape && est) {
+      fonte('400', s.rodape);
+      ctx.fillText(cortar(ctx, est, x1 - x0), x0, yFim - mm(s.rodape) * 0.18);
+      yFim -= mm(s.rodape * 1.15);
+      ctx.fillRect(x0, yFim - mm(0.25), x1 - x0, mm(0.25));
+      yFim -= mm(0.8);
+    }
+
+    // Corpo
+    const temp = (ajustes.temp || {})[d.cons] || '';
+    const valTxt = 'VAL: ' + S.fmtData(d.validade, true) + (s.hora ? ' ' + S.fmtHora(d.validade) : '');
+    const manTxt = S.fmtData(d.manipulacao, true) + ' ' + S.fmtHora(d.manipulacao);
+    const qtd = d.qtdProd > 0 && (d.unidade === 'kg' || d.unidade === 'L') ? ' · ' + S.fmtNum(d.qtdProd) + ' ' + d.unidade : '';
+    const linhas = [['Manip.: ', manTxt]];
+    if (s.lote) linhas.push(['Lote: ', d.lote, qtd]);
+    if (s.resp) linhas.push(['Resp.: ', d.responsavel]);
+    if (s.resp && temp) linhas.push(['', '', temp]);
+    if (s.resp && (d.alergenicos || []).length) linhas.push(['', 'Contém: ' + d.alergenicos.join(', ')]);
+    if (!s.tag) linhas.push(['', S.CONS[d.cons].nome]);
+    const qrW = s.qr ? mm(s.qr) : 0;
+    const larg = x1 - x0 - (qrW ? qrW + mm(2) : 0);
+    const lhV = mm(s.val * 1.22), lhC = mm(s.corpo * 1.22);
+    const espaco = yFim - y;
+    let n = linhas.length;
+    while (n > 0 && lhV + n * lhC + mm(0.6) > espaco) n--; // corta linhas de baixo, nunca a validade
+    const altCorpo = lhV + n * lhC + mm(0.6);
+    let yc = y + Math.max(mm(0.6), (espaco - altCorpo) / 2);
+
+    fonte('700', s.val);
+    const vt = cortar(ctx, valTxt, larg - mm(2));
+    const vw = ctx.measureText(vt).width + mm(2);
+    ctx.fillRect(x0, yc, vw, lhV);
+    ctx.fillStyle = '#fff'; ctx.fillText(vt, x0 + mm(1), yc + lhV - mm(s.val) * 0.3); ctx.fillStyle = '#000';
+    yc += lhV + mm(0.6);
+    for (let i = 0; i < n; i++) {
+      const [rot, val, resto] = linhas[i];
+      let x = x0;
+      const base = yc + lhC - mm(s.corpo) * 0.28;
+      if (rot) { fonte('400', s.corpo); ctx.fillText(rot, x, base); x += ctx.measureText(rot).width; }
+      if (val) { fonte('700', s.corpo); const v = cortar(ctx, val, x0 + larg - x); ctx.fillText(v, x, base); x += ctx.measureText(v).width; }
+      if (resto) { fonte('400', s.corpo); ctx.fillText(cortar(ctx, resto, x0 + larg - x), x, base); }
+      yc += lhC;
+    }
+
+    // QR code (módulos alinhados a pixels inteiros para ficar nítido)
+    if (qrW) {
+      const m = QR.encode(qrTexto(d)), nmod = m.length;
+      const cel = Math.max(1, Math.floor(qrW / (nmod + 2)));
+      const lado = cel * nmod;
+      const qx = Math.round(x1 - lado), qy = Math.round(y + (yFim - y - lado) / 2);
+      for (let r = 0; r < nmod; r++) for (let c = 0; c < nmod; c++) if (m[r][c]) ctx.fillRect(qx + c * cel, qy + r * cel, cel, cel);
+    }
+    return canvas;
+  }
+
+  return { desenhar, qrTexto, esc, SPEC };
+})();
+
+// PDF mínimo: cada página é uma imagem JPEG do tamanho exato da página.
+const Pdf = (() => {
+  const enc = new TextEncoder();
+  function jpegBytes(canvas, qualidade) {
+    const b64 = canvas.toDataURL('image/jpeg', qualidade || 0.92).split(',')[1];
+    const bin = atob(b64), out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  // paginas: [{ img: índice em imagens, wMm, hMm }], imagens: [canvas]
+  function gerar(imagens, paginas, qualidade) {
+    const partes = [];
+    let tam = 0;
+    const offsets = [];
+    const add = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; partes.push(b); tam += b.length; };
+    const pt = (mm) => (mm * 72 / 25.4).toFixed(3);
+    // objetos: 1 catálogo, 2 páginas, depois imagens, depois (conteúdo + página) por página
+    const nImg = imagens.length;
+    const idImg = (i) => 3 + i;
+    const idCont = (p) => 3 + nImg + p * 2;
+    const idPag = (p) => 4 + nImg + p * 2;
+    const total = 2 + nImg + paginas.length * 2;
+    const obj = (id, corpo) => { offsets[id] = tam; add(id + ' 0 obj\n'); corpo(); add('\nendobj\n'); };
+    add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    obj(1, () => add('<< /Type /Catalog /Pages 2 0 R >>'));
+    obj(2, () => add('<< /Type /Pages /Count ' + paginas.length + ' /Kids [' + paginas.map((_, p) => idPag(p) + ' 0 R').join(' ') + '] >>'));
+    imagens.forEach((c, i) => {
+      const jpg = jpegBytes(c, qualidade);
+      obj(idImg(i), () => {
+        add('<< /Type /XObject /Subtype /Image /Width ' + c.width + ' /Height ' + c.height +
+          ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpg.length + ' >>\nstream\n');
+        add(jpg); add('\nendstream');
+      });
+    });
+    paginas.forEach((pg, p) => {
+      const w = pt(pg.wMm), h = pt(pg.hMm);
+      const cs = 'q ' + w + ' 0 0 ' + h + ' 0 0 cm /Im' + pg.img + ' Do Q';
+      obj(idCont(p), () => add('<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream'));
+      obj(idPag(p), () => add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + w + ' ' + h + '] /Resources << /XObject << /Im' + pg.img + ' ' + idImg(pg.img) + ' 0 R >> >> /Contents ' + idCont(p) + ' 0 R >>'));
+    });
+    const xref = tam;
+    let x = 'xref\n0 ' + (total + 1) + '\n0000000000 65535 f \n';
+    for (let i = 1; i <= total; i++) x += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    add(x + 'trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+    const out = new Uint8Array(tam);
+    let o = 0;
+    partes.forEach((b) => { out.set(b, o); o += b.length; });
+    return out;
+  }
+  return { gerar };
+})();
+
+// Interface: roteador, telas e ações.
+(() => {
+  const S = Store, esc = Label.esc;
+  const $ = (sel, el) => (el || document).querySelector(sel);
+  const root = () => $('#app');
+
+  // ---------- ícones ----------
+  const I = {
+    voltar: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+    seta: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+    mais: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    impressora: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>',
+    busca: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+    baixo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    ok: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+    pdf: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
+    share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
+    nav: {
+      inicio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+      produtos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
+      relatorio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/></svg>',
+      ajustes: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>'
+    }
+  };
+
+  // ---------- utilidades de interface ----------
+  let toastT;
+  function toast(msg) {
+    let t = $('.toast');
+    if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200);
+  }
+  let modalAcoes = {};
+  function modal(html, acoes) {
+    fecharModal();
+    modalAcoes = acoes || {};
+    const f = document.createElement('div');
+    f.className = 'modal-fundo';
+    f.innerHTML = '<div class="modal" role="dialog" aria-modal="true">' + html + '</div>';
+    f.addEventListener('click', (e) => {
+      if (e.target === f) { fecharModal(); return; }
+      const b = e.target.closest('[data-m]');
+      if (b && modalAcoes[b.dataset.m]) modalAcoes[b.dataset.m](b, f);
+    });
+    f.addEventListener('input', (e) => { if (modalAcoes.input) modalAcoes.input(e.target, f); });
+    document.body.appendChild(f);
+    const foco = f.querySelector('[autofocus]') || f.querySelector('button');
+    if (foco) setTimeout(() => foco.focus(), 30);
+    return f;
+  }
+  function fecharModal() { const f = $('.modal-fundo'); if (f) f.remove(); modalAcoes = {}; }
+  const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
+  const consPill = (k, dias) => dias > 0
+    ? '<span class="pill ' + k + '">' + { r: 'Resfr.', c: 'Cong.', a: 'Amb.' }[k] + ' ' + dias + ' d</span>'
+    : '<span class="pill off">' + { r: 'Resfr.', c: 'Cong.', a: 'Amb.' }[k] + ' —</span>';
+  function ava(p) {
+    const k = ['r', 'c', 'a'].find((x) => p.dias[x] > 0) || 'r';
+    const cor = { r: ['var(--r-bg)', 'var(--r)', 'RF'], c: ['var(--c-bg)', 'var(--c)', 'CG'], a: ['var(--a-bg)', 'var(--a)', 'AM'] }[k];
+    return '<span class="ava" style="background:' + cor[0] + ';color:' + cor[1] + '" aria-hidden="true">' + cor[2] + '</span>';
+  }
+  function totaisTxt(porUn) {
+    const ordem = S.UNIDADES.filter((u) => porUn[u]);
+    return ordem.length ? ordem.map((u) => S.fmtNum(porUn[u]) + ' ' + u).join(' · ') : '0';
+  }
+  function baixar(nome, conteudo, tipo) {
+    try {
+      const blob = new Blob([conteudo], { type: tipo });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = nome;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // ---------- estado de navegação ----------
+  let rascunho = null;   // etiqueta em preenchimento
+  let formProd = null;   // produto em edição
+  let trabalho = null;   // impressão pendente
+  const ui = { prodBusca: '', prodCat: '', relModo: 'lanc', tamanho: null };
+
+  function novoRascunho(produtoId) {
+    const d = S.config();
+    const agora = new Date();
+    const r = {
+      produtoId: null, cons: 'r', dias: 1, manipulacao: agora.toISOString(),
+      lote: S.proximoLote(agora), responsavel: S.ultimoResp || d.ajustes.responsaveis[0] || '',
+      qtdProd: '', unidade: 'kg', etiquetas: 1, erros: {}
+    };
+    if (produtoId) escolherProduto(r, produtoId);
+    return r;
+  }
+  function escolherProduto(r, id) {
+    const p = S.produto(id); if (!p) return;
+    r.produtoId = id;
+    r.cons = ['r', 'c', 'a'].find((k) => p.dias[k] > 0) || 'r';
+    r.dias = p.dias[r.cons];
+    delete r.erros.produto; delete r.erros.cons;
+  }
+
+  // ---------- roteador ----------
+  let navAtual = '#/inicio';
+  function rota() {
+    const h = navAtual.replace(/^#\/?/, '');
+    const [caminho, qs] = h.split('?');
+    const partes = caminho.split('/').filter(Boolean);
+    const q = new URLSearchParams(qs || '');
+    return { nome: partes[0] || 'inicio', arg: partes[1], q };
+  }
+  const ir = (h) => { navAtual = h; render(); };
+
+  const VIEWS = {};
+  let acoes = {};
+  let carregado = false;
+  function render() {
+    fecharModal();
+    if (!carregado) { root().innerHTML = '<div class="vazio" style="padding-top:40vh">Carregando…</div>'; return; }
+    const r = rota();
+    if (r.nome === 'nova' && !r.q.get('manter')) rascunho = null;
+    if (r.nome === 'produto') formProd = null;
+    const v = VIEWS[r.nome] || VIEWS.inicio;
+    const out = v(r);
+    acoes = out.acoes || {};
+    const comNav = !out.semNav;
+    root().className = 'app' + (comNav ? '' : ' sem-nav');
+    root().innerHTML = avisoHtml() + out.html;
+    $('#nav').innerHTML = comNav ? navHtml(out.aba || r.nome) : '';
+    if (out.depois) out.depois();
+    window.scrollTo(0, 0);
+  }
+  function atualizar() { // re-render sem rolar a página
+    const y = window.scrollY;
+    const ativo = document.activeElement && document.activeElement.id;
+    const sel = ativo && document.activeElement.selectionStart;
+    const r = rota();
+    const out = (VIEWS[r.nome] || VIEWS.inicio)(r);
+    acoes = out.acoes || {};
+    root().innerHTML = avisoHtml() + out.html;
+    if (out.depois) out.depois();
+    window.scrollTo(0, y);
+    if (ativo) { const el = document.getElementById(ativo); if (el) { el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (e) {} } }
+  }
+  function avisoHtml() {
+    return S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '';
+  }
+  function navHtml(aba) {
+    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
+    return '<div class="nav-in">' + it.map(([k, t]) =>
+      '<a href="#/' + k + '"' + (k === aba ? ' aria-current="page"' : '') + '>' + I.nav[k] + t + '</a>').join('') + '</div>';
+  }
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href^="#/"]');
+    if (link) { e.preventDefault(); fecharModal(); ir(link.getAttribute('href')); return; }
+    if (e.target.closest('.modal-fundo')) return;
+    const b = e.target.closest('[data-a]');
+    if (b && b.dataset.a === 'fecharAviso') { S.limparAviso(); atualizar(); return; }
+    if (b && acoes[b.dataset.a]) { e.preventDefault(); acoes[b.dataset.a](b, e); }
+  });
+  document.addEventListener('input', (e) => {
+    if (e.target.closest('.modal-fundo')) return;
+    if (acoes.input) acoes.input(e.target, e);
+  });
+  document.addEventListener('change', (e) => {
+    if (e.target.closest('.modal-fundo')) return;
+    if (acoes.change) acoes.change(e.target, e);
+  });
+
+  // ================= INÍCIO =================
+  VIEWS.inicio = () => {
+    const cfg = S.config(), hoje = S.diaKey(new Date());
+    const tot = S.totais(S.doDia(hoje));
+    const vencem = S.vencemHoje();
+    const mais = S.maisUsados();
+    const agora = new Date();
+    const dias = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+    const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    const dataTxt = dias[agora.getDay()] + ', ' + agora.getDate() + ' de ' + meses[agora.getMonth()];
+    const semBackup = S.totalLancamentos > 0 && (!cfg.ultimoBackup || (Date.now() - Date.parse(cfg.ultimoBackup)) > 7 * 864e5);
+    const tam = cfg.ajustes.tamanhoPadrao.replace('x', '×');
+    let html = '<header class="hdr"><h1><span class="sup">' + esc(dataTxt) + '</span>Etiquetas</h1></header><div class="sec">';
+    if (!S.podeSalvar) html += '<div class="aviso warn" role="alert">Este navegador não está deixando o app salvar os dados. O que você fizer agora some ao fechar. Abra o app pelo link em uma aba normal do navegador.</div>';
+    if (cfg.exemplo) html += '<div class="aviso info">Estes são <b>produtos de exemplo</b>, com prazos fictícios. <button class="lnk" style="min-height:0;padding:0 4px" data-a="limpar">Começar do zero</button></div>';
+    if (window.__pwa && window.__pwa.podeInstalar()) html += '<div class="aviso ok" style="display:flex;gap:10px;align-items:center"><span style="flex:1">Instale o app na tela inicial para abrir como um aplicativo, mesmo sem internet.</span><button class="btn peq" style="width:auto;padding:0 16px;flex:none" data-a="instalar">Instalar</button></div>';
+    else if (window.__pwa && window.__pwa.dicaIos()) html += '<div class="aviso info">Para instalar no iPhone: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</div>';
+    if (semBackup) html += '<div class="aviso warn">Faz mais de 7 dias sem cópia de segurança. <a href="#/ajustes">Fazer backup</a></div>';
+    html += '<a class="card linha" href="#/ajustes" style="text-decoration:none;color:inherit;background:var(--green-bg);border-color:transparent"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1" style="color:var(--green-d)">' + esc(cfg.ajustes.impressora || 'Impressão por PDF') + '</span><span class="t2" style="color:var(--green-t)">Etiqueta padrão ' + tam + ' mm</span></span>' + I.seta + '</a>';
+    html += '<div class="grid3">' +
+      '<div class="stat"><b>' + tot.etiquetas + '</b><span>impressas hoje</span></div>' +
+      '<button class="stat' + (vencem.length ? ' alerta' : '') + '" style="text-align:left" data-a="vencem"><b>' + vencem.length + '</b><span>vencem hoje</span></button>' +
+      '<a class="stat" href="#/produtos" style="text-decoration:none;color:inherit"><b>' + S.produtos().length + '</b><span>produtos</span></a></div></div>';
+    html += '<div class="sec-t"><h2>Mais usados</h2><a href="#/produtos" style="font-size:14px;font-weight:600;text-decoration:none">Ver todos</a></div><div class="sec"><div class="lst">';
+    if (!mais.length) html += '<div class="vazio">Cadastre produtos em <a href="#/produtos">Produtos</a> e marque os mais usados.</div>';
+    mais.forEach((p) => {
+      const k = ['r', 'c', 'a'].find((x) => p.dias[x] > 0);
+      html += '<a class="lst-item" href="#/nova?p=' + p.id + '">' + ava(p) + '<span class="tx" style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px;font-weight:600">' + esc(p.nome) + '</span><span class="dica">' + S.CONS[k].nome + ' · ' + plural(p.dias[k], 'dia', 'dias') + '</span></span>' + I.seta + '</a>';
+    });
+    html += '</div><a class="btn" href="#/nova" style="margin-top:6px">' + I.mais + 'Nova etiqueta</a></div>';
+    return {
+      html,
+      acoes: {
+        instalar: async () => { const ok = await window.__pwa.instalar(); if (ok) toast('App instalado.'); atualizar(); },
+        limpar: () => modal('<h3>Começar do zero?</h3><p>Os produtos e lançamentos de exemplo serão apagados. Seus ajustes ficam.</p><button class="btn perigo" data-m="sim">Apagar exemplos</button><button class="btn sec2" data-m="nao">Voltar</button>',
+          { sim: async (b) => { b.disabled = true; b.textContent = 'Apagando…'; await S.limparExemplo(); fecharModal(); toast('Pronto. Cadastre seu primeiro produto.'); ir('#/produto/novo'); }, nao: fecharModal }),
+        vencem: () => {
+          const v = S.vencemHoje();
+          modal('<h3>Vencem hoje</h3>' + (v.length ? '<div class="lst">' + v.map((l) =>
+            '<div class="card linha"><span class="tx"><span class="t1">' + esc(l.produtoNome) + '</span><span class="t2">Lote ' + esc(l.lote) + ' · vence ' + S.fmtHora(new Date(l.validade)) + ' · ' + S.CONS[l.cons].nome + '</span></span><b>' + S.fmtNum(l.qtdProd) + ' ' + esc(l.unidade) + '</b></div>').join('') + '</div>'
+            : '<p>Nenhuma etiqueta vence hoje.</p>') + '<button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal });
+        }
+      }
+    };
+  };
+
+  // ================= PRODUTOS =================
+  VIEWS.produtos = () => {
+    const todos = S.produtos();
+    const q = S.norm(ui.prodBusca);
+    const lista = todos.filter((p) => (!q || S.norm(p.nome).includes(q)) && (!ui.prodCat || p.categoria === ui.prodCat));
+    const cats = S.categorias().filter((c) => todos.some((p) => p.categoria === c));
+    let html = '<header class="hdr"><h1>Produtos</h1><a href="#/produto/novo" class="btn" style="width:auto;height:44px;padding:0 16px;font-size:15px">' + I.mais + 'Novo</a></header><div class="sec">' +
+      '<label class="card" style="display:flex;align-items:center;gap:10px;padding:0 14px;height:48px"><span style="color:var(--quiet)">' + I.busca + '</span><span class="sr">Buscar produto</span>' +
+      '<input id="busca" type="search" placeholder="Buscar entre ' + plural(todos.length, 'produto', 'produtos') + '" value="' + esc(ui.prodBusca) + '" style="border:none;outline:none;flex:1;font-size:16px;background:transparent;min-width:0"></label>' +
+      '<div class="chips" role="group" aria-label="Categorias"><button class="chip" data-a="cat" data-v="" aria-pressed="' + (!ui.prodCat) + '">Todos</button>' +
+      cats.map((c) => '<button class="chip" data-a="cat" data-v="' + esc(c) + '" aria-pressed="' + (ui.prodCat === c) + '">' + esc(c) + '</button>').join('') + '</div><div class="lst" id="lista-prod">';
+    if (!todos.length) html += '<div class="vazio">Nenhum produto ainda.<br><a href="#/produto/novo">Cadastrar o primeiro</a></div>';
+    else if (!lista.length) html += '<div class="vazio">Nada encontrado.<br><a href="#/produto/novo">Novo produto</a></div>';
+    lista.forEach((p) => {
+      html += '<a class="lst-item" href="#/produto/' + p.id + '" style="flex-direction:column;align-items:stretch;gap:8px"><span style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:15px;font-weight:600">' + esc(p.nome) + '</span><span class="dica">' + esc(p.categoria) + '</span></span>' +
+        '<span style="display:flex;gap:6px;flex-wrap:wrap">' + consPill('r', p.dias.r) + consPill('c', p.dias.c) + consPill('a', p.dias.a) +
+        (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + '</span></a>';
+    });
+    html += '</div><p class="dica" style="text-align:center">Confira os prazos com o manual de boas práticas do seu estabelecimento.</p></div>';
+    return {
+      html,
+      acoes: {
+        input: (el) => { if (el.id === 'busca') { ui.prodBusca = el.value; atualizar(); } },
+        cat: (b) => { ui.prodCat = b.dataset.v; atualizar(); }
+      }
+    };
+  };
+
+  // ================= EDITAR PRODUTO =================
+  VIEWS.produto = (r) => {
+    if (!formProd || formProd._id !== r.arg) {
+      const p = r.arg !== 'novo' ? S.produto(r.arg) : null;
+      formProd = p ? JSON.parse(JSON.stringify(p)) : { nome: '', categoria: S.categorias()[0] || '', dias: { r: 3, c: 30, a: 0 }, alergenicos: [], maisUsados: false };
+      formProd._id = r.arg; formProd._erros = {};
+    }
+    const f = formProd, e = f._erros, novo = r.arg === 'novo';
+    const err = (k) => e[k] ? '<div class="msg-erro" role="alert">' + esc(e[k]) + '</div>' : '';
+    const d = S.config();
+    const linhas = [['r', 'Resfriado'], ['c', 'Congelado'], ['a', 'Ambiente']].map(([k, nome]) =>
+      '<div class="linha" style="border-bottom:1px solid var(--soft2)"><span class="tx"><span class="t1">' + nome + '</span><span class="t2">' + esc(d.ajustes.temp[k]) + '</span></span>' +
+      '<div class="step"><button data-a="dia" data-k="' + k + '" data-d="-1" aria-label="Menos um dia em ' + nome + '">−</button>' +
+      '<span class="v" style="min-width:86px;font-size:15px' + (f.dias[k] ? '' : ';color:var(--quiet);font-weight:500') + '">' + (f.dias[k] ? plural(f.dias[k], 'dia', 'dias') : 'Não permitido') + '</span>' +
+      '<button data-a="dia" data-k="' + k + '" data-d="1" aria-label="Mais um dia em ' + nome + '">+</button></div></div>').join('');
+    let html = '<header class="hdr sub"><a class="voltar" href="#/produtos" aria-label="Voltar">' + I.voltar + '</a><h1>' + (novo ? 'Novo produto' : 'Editar produto') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="campo"><label class="lbl" for="p-nome">Nome na etiqueta</label><input id="p-nome" class="inp' + (e.nome ? ' erro' : '') + '" value="' + esc(f.nome) + '" maxlength="40" autocomplete="off">' + err('nome') + '</div>' +
+      '<div class="campo"><label class="lbl" for="p-cat">Categoria</label><div style="display:flex;gap:8px"><select id="p-cat" class="inp' + (e.categoria ? ' erro' : '') + '">' +
+      S.categorias().map((c) => '<option' + (c === f.categoria ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
+      '<button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-a="novaCat">Nova</button></div>' + err('categoria') + '</div>' +
+      '<div class="campo"><span class="lbl">Validade por conservação</span><div class="card">' + linhas + '</div>' +
+      '<span class="dica" style="margin-top:6px">Chegou a 0 = conservação não permitida. Confira os prazos com o manual de boas práticas.</span>' + err('dias') + err('dias_r') + err('dias_c') + err('dias_a') + '</div>' +
+      '<div class="campo"><span class="lbl">Alergênicos (saem na etiqueta 60×40 e 100×50)</span><div class="chips">' +
+      S.ALERGENICOS.map((a) => '<button class="chip" data-a="alerg" data-v="' + esc(a) + '" aria-pressed="' + f.alergenicos.includes(a) + '">' + esc(a) + '</button>').join('') + '</div></div>' +
+      '<label class="card linha"><span class="tx"><span class="t1">Mostrar nos "Mais usados"</span><span class="t2">Atalho na tela de início</span></span><input id="p-mais" type="checkbox" style="width:24px;height:24px;accent-color:var(--green)"' + (f.maisUsados ? ' checked' : '') + '></label>' +
+      '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar produto</button>' + (novo ? '' : '<button class="lnk perigo" data-a="excluir">Excluir produto</button>') + '</div>';
+    return {
+      html, semNav: true,
+      acoes: {
+        input: (el) => { if (el.id === 'p-nome') { f.nome = el.value; if (e.nome) { delete e.nome; } } },
+        change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; },
+        dia: (b) => { const k = b.dataset.k; f.dias[k] = Math.max(0, Math.min(365, f.dias[k] + Number(b.dataset.d))); delete e.dias; atualizar(); },
+        alerg: (b) => { const a = b.dataset.v; f.alergenicos = f.alergenicos.includes(a) ? f.alergenicos.filter((x) => x !== a) : f.alergenicos.concat(a); atualizar(); },
+        novaCat: () => modal('<h3>Nova categoria</h3><input id="m-cat" class="inp" autofocus maxlength="30" placeholder="Ex.: Massas"><button class="btn" data-m="ok">Adicionar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          ok: (b, m) => { const v = $('#m-cat', m).value.trim(); if (!v) return; S.addCategoria(v); f.categoria = S.categorias().find((c) => S.norm(c) === S.norm(v)); fecharModal(); atualizar(); },
+          nao: fecharModal }),
+        salvar: () => {
+          f.nome = $('#p-nome').value;
+          const res = S.salvarProduto({ id: novo ? null : f._id, nome: f.nome, categoria: f.categoria, dias: f.dias, alergenicos: f.alergenicos, maisUsados: f.maisUsados });
+          if (!res.ok) { f._erros = res.erros; atualizar(); toast('Confira os campos destacados.'); return; }
+          formProd = null; toast('Produto salvo.'); ir('#/produtos');
+        },
+        excluir: () => modal('<h3>Excluir "' + esc(f.nome) + '"?</h3><p>Se o produto já tem produções no relatório, ele é só arquivado e o histórico continua.</p><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          sim: () => { const r2 = S.excluirProduto(f._id); formProd = null; fecharModal(); toast(r2 === 'arquivado' ? 'Produto arquivado (o histórico foi mantido).' : 'Produto excluído.'); ir('#/produtos'); },
+          nao: fecharModal })
+      }
+    };
+  };
+
+  // ================= NOVA ETIQUETA =================
+  VIEWS.nova = (r) => {
+    const pid = r.q.get('p');
+    if (!rascunho) rascunho = novoRascunho(pid);
+    const R = rascunho, e = R.erros, p = S.produto(R.produtoId), d = S.config();
+    const err = (k) => e[k] ? '<div class="msg-erro" role="alert">' + esc(e[k]) + '</div>' : '';
+    const manip = new Date(R.manipulacao), val = S.calcValidade(manip, R.dias);
+    const padrao = p ? p.dias[R.cons] : 0;
+    let html = '<header class="hdr sub"><a class="voltar" href="#/inicio" aria-label="Voltar">' + I.voltar + '</a><h1>Nova etiqueta</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="campo"><span class="lbl">Produto</span><button class="inp' + (e.produto ? ' erro' : '') + '" data-a="escolher" style="display:flex;align-items:center;justify-content:space-between;text-align:left;font-weight:600;height:52px">' +
+      (p ? esc(p.nome) : '<span style="color:var(--quiet);font-weight:400">Escolher produto</span>') + I.baixo + '</button>' + err('produto') + '</div>';
+    if (p) {
+      html += '<div class="campo"><span class="lbl">Conservação</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Conservação">' +
+        ['r', 'c', 'a'].map((k) => '<button data-a="cons" data-c="' + k + '" aria-pressed="' + (R.cons === k) + '"' + (p.dias[k] ? '' : ' disabled title="Não permitido para este produto"') + '>' + S.CONS[k].nome + '</button>').join('') + '</div>' + err('cons') + '</div>';
+      html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Dias de validade</span><span class="t2">' + esc(d.ajustes.temp[R.cons]) + ' · padrão ' + plural(padrao, 'dia', 'dias') + '</span></span>' +
+        '<div class="step"><button data-a="dias" data-d="-1" aria-label="Menos um dia">−</button><span class="v">' + plural(R.dias, 'dia', 'dias') + '</span><button data-a="dias" data-d="1" aria-label="Mais um dia">+</button></div></div>';
+      if (R.dias !== padrao) html += '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--warn);margin-top:-6px">Prazo personalizado só nesta etiqueta<button class="lnk" data-a="padrao">Usar padrão</button></div>';
+      html += '<div class="grid2"><div class="campo"><span class="lbl">Manipulação</span><div class="card box-val"><span class="a" style="font-weight:600">' + S.fmtData(manip) + '</span><span class="b" style="color:var(--quiet)">' + S.fmtHora(manip) + ' · <button class="lnk" style="padding:0;min-height:0;font-size:13px" data-a="agora">agora</button></span></div></div>' +
+        '<div class="campo"><span class="lbl">Validade</span><div class="box-val" style="background:var(--warn-bg);border:1px solid var(--warn-line)"><span class="a" style="color:var(--warn)">' + S.fmtData(val) + '</span><span class="b" style="color:var(--warn-t)">' + S.fmtHora(val) + ' · calculada</span></div></div></div>';
+    }
+    const resps = d.ajustes.responsaveis;
+    html += '<div class="grid2"><div class="campo"><label class="lbl" for="lote">Lote</label><input id="lote" class="inp' + (e.lote ? ' erro' : '') + '" value="' + esc(R.lote) + '" autocomplete="off" maxlength="20">' + err('lote') + '</div>' +
+      '<div class="campo"><label class="lbl" for="resp">Responsável</label><input id="resp" class="inp' + (e.responsavel ? ' erro' : '') + '" value="' + esc(R.responsavel) + '" list="lista-resp" autocomplete="off" maxlength="30"><datalist id="lista-resp">' + resps.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>' + err('responsavel') + '</div></div>';
+    html += '<div class="campo"><label class="lbl" for="qtd">Quantidade produzida <span class="req">*</span> <span class="nota">· vai para o relatório do dia</span></label><div style="display:flex;gap:8px">' +
+      '<input id="qtd" class="inp' + (e.qtdProd ? ' erro' : '') + '" inputmode="decimal" value="' + esc(R.qtdProd) + '" placeholder="0" style="width:100px;flex:none;font-weight:700;font-size:18px" autocomplete="off">' +
+      '<div class="seg" style="grid-template-columns:repeat(4,1fr);flex:1" role="group" aria-label="Unidade">' + S.UNIDADES.map((u) => '<button data-a="un" data-v="' + u + '" aria-pressed="' + (R.unidade === u) + '" style="height:40px">' + u + '</button>').join('') + '</div></div>' + err('qtdProd') + '</div>';
+    html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><span class="v" style="min-width:36px">' + R.etiquetas + '</span><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
+    html += '</div><div class="rodape-fixo"><button class="btn" data-a="conferir">Conferir e imprimir</button></div>';
+
+    const pickerHtml = (busca) => {
+      const qn = S.norm(busca);
+      const ps = S.produtos().filter((x) => !qn || S.norm(x.nome).includes(qn));
+      return ps.length ? ps.map((x) => '<button class="lst-item" data-m="pick" data-id="' + x.id + '">' + ava(x) + '<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(x.nome) + '</span><span class="dica">' + esc(x.categoria) + '</span></span></button>').join('')
+        : '<div class="vazio">Nada encontrado. <a href="#/produto/novo">Cadastrar produto</a></div>';
+    };
+    return {
+      html, semNav: true,
+      acoes: {
+        escolher: () => {
+          modal('<h3>Escolher produto</h3><input id="m-busca" class="inp" type="search" placeholder="Buscar" autofocus><div class="picker-lista" id="m-lista">' + pickerHtml('') + '</div><button class="btn sec2" data-m="fechar">Cancelar</button>', {
+            input: (el, m) => { if (el.id === 'm-busca') $('#m-lista', m).innerHTML = pickerHtml(el.value); },
+            pick: (b) => { escolherProduto(R, b.dataset.id); fecharModal(); atualizar(); },
+            fechar: fecharModal
+          });
+        },
+        cons: (b) => { if (b.disabled) return; R.cons = b.dataset.c; R.dias = p.dias[R.cons]; delete e.cons; atualizar(); },
+        dias: (b) => { R.dias = Math.max(1, Math.min(365, R.dias + Number(b.dataset.d))); delete e.dias; atualizar(); },
+        padrao: () => { R.dias = padrao; atualizar(); },
+        agora: () => { const n = new Date(); R.manipulacao = n.toISOString(); atualizar(); },
+        un: (b) => { R.unidade = b.dataset.v; delete e.qtdProd; atualizar(); },
+        etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
+        input: (el) => {
+          if (el.id === 'lote') { R.lote = el.value; delete e.lote; }
+          if (el.id === 'resp') { R.responsavel = el.value; delete e.responsavel; }
+          if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; }
+        },
+        conferir: () => {
+          R.erros = S.validarRascunho(R);
+          if (Object.keys(R.erros).length) { atualizar(); toast('Falta preencher: ' + Object.keys(R.erros).length + (Object.keys(R.erros).length === 1 ? ' campo.' : ' campos.')); const el = $('.erro'); if (el) el.focus(); return; }
+          trabalho = { origem: 'nova', qtd: R.etiquetas };
+          ir('#/imprimir');
+        }
+      }
+    };
+  };
+
+  // ================= IMPRIMIR =================
+  function dadosEtiqueta() {
+    if (!trabalho) return null;
+    if (trabalho.origem === 'nova') {
+      const R = rascunho, p = R && S.produto(R.produtoId);
+      if (!p) return null;
+      const manip = new Date(R.manipulacao);
+      return { produtoNome: p.nome, cons: R.cons, manipulacao: manip, validade: S.calcValidade(manip, R.dias), lote: R.lote.trim(),
+        responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade };
+    }
+    const l = S.lancamento(trabalho.lancId);
+    return l && { produtoNome: l.produtoNome, cons: l.cons, manipulacao: new Date(l.manipulacao), validade: new Date(l.validade), lote: l.lote,
+      responsavel: l.responsavel, alergenicos: l.alergenicos || [], qtdProd: l.qtdProd, unidade: l.unidade };
+  }
+  VIEWS.imprimir = () => {
+    const dados = dadosEtiqueta();
+    if (!dados) { setTimeout(() => ir('#/nova'), 0); return { html: '', semNav: true }; }
+    const d = S.config();
+    const tam = ui.tamanho || d.ajustes.tamanhoPadrao;
+    const t = S.TAMANHOS.find((x) => x.k === tam);
+    const q = trabalho.qtd;
+    const reimp = trabalho.origem === 'reimp';
+    const viaPdf = !!downloads;
+    let html = '<header class="hdr sub"><a class="voltar" href="' + (reimp ? '#/relatorio' : '#/nova?manter=1') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (reimp ? 'Reimprimir etiqueta' : 'Conferir e imprimir') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="previa"><canvas id="previa" role="img" aria-label="Prévia da etiqueta de ' + esc(dados.produtoNome) + '" style="box-shadow:0 2px 8px rgba(0,0,0,.15);border-radius:3px;background:#fff"></canvas><span class="dica">Prévia em escala · ' + t.w + '×' + t.h + ' mm</span></div>' +
+      '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho">' +
+      S.TAMANHOS.map((x) => '<button data-a="tam" data-v="' + x.k + '" aria-pressed="' + (x.k === tam) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
+      '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
+      '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
+      (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
+        : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
+      '<p class="dica" style="margin:0">' + (viaPdf
+        ? 'O app gera um PDF com uma etiqueta por página, já no tamanho ' + t.w + '×' + t.h + ' mm. Abra o PDF e imprima pelo app da sua impressora. <a href="#/ajustes">Como configurar</a>'
+        : 'Você escolhe entre enviar o PDF (' + t.w + '×' + t.h + ' mm, uma etiqueta por página) para o app da impressora ou imprimir direto. <a href="#/ajustes">Como configurar</a>') + '</p>' +
+      '</div><div class="rodape-fixo"><button class="btn" data-a="imprimir">' + I.impressora + (viaPdf ? 'Gerar PDF de ' : 'Imprimir ') + plural(q, 'etiqueta', 'etiquetas') + '</button></div>';
+    return {
+      html, semNav: true,
+      depois: () => desenharPrevia(dados, tam),
+      acoes: {
+        tam: (b) => { ui.tamanho = b.dataset.v; atualizar(); },
+        q: (b) => { trabalho.qtd = Math.max(1, Math.min(99, q + Number(b.dataset.d))); atualizar(); },
+        qset: (b) => { trabalho.qtd = Number(b.dataset.v); atualizar(); },
+        imprimir: (b) => imprimirEtiquetas(dados, tam, trabalho.qtd, b)
+      }
+    };
+  };
+  function desenharPrevia(dados, tam) {
+    const c = $('#previa'); if (!c) return;
+    const t = S.TAMANHOS.find((x) => x.k === tam);
+    const box = c.parentElement;
+    const maxW = Math.max(160, box.clientWidth - 28), maxH = 200;
+    const pxmm = Math.min(maxW / t.w, maxH / t.h);
+    const dpr = window.devicePixelRatio || 1;
+    Label.desenhar(c, dados, tam, S.config().ajustes, pxmm * dpr);
+    c.style.width = (t.w * pxmm) + 'px'; c.style.height = (t.h * pxmm) + 'px';
+  }
+  const PX_MM_IMPRESSAO = 12; // ~305 dpi
+  function etiquetaCanvas(dados, tam) {
+    return Label.desenhar(document.createElement('canvas'), dados, tam, S.config().ajustes, PX_MM_IMPRESSAO);
+  }
+  function nomeArquivo(txt) { return S.norm(txt).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'arquivo'; }
+  async function salvarArquivo(nome, dados) {
+    if (downloads) {
+      try { await downloads.save({ filename: nome, data: dados }); return 'ok'; }
+      catch (e) {
+        const c = e && e.code;
+        if (c === 'declined') return 'recusado';
+        if (c === 'host_unavailable') { toast('Este app do Claude não salva arquivos. Abra o link no navegador do celular.'); return 'erro'; }
+        if (c === 'rate_limited') { toast('Aguarde um instante e tente de novo.'); return 'erro'; }
+        toast('Não foi possível salvar o arquivo aqui.'); return 'erro';
+      }
+    }
+    const ext = (nome.split('.').pop() || '').toLowerCase();
+    const mime = { pdf: 'application/pdf', csv: 'text/csv', json: 'application/json' }[ext] || 'application/octet-stream';
+    const blob = dados instanceof Blob ? dados : new Blob([dados], { type: mime });
+    if (ehCelular() && navigator.canShare) {
+      try {
+        const file = new File([blob], nome, { type: mime });
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: nome }); return 'ok'; }
+      } catch (e) { if (e && e.name === 'AbortError') return 'recusado'; }
+    }
+    return baixar(nome, blob, mime) ? 'ok' : 'erro';
+  }
+  const ehCelular = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  async function imprimirEtiquetas(dados, tam, n, botao) {
+    const t = S.TAMANHOS.find((x) => x.k === tam);
+    const cv = etiquetaCanvas(dados, tam);
+    if (downloads) {
+      if (botao) { botao.disabled = true; botao.textContent = 'Gerando PDF…'; }
+      const bytes = Pdf.gerar([cv], Array.from({ length: n }, () => ({ img: 0, wMm: t.w, hMm: t.h })), 0.95);
+      const r = await salvarArquivo('etiquetas-' + nomeArquivo(dados.produtoNome) + '-' + nomeArquivo(dados.lote) + '.pdf', bytes);
+      if (botao) atualizar();
+      if (r !== 'ok') { if (r === 'recusado') toast('PDF não salvo.'); return; }
+      confirmarImpressao(n, tam, true);
+      return;
+    }
+    modal('<h3>Como imprimir?</h3><p>' + plural(n, 'etiqueta', 'etiquetas') + ' de ' + t.w + '×' + t.h + ' mm.</p>' +
+      '<button class="btn" data-m="pdf">' + I.share + (ehCelular() ? 'Enviar PDF para o app da impressora' : 'Baixar PDF') + '</button>' +
+      '<button class="btn sec2" data-m="direto">' + I.impressora + 'Imprimir direto (janela de impressão)</button>' +
+      '<p class="dica">O PDF já vem com uma etiqueta por página no tamanho certo. A impressão direta depende de a impressora aparecer no celular.</p>' +
+      '<button class="lnk" data-m="nao">Cancelar</button>', {
+      nao: fecharModal,
+      pdf: async (b) => {
+        b.disabled = true; b.textContent = 'Gerando PDF…';
+        const bytes = Pdf.gerar([cv], Array.from({ length: n }, () => ({ img: 0, wMm: t.w, hMm: t.h })), 0.95);
+        const r = await salvarArquivo('etiquetas-' + nomeArquivo(dados.produtoNome) + '-' + nomeArquivo(dados.lote) + '.pdf', bytes);
+        fecharModal();
+        if (r === 'ok') confirmarImpressao(n, tam, true); else if (r === 'recusado') toast('PDF não enviado.'); else toast('Não foi possível gerar o arquivo.');
+      },
+      direto: () => {
+        fecharModal();
+        const url = cv.toDataURL('image/png');
+        prepararImpressao(new Array(n).fill('<img alt="" src="' + url + '" style="width:' + t.w + 'mm;height:' + t.h + 'mm">').join(''), 'size:' + t.w + 'mm ' + t.h + 'mm;margin:0');
+        try { window.print(); } catch (e) { toast('Não foi possível abrir a impressão neste navegador.'); }
+        setTimeout(() => confirmarImpressao(n, tam, false), 400);
+      }
+    });
+  }
+  function prepararImpressao(conteudo, pageCss) {
+    $('#area-impressao').innerHTML = conteudo;
+    let st = $('#estilo-pagina');
+    if (!st) { st = document.createElement('style'); st.id = 'estilo-pagina'; document.head.appendChild(st); }
+    st.textContent = '@page{' + pageCss + '}';
+  }
+  function confirmarImpressao(n, tam, viaPdf) {
+    let saiu = n;
+    const reimp = trabalho.origem === 'reimp';
+    const corpo = '<h3>' + (viaPdf ? 'PDF salvo. Imprimiu?' : 'As etiquetas saíram certas?') + '</h3><p>' +
+      (viaPdf ? 'Abra o PDF e imprima pelo app da impressora. Depois volte aqui e confirme quantas saíram. ' : '') +
+      (reimp ? 'A reimpressão fica anotada no lançamento.' : 'Ao confirmar, a produção entra no relatório de hoje.') + '</p>' +
+      '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Etiquetas que saíram</span></span><div class="step"><button data-m="menos" aria-label="Menos uma">−</button><span class="v" id="m-saiu" style="min-width:36px">' + saiu + '</span><button data-m="mais" aria-label="Mais uma">+</button></div></div>' +
+      '<button class="btn" data-m="sim">' + I.ok + 'Confirmar</button><button class="btn sec2" data-m="denovo">' + (viaPdf ? 'Gerar o PDF de novo' : 'Não saiu, tentar de novo') + '</button><button class="lnk" data-m="nao">Não imprimi, voltar</button>';
+    const m = modal(corpo, {
+      menos: () => { saiu = Math.max(0, saiu - 1); $('#m-saiu', m).textContent = saiu; },
+      mais: () => { saiu = Math.min(n, saiu + 1); $('#m-saiu', m).textContent = saiu; },
+      sim: () => {
+        fecharModal();
+        if (saiu === 0) { toast('Nada registrado.'); return; }
+        if (reimp) {
+          S.reimpressao(trabalho.lancId, saiu);
+          trabalho = null; toast(plural(saiu, 'etiqueta reimpressa', 'etiquetas reimpressas') + '.'); ir('#/relatorio');
+          return;
+        }
+        const l = S.registrar(rascunho, saiu, tam);
+        if (S.modo === 'local' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+        rascunho = null; trabalho = null; ui.tamanho = null;
+        toast(S.fmtNum(l.qtdProd) + ' ' + l.unidade + ' de ' + l.produtoNome + ' registrados no relatório.');
+        ir('#/inicio');
+      },
+      denovo: (b) => { fecharModal(); imprimirEtiquetas(dadosEtiqueta(), tam, n); },
+      nao: fecharModal
+    });
+  }
+
+  // ================= RELATÓRIO =================
+  VIEWS.relatorio = (r) => {
+    const hoje = S.diaKey(new Date());
+    const dia = r.q.get('dia') && /^\d{4}-\d{2}-\d{2}$/.test(r.q.get('dia')) ? r.q.get('dia') : hoje;
+    S.carregarDia(dia);
+    const lista = S.doDia(dia);
+    const tot = S.totais(lista);
+    const dd = S.deKey(dia);
+    const ant = S.diaKey(S.addDias(dd, -1)), prox = S.diaKey(S.addDias(dd, 1));
+    const ehHoje = dia === hoje;
+    let html = '<header class="hdr"><h1>Relatório de produção</h1></header><div class="sec">' +
+      '<div class="card" style="display:flex;align-items:center;padding:2px"><a class="voltar" style="margin:0" href="#/relatorio?dia=' + ant + '" aria-label="Dia anterior">' + I.voltar + '</a>' +
+      '<label style="flex:1;text-align:center;font-weight:600;font-size:15px;position:relative">' + (ehHoje ? 'Hoje · ' : '') + S.fmtData(dd) +
+      '<input id="dia" type="date" value="' + dia + '" max="' + hoje + '" aria-label="Escolher dia" style="position:absolute;inset:0;opacity:0;width:100%"></label>' +
+      (ehHoje ? '<span class="voltar" style="margin:0;opacity:.3" aria-hidden="true">' + I.seta + '</span>' : '<a class="voltar" style="margin:0" href="#/relatorio?dia=' + prox + '" aria-label="Próximo dia">' + I.seta + '</a>') + '</div>' +
+      '<div class="grid3"><div class="stat"><b>' + tot.producoes + '</b><span>' + (tot.producoes === 1 ? 'produção' : 'produções') + '</span></div>' +
+      '<div class="stat ok"><b>' + esc(totaisTxt(tot.porUn)) + '</b><span>produzidos</span></div>' +
+      '<div class="stat"><b>' + tot.etiquetas + '</b><span>etiquetas</span></div></div>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Visão"><button data-a="modo" data-v="lanc" aria-pressed="' + (ui.relModo === 'lanc') + '">Lançamentos</button><button data-a="modo" data-v="prod" aria-pressed="' + (ui.relModo === 'prod') + '">Total por produto</button></div><div class="lst">';
+    if (!S.diaCarregado(dia)) html += '<div class="vazio">Carregando…</div>';
+    else if (!lista.length) html += '<div class="vazio">Nenhuma produção neste dia.</div>';
+    else if (ui.relModo === 'lanc') {
+      lista.forEach((l) => {
+        const c = l.status === 'cancelado';
+        const reimp = l.reimpressoes.reduce((s, x) => s + x.n, 0);
+        html += '<button class="lst-item' + (c ? ' cancelado' : '') + '" data-a="lanc" data-id="' + l.id + '"><span style="font-size:13px;font-weight:600;color:var(--quiet);min-width:40px">' + S.fmtHora(new Date(l.manipulacao)) + '</span>' +
+          '<span class="tx" style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</span>' +
+          '<span class="dica">' + S.CONS[l.cons].nome + ' · ' + esc(l.lote) + ' · ' + esc(l.responsavel) + (l.padrao ? '' : ' · prazo personalizado') + '</span></span>' +
+          '<span style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:16px">' + S.fmtNum(l.qtdProd) + ' ' + esc(l.unidade) + '</b><span class="dica">' + l.etiquetas + ' etiq.' + (reimp ? ' +' + reimp + ' reimp.' : '') + '</span></span></button>';
+      });
+    } else {
+      const grupos = S.porProduto(lista);
+      S.UNIDADES.forEach((u) => {
+        const gs = grupos.filter((g) => g.unidade === u).sort((a, b) => b.qtd - a.qtd);
+        if (!gs.length) return;
+        const max = gs[0].qtd;
+        gs.forEach((g) => {
+          const cons = Object.keys(g.cons).map((k) => S.fmtNum(g.cons[k]) + ' ' + u + ' ' + S.CONS[k].nome.toLowerCase()).join(' + ');
+          html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><span style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:15px;font-weight:600">' + esc(g.produto) + '</span><b style="font-size:18px">' + S.fmtNum(g.qtd) + ' ' + esc(u) + '</b></span>' +
+            '<span class="barra" aria-hidden="true"><span style="width:' + Math.max(3, Math.round(g.qtd / max * 100)) + '%"></span></span>' +
+            '<span class="dica">' + plural(g.producoes, 'produção', 'produções') + ' · ' + esc(cons) + ' · ' + g.etiquetas + ' etiq.</span></div>';
+        });
+      });
+      html += '<p class="dica" style="text-align:center;margin:0">Barras comparam produtos da mesma unidade. Cancelados ficam fora.</p>';
+    }
+    html += '</div><div class="grid2" style="margin-top:4px"><button class="btn peq" data-a="pdf"' + (lista.length ? '' : ' disabled') + '>' + I.pdf + 'Exportar PDF</button><button class="btn sec2 peq" data-a="share"' + (lista.length ? '' : ' disabled') + '>' + I.share + 'Copiar resumo</button></div>' +
+      (lista.length ? '<button class="lnk" data-a="csv" style="align-self:center">Baixar planilha (CSV)</button>' : '') + '</div>';
+    return {
+      html, aba: 'relatorio',
+      acoes: {
+        modo: (b) => { ui.relModo = b.dataset.v; atualizar(); },
+        change: (el) => { if (el.id === 'dia' && el.value) ir('#/relatorio?dia=' + el.value); },
+        lanc: (b) => detalheLanc(b.dataset.id, dia),
+        pdf: (b) => relatorioPdf(dia, lista, b),
+        share: () => compartilhar(dia, lista),
+        csv: async () => { const r = await salvarArquivo('producao-' + dia + '.csv', csv(lista)); if (r === 'ok') toast('Planilha salva.'); }
+      }
+    };
+  };
+  function detalheLanc(id, dia) {
+    const l = S.lancamento(id); if (!l) return;
+    const c = l.status === 'cancelado';
+    const linhas = [
+      ['Produto', l.produtoNome], ['Conservação', S.CONS[l.cons].nome + ' · ' + plural(l.dias, 'dia', 'dias') + (l.padrao ? '' : ' (personalizado)')],
+      ['Manipulação', S.fmtData(new Date(l.manipulacao)) + ' ' + S.fmtHora(new Date(l.manipulacao))],
+      ['Validade', S.fmtData(new Date(l.validade)) + ' ' + S.fmtHora(new Date(l.validade))],
+      ['Lote', l.lote], ['Responsável', l.responsavel], ['Produzido', S.fmtNum(l.qtdProd) + ' ' + l.unidade],
+      ['Etiquetas', l.etiquetas + ' (' + l.tamanho.replace('x', '×') + ' mm)' + (l.reimpressoes.length ? ' · reimpressas ' + l.reimpressoes.reduce((s, x) => s + x.n, 0) : '')]
+    ];
+    let h = '<h3>' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</h3><div class="card">' +
+      linhas.map(([k, v]) => '<div class="linha" style="border-bottom:1px solid var(--soft2)"><span class="tx"><span class="t2">' + k + '</span><span style="font-size:15px">' + esc(v) + '</span></span></div>').join('') + '</div>';
+    if (c) h += '<div class="aviso warn">Cancelado em ' + S.fmtData(new Date(l.canceladoEm)) + ' ' + S.fmtHora(new Date(l.canceladoEm)) + (l.canceladoPor ? ' por ' + esc(l.canceladoPor) : '') + '. Motivo: ' + esc(l.motivo) + '</div>';
+    else h += '<button class="btn" data-m="reimp">' + I.impressora + 'Reimprimir etiqueta</button><button class="btn perigo" data-m="cancelar">Cancelar lançamento</button>';
+    h += '<button class="btn sec2" data-m="fechar">Fechar</button>';
+    modal(h, {
+      fechar: fecharModal,
+      reimp: () => { trabalho = { origem: 'reimp', lancId: id, qtd: 1 }; ui.tamanho = l.tamanho; fecharModal(); ir('#/imprimir'); },
+      cancelar: () => {
+        modal('<h3>Cancelar lançamento</h3><p>O lançamento continua no relatório, riscado, e sai dos totais. Não dá para desfazer.</p>' +
+          '<div class="campo"><label class="lbl" for="m-motivo">Motivo <span class="req">*</span></label><input id="m-motivo" class="inp" autofocus maxlength="120" placeholder="Ex.: quantidade digitada errada"></div>' +
+          '<div class="campo"><label class="lbl" for="m-quem">Quem está cancelando</label><input id="m-quem" class="inp" maxlength="30" value="' + esc(S.ultimoResp) + '"></div>' +
+          '<div class="msg-erro" id="m-err" hidden>Escreva o motivo (pelo menos 5 letras).</div><button class="btn perigo" data-m="ok">Cancelar lançamento</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+          ok: (b, m) => {
+            const mot = $('#m-motivo', m).value.trim();
+            if (mot.length < 5) { $('#m-err', m).hidden = false; return; }
+            S.cancelar(id, mot, $('#m-quem', m).value.trim());
+            fecharModal(); toast('Lançamento cancelado.'); atualizar();
+          },
+          nao: () => detalheLanc(id, dia)
+        });
+      }
+    });
+  }
+  function relatorioCanvas(dia, lista) {
+    const cfg = S.config(), tot = S.totais(lista), dd = S.deKey(dia);
+    const K = 5, W = 210, H = 297, M = 12;
+    const paginas = [];
+    let c, ctx, y;
+    const mm = (v) => v * K;
+    const f = (peso, tam) => { ctx.font = peso + ' ' + mm(tam).toFixed(1) + 'px "DM Sans", Arial, sans-serif'; };
+    const cortar = (txt, max) => { txt = String(txt); if (ctx.measureText(txt).width <= mm(max)) return txt; while (txt.length > 1 && ctx.measureText(txt + '…').width > mm(max)) txt = txt.slice(0, -1); return txt + '…'; };
+    const novaPagina = () => {
+      c = document.createElement('canvas'); c.width = mm(W); c.height = mm(H);
+      ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.fillStyle = '#000';
+      paginas.push(c); y = M;
+      if (paginas.length > 1) { f('400', 2.6); ctx.fillStyle = '#555'; ctx.fillText('Relatório de produção · ' + S.fmtData(dd) + ' (continuação)', mm(M), mm(y + 3)); ctx.fillStyle = '#000'; y += 8; }
+    };
+    const espaco = (h) => { if (y + h > H - M - 6) novaPagina(); };
+    const tabela = (titulo, cols, linhas) => {
+      espaco(16);
+      f('700', 4); ctx.fillText(titulo, mm(M), mm(y + 4)); y += 7;
+      const cab = () => {
+        ctx.fillStyle = '#eee'; ctx.fillRect(mm(M), mm(y), mm(W - 2 * M), mm(6.5)); ctx.fillStyle = '#000';
+        f('700', 2.7); let x = M;
+        cols.forEach((col) => { const tx = col[0]; ctx.textAlign = col[2] ? 'right' : 'left'; ctx.fillText(tx, mm(col[2] ? x + col[1] - 1.5 : x + 1.5), mm(y + 4.4)); x += col[1]; });
+        ctx.textAlign = 'left'; y += 6.5;
+      };
+      cab();
+      linhas.forEach((ln) => {
+        if (y + 6.5 > H - M - 6) { novaPagina(); cab(); }
+        let x = M; f('400', 2.8);
+        cols.forEach((col, i) => { ctx.textAlign = col[2] ? 'right' : 'left'; ctx.fillText(cortar(ln[i], col[1] - 3), mm(col[2] ? x + col[1] - 1.5 : x + 1.5), mm(y + 4.4)); x += col[1]; });
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#bbb'; ctx.fillRect(mm(M), mm(y + 6.3), mm(W - 2 * M), 1); ctx.fillStyle = '#000';
+        y += 6.5;
+      });
+      y += 6;
+    };
+    novaPagina();
+    f('700', 6.5); ctx.fillText('Relatório diário de produção', mm(M), mm(y + 6)); y += 10;
+    f('400', 3.2); ctx.fillStyle = '#333';
+    ctx.fillText((cfg.ajustes.nome || 'Estabelecimento') + (cfg.ajustes.cnpj ? ' · CNPJ ' + cfg.ajustes.cnpj : '') + ' · ' + S.fmtData(dd), mm(M), mm(y + 3)); ctx.fillStyle = '#000'; y += 9;
+    f('700', 3.6);
+    ctx.fillText(plural(tot.producoes, 'produção', 'produções') + '    ' + totaisTxt(tot.porUn) + ' produzidos    ' + plural(tot.etiquetas, 'etiqueta', 'etiquetas'), mm(M), mm(y + 3)); y += 10;
+    const ok = lista.filter((l) => l.status !== 'cancelado').slice().reverse();
+    tabela('Lançamentos', [['Hora', 12], ['Produto', 44], ['Conservação', 22], ['Lote', 24], ['Responsável', 28], ['Validade', 16], ['Produzido', 22, true], ['Etiq.', 18, true]],
+      ok.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, S.CONS[l.cons].nome, l.lote, l.responsavel, S.fmtData(new Date(l.validade), true), S.fmtNum(l.qtdProd) + ' ' + l.unidade, l.etiquetas]));
+    const grupos = S.porProduto(lista).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR'));
+    tabela('Total por produto', [['Produto', 90], ['Produções', 30, true], ['Etiquetas', 30, true], ['Total', 36, true]],
+      grupos.map((g) => [g.produto, g.producoes, g.etiquetas, S.fmtNum(g.qtd) + ' ' + g.unidade]));
+    const canc = lista.filter((l) => l.status === 'cancelado');
+    if (canc.length) tabela('Cancelados (fora dos totais)', [['Hora', 12], ['Produto', 40], ['Lote', 24], ['Produzido', 22, true], ['Motivo', 58], ['Por', 30]],
+      canc.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, l.lote, S.fmtNum(l.qtdProd) + ' ' + l.unidade, l.motivo, l.canceladoPor || '']));
+    paginas.forEach((pc, i) => {
+      const cx = pc.getContext('2d'); cx.font = '400 ' + mm(2.4) + 'px "DM Sans", Arial, sans-serif'; cx.fillStyle = '#555';
+      cx.fillText('Gerado em ' + S.fmtData(new Date()) + ' ' + S.fmtHora(new Date()) + ' · página ' + (i + 1) + ' de ' + paginas.length, mm(M), mm(H - M + 2));
+    });
+    return paginas;
+  }
+  async function relatorioPdf(dia, lista, botao) {
+    const pags = relatorioCanvas(dia, lista);
+    if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
+    const bytes = Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.88);
+    const r = await salvarArquivo('relatorio-producao-' + dia + '.pdf', bytes);
+    if (botao) atualizar();
+    if (r === 'ok') toast('Relatório salvo em PDF.'); else if (r === 'recusado') toast('PDF não salvo.');
+  }
+  function textoResumo(dia, lista) {
+    const cfg = S.config(), tot = S.totais(lista);
+    let t = 'Produção de ' + S.fmtData(S.deKey(dia)) + (cfg.ajustes.nome ? ' — ' + cfg.ajustes.nome : '') + '\n' +
+      plural(tot.producoes, 'produção', 'produções') + ' · ' + totaisTxt(tot.porUn) + ' · ' + plural(tot.etiquetas, 'etiqueta', 'etiquetas') + '\n\n';
+    S.porProduto(lista).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR')).forEach((g) => { t += '• ' + g.produto + ': ' + S.fmtNum(g.qtd) + ' ' + g.unidade + '\n'; });
+    const c = lista.filter((l) => l.status === 'cancelado').length;
+    if (c) t += '\n' + plural(c, 'lançamento cancelado', 'lançamentos cancelados') + ' (fora dos totais).';
+    return t;
+  }
+  async function compartilhar(dia, lista) {
+    const t = textoResumo(dia, lista);
+    try { await navigator.clipboard.writeText(t); toast('Resumo copiado. Cole no WhatsApp ou e-mail.'); return; } catch (e) { /* mostra para copiar à mão */ }
+    modal('<h3>Resumo do dia</h3><p>Selecione o texto e copie.</p><textarea class="inp" style="height:220px;padding:12px" readonly>' + esc(t) + '</textarea><button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal });
+  }
+  function csv(lista) {
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const cab = ['Data', 'Hora', 'Produto', 'Conservação', 'Dias', 'Validade', 'Lote', 'Responsável', 'Quantidade', 'Unidade', 'Etiquetas', 'Situação', 'Motivo'];
+    const rows = lista.slice().reverse().map((l) => {
+      const m = new Date(l.manipulacao), v = new Date(l.validade);
+      return [S.fmtData(m), S.fmtHora(m), l.produtoNome, S.CONS[l.cons].nome, l.dias, S.fmtData(v) + ' ' + S.fmtHora(v), l.lote, l.responsavel,
+        String(l.qtdProd).replace('.', ','), l.unidade, l.etiquetas, l.status === 'cancelado' ? 'Cancelado' : 'OK', l.motivo || ''];
+    });
+    return '﻿' + [cab].concat(rows).map((r) => r.map(q).join(';')).join('\r\n');
+  }
+
+  // ================= AJUSTES =================
+  VIEWS.ajustes = () => {
+    const cfg = S.config(), a = cfg.ajustes;
+    const bk = cfg.ultimoBackup ? S.fmtData(new Date(cfg.ultimoBackup)) + ' ' + S.fmtHora(new Date(cfg.ultimoBackup)) : 'nunca';
+    const ondeDados = S.modo === 'nuvem'
+      ? 'Os dados ficam guardados no app e são os mesmos em todos os celulares de quem tem acesso a ele.'
+      : 'Os dados ficam guardados só neste celular. Faça backup com frequência e guarde o arquivo no Drive ou no WhatsApp.';
+    let html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' +
+      '<h2 style="margin:6px 0 0;font-size:17px">Estabelecimento</h2><p class="dica" style="margin:0">Sai no rodapé das etiquetas 60×40 e 100×50 e no relatório.</p>' +
+      '<div class="campo"><label class="lbl" for="a-nome">Nome</label><input id="a-nome" class="inp" value="' + esc(a.nome) + '" maxlength="40" placeholder="Ex.: Restaurante Sabor da Casa"></div>' +
+      '<div class="campo"><label class="lbl" for="a-cnpj">CNPJ</label><input id="a-cnpj" class="inp" inputmode="numeric" value="' + esc(a.cnpj) + '" placeholder="00.000.000/0000-00"><div class="msg-erro" id="cnpj-err" hidden>CNPJ precisa ter 14 números.</div></div>' +
+      '<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
+      (a.responsaveis.length ? a.responsaveis.map((r, i) => '<button class="chip" data-a="tirarResp" data-i="' + i + '" aria-label="Remover ' + esc(r) + '">' + esc(r) + ' ✕</button>').join('') : '<span class="dica">Ninguém cadastrado. Os nomes usados nas etiquetas entram aqui sozinhos.</span>') +
+      '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>' +
+      '<h2 style="margin:14px 0 0;font-size:17px">Impressão</h2>' +
+      '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho padrão">' +
+      S.TAMANHOS.map((x) => '<button data-a="tamPad" data-v="' + x.k + '" aria-pressed="' + (x.k === a.tamanhoPadrao) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
+      '<div class="campo"><label class="lbl" for="a-imp">Nome da impressora (para lembrar)</label><input id="a-imp" class="inp" value="' + esc(a.impressora) + '" maxlength="40" placeholder="Ex.: Térmica da cozinha"></div>' +
+      '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como imprimir na impressora térmica</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.5;font-size:14px">' +
+      '<li>Instale no celular o app da sua impressora de etiquetas (o do fabricante) e pareie a impressora pelo Bluetooth.</li>' +
+      '<li>No app da impressora, escolha o mesmo tamanho de etiqueta que você usa aqui.</li>' +
+      '<li>Aqui, toque em <b>Imprimir</b> (ou <b>Gerar PDF</b>). O PDF já sai com uma etiqueta por página, no tamanho certo.</li>' +
+      '<li>Abra o PDF e use <b>Compartilhar › app da impressora</b> ou <b>Imprimir</b>. Confira a primeira etiqueta; se sair cortada, ajuste o papel no app da impressora.</li>' +
+      '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
+      '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
+      ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
+      '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
+      '<div class="grid2"><button class="btn peq" data-a="backup">' + I.pdf + 'Fazer backup</button><label class="btn sec2 peq" style="cursor:pointer">Restaurar<input id="a-rest" type="file" accept=".json,application/json" style="display:none"></label></div>' +
+      '<p class="dica" style="text-align:center;margin:12px 0 0">' + plural(S.produtos().length, 'produto', 'produtos') + ' · ' + plural(S.totalLancamentos, 'lançamento carregado', 'lançamentos carregados') + '</p></div>';
+    const salvarCampos = () => {
+      a.nome = $('#a-nome').value.trim(); a.impressora = $('#a-imp').value.trim();
+      ['r', 'c', 'a'].forEach((k) => { const v = $('#a-t' + k).value.trim(); if (v) a.temp[k] = v; });
+      const dig = $('#a-cnpj').value.replace(/\D/g, '');
+      if (!dig) { a.cnpj = ''; $('#cnpj-err').hidden = true; }
+      else if (dig.length === 14) { a.cnpj = dig.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'); $('#cnpj-err').hidden = true; }
+      else $('#cnpj-err').hidden = false;
+      S.salvarConfig();
+    };
+    return {
+      html,
+      acoes: {
+        change: (el) => {
+          if (el.id === 'a-rest' && el.files && el.files[0]) {
+            const fr = new FileReader();
+            fr.onload = async () => {
+              toast('Restaurando…');
+              const res = await S.importar(String(fr.result), (f, t) => { if (f % 10 === 0) toast('Restaurando… ' + Math.round(f / t * 100) + '%'); });
+              if (!res.ok) { toast(res.erro); return; }
+              toast('Backup restaurado: ' + res.produtos + ' produtos e ' + res.lancamentos + ' lançamentos.'); atualizar();
+            };
+            fr.readAsText(el.files[0]);
+            return;
+          }
+          if (el.id === 'a-cnpj') { salvarCampos(); if ($('#cnpj-err').hidden) { $('#a-cnpj').value = a.cnpj; toast('Salvo.'); } return; }
+          if (el.id && el.id.startsWith('a-') && el.id !== 'a-resp') { salvarCampos(); toast('Salvo.'); }
+        },
+        addResp: () => { const v = $('#a-resp').value.trim(); if (!v) return; if (!a.responsaveis.includes(v)) a.responsaveis.push(v); S.salvarConfig(); atualizar(); },
+        tirarResp: (b) => { a.responsaveis.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
+        tamPad: (b) => { a.tamanhoPadrao = b.dataset.v; S.salvarConfig(); atualizar(); },
+        backup: async (b) => {
+          b.disabled = true; b.textContent = 'Preparando…';
+          let json;
+          try { json = await S.exportar(); } catch (e) { toast('Não foi possível ler os dados agora.'); atualizar(); return; }
+          const r = await salvarArquivo('etiquetas-backup-' + S.diaKey(new Date()) + '.json', json);
+          if (r === 'ok') toast('Backup salvo. Guarde o arquivo no Drive ou no WhatsApp.');
+          atualizar();
+        }
+      }
+    };
+  };
+
+  // ---------- início ----------
+  let downloads = null;
+  window.addEventListener('resize', () => { if (rota().nome === 'imprimir') atualizar(); });
+  S.aoMudar((motivo) => {
+    if (motivo === 'carregado') { carregado = true; render(); return; }
+    if (!carregado) return;
+    const v = rota().nome;
+    if (['inicio', 'produtos', 'relatorio', 'ajustes'].includes(v) || motivo === 'erro') atualizar();
+  });
+  render();
+  (async () => {
+    try { if (document.fonts) await Promise.race([document.fonts.load('700 16px "DM Sans"'), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* usa a fonte do sistema */ }
+    try { if (window.claude && typeof window.claude.use === 'function') downloads = await window.claude.use('downloads'); } catch (e) { downloads = null; }
+    await S.iniciar();
+  })();
+  window.__app = { S, render, atualizar: () => { if (carregado) atualizar(); }, get rascunho() { return rascunho; } };
+})();
+
+</script>
+</body>
+</html>
