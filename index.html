@@ -566,11 +566,15 @@ const Store = (() => {
     return out;
   }
 
-  async function iniciar() {
-    let db = null;
-    try {
-      if (window.claude && typeof window.claude.use === 'function') db = await window.claude.use('db');
-    } catch (e) { db = null; }
+  let aceitaCache = false;
+  async function iniciar(dbExterno, opcoes) {
+    let db = dbExterno || null;
+    aceitaCache = !!(opcoes && opcoes.aceitaCache);
+    if (!db) {
+      try {
+        if (window.claude && typeof window.claude.use === 'function') db = await window.claude.use('db');
+      } catch (e) { db = null; }
+    }
     if (!db) { iniciarLocal(); return; }
     rdb = db; modo = 'nuvem';
     let chegou = { config: false, produtos: false, recentes: false };
@@ -583,12 +587,12 @@ const Store = (() => {
     };
     rdb.doc('config/app').onSnapshot((s) => {
       mem.config = normConfig(s.exists ? s.data() : null);
-      if (!s.metadata.fromCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
+      if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
     rdb.collection('produtos').onSnapshot((s) => {
       mem.produtos = s.docs.map((d) => Object.assign({ alergenicos: [], arquivado: false, maisUsados: false }, clone(d.data()), { id: d.id }));
-      if (!s.metadata.fromCache) chegou.produtos = true;
+      if (!s.metadata.fromCache || aceitaCache) chegou.produtos = true;
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
     const desde = diaKey(addDias(new Date(), -35));
@@ -602,7 +606,7 @@ const Store = (() => {
     rdb.collection('lancamentos').where('dia', '>=', desde).onSnapshot((s) => {
       aplicar(s);
       for (let i = 0; i <= 35; i++) mem.diasCarregados.add(diaKey(addDias(new Date(), -i)));
-      if (!s.metadata.fromCache) chegou.recentes = true;
+      if (!s.metadata.fromCache || aceitaCache) chegou.recentes = true;
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
     rdb.collection('lancamentos').where('validadeDia', '==', diaKey(new Date())).onSnapshot((s) => {
@@ -783,6 +787,30 @@ const Store = (() => {
     emitir('dados');
     return { ok: true, produtos: d.produtos.length, lancamentos: ls.length };
   }
+  async function carregarExemplos() {
+    const novos = produtosExemplo();
+    mem.produtos = mem.produtos.concat(novos);
+    mem.config.exemplo = true;
+    emitir('dados');
+    for (const p of novos) { const { id, ...c } = p; await escrever('produtos/' + id, c); }
+    await salvarConfig();
+  }
+  // Dados que este celular guardou antes de entrar na sincronização
+  function dadosLocaisAntigos() {
+    try {
+      if (localStorage.getItem(KEY_PREF + '.migrado') === '1') return null;
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return null;
+      const j = JSON.parse(raw);
+      const ls = j.lancamentos || [], ps = (j.produtos || []).filter((p) => !p.arquivado);
+      const soExemplo = (j.config || {}).exemplo && !ls.length;
+      if (soExemplo || (!ls.length && !ps.length)) return null;
+      return { produtos: ps.length, lancamentos: ls.length,
+        json: JSON.stringify({ app: 'etiquetas-producao', versao: 2, dados: { config: j.config, produtos: j.produtos || [], lancamentos: ls } }) };
+    } catch (e) { return null; }
+  }
+  const marcarMigrado = () => { try { localStorage.setItem(KEY_PREF + '.migrado', '1'); } catch (e) { /* ok */ } };
+
   async function limparExemplo() {
     const ids = mem.produtos.map((p) => p.id);
     const lids = Array.from(mem.lanc.keys());
@@ -801,6 +829,7 @@ const Store = (() => {
     config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
     calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,
     doDia, totais, porProduto, vencemHoje, maisUsados, exportar, importar, limparExemplo,
+    carregarExemplos, dadosLocaisAntigos, marcarMigrado,
     get modo() { return modo; }, get podeSalvar() { return modo === 'nuvem' || podeSalvarLocal; },
     get aviso() { return avisoNuvem; }, limparAviso() { avisoNuvem = ''; },
     get ultimoResp() { return pref.ultimoResp || ''; },
@@ -1054,6 +1083,114 @@ const AutoBackup = (() => {
   return { agendar, salvarAgora, listar, restaurar, disponivel };
 })();
 
+// Sincronização online pelo Firebase (só na versão PWA).
+// Faz o login da cozinha e entrega o banco Firestore para o Store.
+const FirebaseSync = (() => {
+  const CONFIG = {
+    apiKey: 'AIzaSyAFq-5xJnc_DydSWSZ4GIyp4zMcZTei9bs',
+    authDomain: 'progra-de-etiquetas.firebaseapp.com',
+    projectId: 'progra-de-etiquetas',
+    storageBucket: 'progra-de-etiquetas.firebasestorage.app',
+    messagingSenderId: '424405494156',
+    appId: '1:424405494156:web:4795e06688eae47a594ea9'
+  };
+  const VERSAO = '10.14.1';
+  const SDK = ['app', 'auth', 'firestore'].map((m) => 'https://www.gstatic.com/firebasejs/' + VERSAO + '/firebase-' + m + '-compat.js');
+  let app = null, emailAtual = '';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const carregarScript = (src) => new Promise((ok, erro) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = () => erro(new Error('sem internet'));
+    document.head.appendChild(s);
+  });
+  async function carregarSdk() {
+    if (window.firebase && window.firebase.firestore) return;
+    for (const src of SDK) await carregarScript(src);
+  }
+
+  function telaLogin(msg, carregando, email) {
+    const raiz = document.getElementById('app');
+    document.getElementById('nav').innerHTML = '';
+    raiz.className = 'app sem-nav';
+    raiz.innerHTML =
+      '<div class="sec" style="padding-top:12vh;gap:16px;max-width:420px;margin:0 auto;width:100%">' +
+      '<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;color:var(--quiet)">Etiquetas de Produção</span><h1 style="margin:0;font-size:28px">Entrar na cozinha</h1>' +
+      '<p class="dica" style="margin:0;font-size:14px">Use o e-mail e a senha da cozinha. Todos os celulares que entrarem com ele veem os mesmos produtos e relatórios.</p></div>' +
+      (msg ? '<div class="aviso warn" role="alert">' + esc(msg) + '</div>' : '') +
+      '<form id="f-login" style="display:flex;flex-direction:column;gap:12px" novalidate>' +
+      '<div class="campo"><label class="lbl" for="l-email">E-mail</label><input id="l-email" class="inp" type="email" autocomplete="username" inputmode="email" required value="' + esc(email != null ? email : (localStorage.getItem('etiquetas-producao.email') || '')) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="l-senha">Senha</label><input id="l-senha" class="inp" type="password" autocomplete="current-password" required></div>' +
+      '<button class="btn" type="submit"' + (carregando ? ' disabled' : '') + '>' + (carregando ? 'Entrando…' : 'Entrar') + '</button></form>' +
+      '<button class="lnk" id="l-local" style="align-self:center">Usar só neste celular, sem sincronizar</button></div>';
+  }
+  const traduzir = (e) => {
+    const c = (e && e.code) || '';
+    if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c)) return 'E-mail ou senha incorretos.';
+    if (/too-many-requests/.test(c)) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
+    if (/network/.test(c)) return 'Sem internet. Conecte o celular para entrar pela primeira vez.';
+    return 'Não foi possível entrar agora. Tente de novo.';
+  };
+
+  function pedirLogin(auth) {
+    return new Promise((resolver) => {
+      let ultimoEmail = null;
+      const montar = (msg, carregando) => {
+        telaLogin(msg, carregando, ultimoEmail);
+        document.getElementById('f-login').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const email = document.getElementById('l-email').value.trim();
+          ultimoEmail = email;
+          const senha = document.getElementById('l-senha').value;
+          if (!email || !senha) { montar('Preencha e-mail e senha.'); return; }
+          montar('', true);
+          try {
+            await auth.signInWithEmailAndPassword(email, senha);
+            try { localStorage.setItem('etiquetas-producao.email', email); } catch (e) { /* ok */ }
+            resolver(true);
+          } catch (e) { montar(traduzir(e)); }
+        });
+        document.getElementById('l-local').addEventListener('click', () => {
+          try { localStorage.setItem('etiquetas-producao.soLocal', '1'); } catch (e) { /* ok */ }
+          resolver(false);
+        });
+      };
+      montar('');
+    });
+  }
+
+  // Devolve o banco Firestore já com login feito, ou null para usar só o celular.
+  async function conectar() {
+    try { if (localStorage.getItem('etiquetas-producao.soLocal') === '1') return null; } catch (e) { /* ok */ }
+    try { await carregarSdk(); } catch (e) {
+      telaLogin('Sem internet para abrir a sincronização. Conecte o celular uma vez e abra o app de novo.');
+      return new Promise((r) => document.getElementById('l-local').addEventListener('click', () => {
+        try { localStorage.setItem('etiquetas-producao.soLocal', '1'); } catch (e) { /* ok */ }
+        r(null);
+      }));
+    }
+    const fb = window.firebase;
+    app = fb.apps && fb.apps.length ? fb.app() : fb.initializeApp(CONFIG);
+    const db = fb.firestore();
+    try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* outra aba aberta ou navegador sem suporte: segue sem cache */ }
+    const auth = fb.auth();
+    const usuario = await new Promise((r) => { const un = auth.onAuthStateChanged((u) => { un(); r(u); }); });
+    if (!usuario) { const ok = await pedirLogin(auth); if (!ok) return null; }
+    emailAtual = (auth.currentUser && auth.currentUser.email) || '';
+    document.getElementById('app').innerHTML = '<div class="vazio" style="padding-top:40vh">Carregando…</div>';
+    return db;
+  }
+  async function sair() {
+    if (window.firebase && window.firebase.auth) await window.firebase.auth().signOut();
+    location.reload();
+  }
+  function voltarParaNuvem() {
+    try { localStorage.removeItem('etiquetas-producao.soLocal'); } catch (e) { /* ok */ }
+    location.reload();
+  }
+  return { conectar, sair, voltarParaNuvem, get email() { return emailAtual; } };
+})();
+
 // Interface: roteador, telas e ações.
 (() => {
   const S = Store, esc = Label.esc;
@@ -1236,6 +1373,9 @@ const AutoBackup = (() => {
     const tam = cfg.ajustes.tamanhoPadrao.replace('x', '×');
     let html = '<header class="hdr"><h1><span class="sup">' + esc(dataTxt) + '</span>Etiquetas</h1></header><div class="sec">';
     if (!S.podeSalvar) html += '<div class="aviso warn" role="alert">Este navegador não está deixando o app salvar os dados. O que você fizer agora some ao fechar. Abra o app pelo link em uma aba normal do navegador.</div>';
+    const antigos = S.modo === 'nuvem' && typeof FirebaseSync !== 'undefined' ? S.dadosLocaisAntigos() : null;
+    if (antigos) html += '<div class="aviso info" style="display:flex;flex-direction:column;gap:10px"><span>Este celular tem dados guardados de antes da sincronização: <b>' + plural(antigos.produtos, 'produto', 'produtos') + '</b> e <b>' + plural(antigos.lancamentos, 'lançamento', 'lançamentos') + '</b>. Quer enviar para a nuvem da cozinha?</span><span style="display:flex;gap:8px"><button class="btn peq" style="width:auto;padding:0 14px" data-a="migrar">Enviar</button><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="naoMigrar">Não, deixar para lá</button></span></div>';
+    if (S.modo === 'nuvem' && !S.produtos().length && !antigos) html += '<div class="aviso info">Ainda não há produtos. <a href="#/produto/novo">Cadastrar o primeiro</a> ou <button class="lnk" style="min-height:0;padding:0 4px" data-a="exemplos">usar produtos de exemplo</button>.</div>';
     if (cfg.exemplo) html += '<div class="aviso info">Estes são <b>produtos de exemplo</b>, com prazos fictícios. <button class="lnk" style="min-height:0;padding:0 4px" data-a="limpar">Começar do zero</button></div>';
     if (window.__pwa && window.__pwa.podeInstalar()) html += '<div class="aviso ok" style="display:flex;gap:10px;align-items:center"><span style="flex:1">Instale o app na tela inicial para abrir como um aplicativo, mesmo sem internet.</span><button class="btn peq" style="width:auto;padding:0 16px;flex:none" data-a="instalar">Instalar</button></div>';
     else if (window.__pwa && window.__pwa.dicaIos()) html += '<div class="aviso info">Para instalar no iPhone: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</div>';
@@ -1255,6 +1395,15 @@ const AutoBackup = (() => {
     return {
       html,
       acoes: {
+        migrar: async (b) => {
+          const a2 = S.dadosLocaisAntigos(); if (!a2) return;
+          b.disabled = true; b.textContent = 'Enviando…';
+          const r = await S.importar(a2.json, (f, t) => { if (f % 10 === 0) toast('Enviando… ' + Math.round(f / t * 100) + '%'); });
+          if (r.ok) { S.marcarMigrado(); toast('Pronto: ' + r.produtos + ' produtos e ' + r.lancamentos + ' lançamentos enviados.'); } else toast(r.erro);
+          atualizar();
+        },
+        naoMigrar: () => { S.marcarMigrado(); atualizar(); },
+        exemplos: async () => { await S.carregarExemplos(); toast('Produtos de exemplo adicionados.'); atualizar(); },
         backupAgora: (b) => fazerBackup(b),
         instalar: async () => { const ok = await window.__pwa.instalar(); if (ok) toast('App instalado.'); atualizar(); },
         limpar: () => modal('<h3>Começar do zero?</h3><p>Os produtos e lançamentos de exemplo serão apagados. Seus ajustes ficam.</p><button class="btn perigo" data-m="sim">Apagar exemplos</button><button class="btn sec2" data-m="nao">Voltar</button>',
@@ -1780,7 +1929,7 @@ const AutoBackup = (() => {
     const cfg = S.config(), a = cfg.ajustes;
     const bk = cfg.ultimoBackup ? S.fmtData(new Date(cfg.ultimoBackup)) + ' ' + S.fmtHora(new Date(cfg.ultimoBackup)) : 'nunca';
     const ondeDados = S.modo === 'nuvem'
-      ? 'Os dados ficam guardados no app e são os mesmos em todos os celulares de quem tem acesso a ele.'
+      ? 'Os dados ficam guardados online e são os mesmos em todos os celulares conectados.'
       : 'Os dados ficam guardados só neste celular. Faça backup com frequência e guarde o arquivo no Drive ou no WhatsApp.';
     let html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' +
       '<h2 style="margin:6px 0 0;font-size:17px">Estabelecimento</h2><p class="dica" style="margin:0">Sai no rodapé das etiquetas 60×40 e 100×50 e no relatório.</p>' +
@@ -1801,6 +1950,11 @@ const AutoBackup = (() => {
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
+      (typeof FirebaseSync !== 'undefined' && !(window.claude && window.claude.use)
+        ? (S.modo === 'nuvem'
+          ? '<h2 style="margin:14px 0 0;font-size:17px">Sincronização</h2><div class="card linha"><span class="tx"><span class="t1">Conectado como</span><span class="t2">' + esc(FirebaseSync.email || 'conta da cozinha') + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sair">Sair</button></div>'
+          : '<h2 style="margin:14px 0 0;font-size:17px">Sincronização</h2><div class="card linha"><span class="tx"><span class="t1">Desligada</span><span class="t2">Os dados estão só neste celular.</span></span><button class="btn peq" style="width:auto;padding:0 14px" data-a="entrar">Entrar</button></div>')
+        : '') +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -1842,6 +1996,8 @@ const AutoBackup = (() => {
         tirarResp: (b) => { a.responsaveis.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
         tamPad: (b) => { a.tamanhoPadrao = b.dataset.v; S.salvarConfig(); atualizar(); },
         backup: (b) => fazerBackup(b),
+        sair: () => modal('<h3>Sair da conta da cozinha?</h3><p>Os dados continuam salvos na nuvem. Para voltar a usar, entre de novo com o e-mail e a senha.</p><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal }),
+        entrar: () => FirebaseSync.voltarParaNuvem(),
         lembrete: (b) => { a.lembreteBackup = b.dataset.v; S.salvarConfig(); atualizar(); },
         restCopia: (b) => {
           const dia = b.dataset.v;
@@ -1868,6 +2024,10 @@ const AutoBackup = (() => {
   (async () => {
     try { if (document.fonts) await Promise.race([document.fonts.load('700 16px "DM Sans"'), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* usa a fonte do sistema */ }
     try { if (window.claude && typeof window.claude.use === 'function') downloads = await window.claude.use('downloads'); } catch (e) { downloads = null; }
+    if (typeof FirebaseSync !== 'undefined' && !(window.claude && window.claude.use)) {
+      const db = await FirebaseSync.conectar();
+      if (db) { await S.iniciar(db, { aceitaCache: true }); return; }
+    }
     await S.iniciar();
   })();
   window.__app = { S, render, atualizar: () => { if (carregado) atualizar(); }, get rascunho() { return rascunho; } };

@@ -21,19 +21,11 @@ Toque em Imprimir e escolha:
 Depois confirme quantas etiquetas saíram: só então a produção entra no relatório.
 
 DADOS
-Os dados ficam guardados no próprio celular. Cada celular tem os seus.
-Faça backup em Ajustes > Fazer backup e guarde o arquivo no Drive.
-Para passar os produtos para outro celular: backup em um, Restaurar no outro.
+Os dados ficam online (Firebase) e são os mesmos em todos os celulares
+que entrarem com o e-mail e a senha da cozinha. Sem internet o app continua
+funcionando e sincroniza quando a conexão volta.
 Os produtos que vêm no app são exemplos com prazos fictícios: use
 "Começar do zero" na tela inicial e cadastre os seus.
-
-BACKUP AUTOMÁTICO
-- Cópias automáticas: o app guarda sozinho uma cópia por dia no celular
-  (últimos 14 dias). Em Ajustes > Cópias automáticas dá para voltar a uma delas.
-- Lembrete: escolha em Ajustes se quer lembrete de backup todo dia, toda semana
-  ou desligado. Quando chegar a hora, a tela inicial mostra "Salvar agora",
-  que abre o compartilhar para guardar o arquivo no Drive ou no WhatsApp.
-  Só o backup salvo fora do celular recupera os dados se o celular for perdido.
 
 ATUALIZAR O APP
 Publique a pasta nova no mesmo endereço. Os celulares mostram
