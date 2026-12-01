@@ -426,7 +426,8 @@ const Store = (() => {
     c: { nome: 'Congelado', curto: 'CONGELADO' },
     a: { nome: 'Ambiente', curto: 'AMBIENTE' }
   };
-  const UNIDADES = ['kg', 'L', 'un', 'porç.'];
+  const UNIDADES = ['kg', 'L', 'un', 'porç.'];   // 'un' e 'porç.' só em lançamentos antigos
+  const UNIDADES_PESO = ['kg', 'L'];
   const ALERGENICOS = ['Glúten', 'Leite', 'Ovo', 'Soja', 'Amendoim', 'Castanhas', 'Peixe', 'Crustáceos'];
   const TAMANHOS = [
     { k: '40x30', w: 40, h: 30 }, { k: '50x30', w: 50, h: 30 },
@@ -459,7 +460,8 @@ const Store = (() => {
       },
       categorias: ['Carnes', 'Guarnições', 'Molhos', 'Sobremesas'],
       exemplo: false,
-      ultimoBackup: null
+      ultimoBackup: null,
+      relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null }
     };
   }
   function normConfig(c) {
@@ -469,6 +471,8 @@ const Store = (() => {
     out.ajustes.temp = Object.assign(configPadrao().ajustes.temp, ((c || {}).ajustes || {}).temp || {});
     if (!Array.isArray(out.ajustes.responsaveis)) out.ajustes.responsaveis = [];
     if (!Array.isArray(out.categorias)) out.categorias = configPadrao().categorias;
+    out.relatorioEmail = Object.assign(configPadrao().relatorioEmail, (c || {}).relatorioEmail || {});
+    if (!Array.isArray(out.relatorioEmail.destinatarios)) out.relatorioEmail.destinatarios = [];
     return out;
   }
   function produtosExemplo() {
@@ -600,6 +604,7 @@ const Store = (() => {
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
     if (opcoes && opcoes.usuarios) {
+      rdb.doc('config/emailStatus').onSnapshot((s) => { mem.emailStatus = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
       rdb.collection('usuarios').onSnapshot((s) => {
         mem.usuarios = s.docs.map((d) => Object.assign({}, clone(d.data()), { uid: d.id }));
         if (perfil) { const eu = mem.usuarios.find((u) => u.uid === perfil.uid); if (eu && !perfil.dono) perfil = Object.assign({}, perfil, { papel: eu.papel, nome: eu.nome, ativo: eu.ativo }); }
@@ -708,8 +713,11 @@ const Store = (() => {
     else if (loteUsado(r.lote.trim(), new Date(r.manipulacao))) erros.lote = 'Esse lote já foi usado hoje.';
     if (!(r.responsavel || '').trim()) erros.responsavel = 'Informe o responsável.';
     const q = num(r.qtdProd);
-    if (!(q > 0)) erros.qtdProd = 'Informe quanto foi produzido.';
-    else if ((r.unidade === 'un' || r.unidade === 'porç.') && !Number.isInteger(q)) erros.qtdProd = 'Para ' + r.unidade + ' use número inteiro.';
+    if (!(q > 0)) erros.qtdProd = 'Informe o peso transformado.';
+    else if (q > 1000) erros.qtdProd = 'Confira o peso: mais de 1.000 ' + r.unidade + '?';
+    const por = num(r.porcoes);
+    if (!(por >= 1)) erros.porcoes = 'Informe quantas porções foram produzidas.';
+    else if (!Number.isInteger(por)) erros.porcoes = 'Use um número inteiro de porções.';
     if (!(r.etiquetas >= 1 && r.etiquetas <= 99)) erros.etiquetas = 'De 1 a 99 etiquetas.';
     return erros;
   }
@@ -723,7 +731,7 @@ const Store = (() => {
       produtoId: p.id, produtoNome: p.nome, alergenicos: p.alergenicos.slice(),
       cons: r.cons, dias: r.dias, padrao: r.dias === p.dias[r.cons],
       manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
-      lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade,
+      lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade, porcoes: num(r.porcoes),
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
       registradoPor: perfil ? perfil.nome : ''
     });
@@ -748,17 +756,25 @@ const Store = (() => {
     const porUn = {};
     v.forEach((l) => { porUn[l.unidade] = (porUn[l.unidade] || 0) + l.qtdProd; });
     const etiquetas = v.reduce((s, l) => s + l.etiquetas + l.reimpressoes.reduce((a, r) => a + r.n, 0), 0);
-    return { producoes: v.length, porUn, etiquetas };
+    const porcoes = v.reduce((s, l) => s + (l.porcoes || 0), 0);
+    return { producoes: v.length, porUn, etiquetas, porcoes };
   }
   function porProduto(lista) {
     const g = {};
     lista.filter((l) => l.status !== 'cancelado').forEach((l) => {
       const k = l.produtoId + '|' + l.unidade;
-      if (!g[k]) g[k] = { produto: l.produtoNome, unidade: l.unidade, qtd: 0, producoes: 0, etiquetas: 0, cons: {} };
+      if (!g[k]) g[k] = { produto: l.produtoNome, unidade: l.unidade, qtd: 0, producoes: 0, etiquetas: 0, cons: {}, porcoes: 0, qtdPorcionada: 0 };
       g[k].qtd += l.qtdProd; g[k].producoes++; g[k].etiquetas += l.etiquetas;
+      if (l.porcoes > 0) { g[k].porcoes += l.porcoes; g[k].qtdPorcionada += l.qtdProd; }
       g[k].cons[l.cons] = (g[k].cons[l.cons] || 0) + l.qtdProd;
     });
     return Object.values(g);
+  }
+  // Rendimento: gramas (ou ml) por porção
+  function rendimento(qtd, unidade, porcoes) {
+    if (!(qtd > 0) || !(porcoes > 0) || (unidade !== 'kg' && unidade !== 'L')) return '';
+    const v = Math.round(qtd * 1000 / porcoes);
+    return v + (unidade === 'kg' ? ' g' : ' ml') + ' por porção';
   }
   const vencemHoje = () => { const k = diaKey(new Date()); return lancs().filter((l) => l.status !== 'cancelado' && l.validadeDia === k); };
   function maisUsados() {
@@ -841,7 +857,7 @@ const Store = (() => {
   }
 
   return {
-    CONS, UNIDADES, ALERGENICOS, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
+    CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
     config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
     calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,
@@ -849,6 +865,7 @@ const Store = (() => {
     carregarExemplos, dadosLocaisAntigos, marcarMigrado,
     definirPerfil(p) { perfil = p ? Object.assign({}, p) : null; },
     get perfil() { return perfil; },
+    get emailStatus() { return mem.emailStatus || null; },
     get ehAdmin() { return !perfil || perfil.papel === 'admin'; },
     usuarios: () => mem.usuarios.slice().sort((a, b) => (b.dono ? 1 : 0) - (a.dono ? 1 : 0) || (a.nome || '').localeCompare(b.nome || '', 'pt-BR')),
     salvarUsuario(uid, dados) { const i = mem.usuarios.findIndex((u) => u.uid === uid); const { uid: _u, ...corpo } = dados; if (i >= 0) mem.usuarios[i] = Object.assign({}, dados, { uid }); emitir('dados'); return escrever('usuarios/' + uid, corpo); },
@@ -1475,7 +1492,7 @@ const BtPrinter = (() => {
     const r = {
       produtoId: null, cons: 'r', dias: 1, manipulacao: agora.toISOString(),
       lote: S.proximoLote(agora), responsavel: (S.perfil && S.perfil.nome) || S.ultimoResp || d.ajustes.responsaveis[0] || '',
-      qtdProd: '', unidade: 'kg', etiquetas: 1, erros: {}
+      qtdProd: '', unidade: 'kg', porcoes: '', etqManual: false, etiquetas: 1, erros: {}
     };
     if (produtoId) escolherProduto(r, produtoId);
     return r;
@@ -1719,10 +1736,13 @@ const BtPrinter = (() => {
     const resps = S.perfil ? S.usuarios().filter((u) => u.ativo !== false).map((u) => u.nome) : d.ajustes.responsaveis;
     html += '<div class="grid2"><div class="campo"><label class="lbl" for="lote">Lote</label><input id="lote" class="inp' + (e.lote ? ' erro' : '') + '" value="' + esc(R.lote) + '" autocomplete="off" maxlength="20">' + err('lote') + '</div>' +
       '<div class="campo"><label class="lbl" for="resp">Responsável</label><input id="resp" class="inp' + (e.responsavel ? ' erro' : '') + '" value="' + esc(R.responsavel) + '" list="lista-resp" autocomplete="off" maxlength="30"><datalist id="lista-resp">' + resps.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>' + err('responsavel') + '</div></div>';
-    html += '<div class="campo"><label class="lbl" for="qtd">Quantidade produzida <span class="req">*</span> <span class="nota">· vai para o relatório do dia</span></label><div style="display:flex;gap:8px">' +
-      '<input id="qtd" class="inp' + (e.qtdProd ? ' erro' : '') + '" inputmode="decimal" value="' + esc(R.qtdProd) + '" placeholder="0" style="width:100px;flex:none;font-weight:700;font-size:18px" autocomplete="off">' +
-      '<div class="seg" style="grid-template-columns:repeat(4,1fr);flex:1" role="group" aria-label="Unidade">' + S.UNIDADES.map((u) => '<button data-a="un" data-v="' + u + '" aria-pressed="' + (R.unidade === u) + '" style="height:40px">' + u + '</button>').join('') + '</div></div>' + err('qtdProd') + '</div>';
-    html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><span class="v" style="min-width:36px">' + R.etiquetas + '</span><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
+    const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
+    html += '<div class="grid2"><div class="campo"><label class="lbl" for="qtd">Peso transformado <span class="req">*</span></label>' +
+      '<div style="display:flex;gap:6px"><input id="qtd" class="inp' + (e.qtdProd ? ' erro' : '') + '" inputmode="decimal" value="' + esc(R.qtdProd) + '" placeholder="Ex.: 3,5" style="flex:1;font-weight:700;font-size:18px" autocomplete="off">' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr;flex:none;width:92px" role="group" aria-label="Unidade">' + S.UNIDADES_PESO.map((u) => '<button data-a="un" data-v="' + u + '" aria-pressed="' + (R.unidade === u) + '" style="height:40px">' + u + '</button>').join('') + '</div></div>' + err('qtdProd') + '</div>' +
+      '<div class="campo"><label class="lbl" for="porcoes">Porções produzidas <span class="req">*</span></label><input id="porcoes" class="inp' + (e.porcoes ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoes) + '" placeholder="Ex.: 20" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoes') + '</div></div>' +
+      '<div class="dica" id="rend" style="margin-top:-4px">' + (rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.') + '</div>';
+    html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">' + (R.etqManual ? 'escolhida por você' : 'uma por porção') + '</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><span class="v" id="etq-v" style="min-width:36px">' + R.etiquetas + '</span><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
     html += '</div><div class="rodape-fixo"><button class="btn" data-a="conferir">Conferir e imprimir</button></div>';
 
     const pickerHtml = (busca) => {
@@ -1746,11 +1766,18 @@ const BtPrinter = (() => {
         padrao: () => { R.dias = padrao; atualizar(); },
         agora: () => { const n = new Date(); R.manipulacao = n.toISOString(); atualizar(); },
         un: (b) => { R.unidade = b.dataset.v; delete e.qtdProd; atualizar(); },
-        etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
+        etq: (b) => { R.etqManual = true; R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
           if (el.id === 'lote') { R.lote = el.value; delete e.lote; }
           if (el.id === 'resp') { R.responsavel = el.value; delete e.responsavel; }
-          if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; }
+          if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; atualizarRendimento(); }
+          if (el.id === 'porcoes') {
+            R.porcoes = el.value.replace(/\D/g, ''); if (el.value !== R.porcoes) el.value = R.porcoes;
+            delete e.porcoes;
+            const n = Number(R.porcoes);
+            if (!R.etqManual && n >= 1) { R.etiquetas = Math.min(99, n); const v = $('#etq-v'); if (v) v.textContent = R.etiquetas; }
+            atualizarRendimento();
+          }
         },
         conferir: () => {
           R.erros = S.validarRascunho(R);
@@ -1762,6 +1789,12 @@ const BtPrinter = (() => {
     };
   };
 
+  function atualizarRendimento() {
+    const R = rascunho, el = $('#rend'); if (!R || !el) return;
+    const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
+    el.innerHTML = rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.';
+  }
+
   // ================= IMPRIMIR =================
   function dadosEtiqueta() {
     if (!trabalho) return null;
@@ -1770,7 +1803,7 @@ const BtPrinter = (() => {
       if (!p) return null;
       const manip = new Date(R.manipulacao);
       return { produtoNome: p.nome, cons: R.cons, manipulacao: manip, validade: S.calcValidade(manip, R.dias), lote: R.lote.trim(),
-        responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade };
+        responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade, porcoes: S.num(R.porcoes) };
     }
     const l = S.lancamento(trabalho.lancId);
     return l && { produtoNome: l.produtoNome, cons: l.cons, manipulacao: new Date(l.manipulacao), validade: new Date(l.validade), lote: l.lote,
@@ -1792,7 +1825,7 @@ const BtPrinter = (() => {
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
-        : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
+        : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + (dados.porcoes ? ' → ' + plural(dados.porcoes, 'porção', 'porções') : '') + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
       '<p class="dica" style="margin:0">' + (temBt() ? (BtPrinter.config().endereco ? 'Imprime direto na impressora Bluetooth <b>' + esc(BtPrinter.config().nome) + '</b>. <button class="lnk" style="min-height:0;padding:0 2px" data-a="trocarImp">Trocar</button>' : 'Na primeira vez, escolha a impressora Bluetooth (ela precisa estar pareada no celular).') + '</p>' + '<p class="dica" style="margin:0;display:none">' : '') + (viaPdf
         ? 'O app gera um PDF com uma etiqueta por página, já no tamanho ' + t.w + '×' + t.h + ' mm. Abra o PDF e imprima pelo app da sua impressora. <a href="#/ajustes">Como configurar</a>'
         : 'Você escolhe entre enviar o PDF (' + t.w + '×' + t.h + ' mm, uma etiqueta por página) para o app da impressora ou imprimir direto. <a href="#/ajustes">Como configurar</a>') + '</p>' +
@@ -1980,7 +2013,7 @@ const BtPrinter = (() => {
         const l = S.registrar(rascunho, saiu, tam);
         if (S.modo === 'local' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
         rascunho = null; trabalho = null; ui.tamanho = null;
-        toast(S.fmtNum(l.qtdProd) + ' ' + l.unidade + ' de ' + l.produtoNome + ' registrados no relatório.');
+        toast(S.fmtNum(l.qtdProd) + ' ' + l.unidade + (l.porcoes ? ' (' + plural(l.porcoes, 'porção', 'porções') + ')' : '') + ' de ' + l.produtoNome + ' registrados no relatório.');
         ir('#/inicio');
       },
       denovo: (b) => { fecharModal(); imprimirEtiquetas(dadosEtiqueta(), tam, n); },
@@ -2005,7 +2038,7 @@ const BtPrinter = (() => {
       (ehHoje ? '<span class="voltar" style="margin:0;opacity:.3" aria-hidden="true">' + I.seta + '</span>' : '<a class="voltar" style="margin:0" href="#/relatorio?dia=' + prox + '" aria-label="Próximo dia">' + I.seta + '</a>') + '</div>' +
       '<div class="grid3"><div class="stat"><b>' + tot.producoes + '</b><span>' + (tot.producoes === 1 ? 'produção' : 'produções') + '</span></div>' +
       '<div class="stat ok"><b>' + esc(totaisTxt(tot.porUn)) + '</b><span>produzidos</span></div>' +
-      '<div class="stat"><b>' + tot.etiquetas + '</b><span>etiquetas</span></div></div>' +
+      '<div class="stat"><b>' + tot.porcoes + '</b><span>porções · ' + tot.etiquetas + ' etiq.</span></div></div>' +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Visão"><button data-a="modo" data-v="lanc" aria-pressed="' + (ui.relModo === 'lanc') + '">Lançamentos</button><button data-a="modo" data-v="prod" aria-pressed="' + (ui.relModo === 'prod') + '">Total por produto</button></div><div class="lst">';
     if (!S.diaCarregado(dia)) html += '<div class="vazio">Carregando…</div>';
     else if (!lista.length) html += '<div class="vazio">Nenhuma produção neste dia.</div>';
@@ -2016,7 +2049,7 @@ const BtPrinter = (() => {
         html += '<button class="lst-item' + (c ? ' cancelado' : '') + '" data-a="lanc" data-id="' + l.id + '"><span style="font-size:13px;font-weight:600;color:var(--quiet);min-width:40px">' + S.fmtHora(new Date(l.manipulacao)) + '</span>' +
           '<span class="tx" style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</span>' +
           '<span class="dica">' + S.CONS[l.cons].nome + ' · ' + esc(l.lote) + ' · ' + esc(l.responsavel) + (l.padrao ? '' : ' · prazo personalizado') + '</span></span>' +
-          '<span style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:16px">' + S.fmtNum(l.qtdProd) + ' ' + esc(l.unidade) + '</b><span class="dica">' + l.etiquetas + ' etiq.' + (reimp ? ' +' + reimp + ' reimp.' : '') + '</span></span></button>';
+          '<span style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:16px">' + S.fmtNum(l.qtdProd) + ' ' + esc(l.unidade) + '</b><span class="dica">' + (l.porcoes ? plural(l.porcoes, 'porção', 'porções') + ' · ' : '') + l.etiquetas + ' etiq.' + (reimp ? ' +' + reimp + ' reimp.' : '') + '</span></span></button>';
       });
     } else {
       const grupos = S.porProduto(lista);
@@ -2028,6 +2061,7 @@ const BtPrinter = (() => {
           const cons = Object.keys(g.cons).map((k) => S.fmtNum(g.cons[k]) + ' ' + u + ' ' + S.CONS[k].nome.toLowerCase()).join(' + ');
           html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><span style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:15px;font-weight:600">' + esc(g.produto) + '</span><b style="font-size:18px">' + S.fmtNum(g.qtd) + ' ' + esc(u) + '</b></span>' +
             '<span class="barra" aria-hidden="true"><span style="width:' + Math.max(3, Math.round(g.qtd / max * 100)) + '%"></span></span>' +
+            (g.porcoes ? '<span style="font-size:14px"><b>' + plural(g.porcoes, 'porção', 'porções') + '</b>' + (S.rendimento(g.qtdPorcionada, u, g.porcoes) ? ' · ' + esc(S.rendimento(g.qtdPorcionada, u, g.porcoes)) : '') + '</span>' : '') +
             '<span class="dica">' + plural(g.producoes, 'produção', 'produções') + ' · ' + esc(cons) + ' · ' + g.etiquetas + ' etiq.</span></div>';
         });
       });
@@ -2054,7 +2088,7 @@ const BtPrinter = (() => {
       ['Produto', l.produtoNome], ['Conservação', S.CONS[l.cons].nome + ' · ' + plural(l.dias, 'dia', 'dias') + (l.padrao ? '' : ' (personalizado)')],
       ['Manipulação', S.fmtData(new Date(l.manipulacao)) + ' ' + S.fmtHora(new Date(l.manipulacao))],
       ['Validade', S.fmtData(new Date(l.validade)) + ' ' + S.fmtHora(new Date(l.validade))],
-      ['Lote', l.lote], ['Responsável', l.responsavel], ['Produzido', S.fmtNum(l.qtdProd) + ' ' + l.unidade],
+      ['Lote', l.lote], ['Responsável', l.responsavel], ['Produzido', S.fmtNum(l.qtdProd) + ' ' + l.unidade + (l.porcoes ? ' → ' + plural(l.porcoes, 'porção', 'porções') + (S.rendimento(l.qtdProd, l.unidade, l.porcoes) ? ' (' + S.rendimento(l.qtdProd, l.unidade, l.porcoes) + ')' : '') : '')],
       ['Etiquetas', l.etiquetas + ' (' + l.tamanho.replace('x', '×') + ' mm)' + (l.reimpressoes.length ? ' · reimpressas ' + l.reimpressoes.reduce((s, x) => s + x.n, 0) : '')]
     ];
     let h = '<h3>' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</h3><div class="card">' +
@@ -2121,13 +2155,14 @@ const BtPrinter = (() => {
     f('400', 3.2); ctx.fillStyle = '#333';
     ctx.fillText((cfg.ajustes.nome || 'Estabelecimento') + (cfg.ajustes.cnpj ? ' · CNPJ ' + cfg.ajustes.cnpj : '') + ' · ' + S.fmtData(dd), mm(M), mm(y + 3)); ctx.fillStyle = '#000'; y += 9;
     f('700', 3.6);
-    ctx.fillText(plural(tot.producoes, 'produção', 'produções') + '    ' + totaisTxt(tot.porUn) + ' produzidos    ' + plural(tot.etiquetas, 'etiqueta', 'etiquetas'), mm(M), mm(y + 3)); y += 10;
+    ctx.fillText(plural(tot.producoes, 'produção', 'produções') + '    ' + totaisTxt(tot.porUn) + ' transformados    ' + plural(tot.porcoes, 'porção', 'porções') + '    ' + plural(tot.etiquetas, 'etiqueta', 'etiquetas'), mm(M), mm(y + 3)); y += 10;
     const ok = lista.filter((l) => l.status !== 'cancelado').slice().reverse();
-    tabela('Lançamentos', [['Hora', 12], ['Produto', 44], ['Conservação', 22], ['Lote', 24], ['Responsável', 28], ['Validade', 16], ['Produzido', 22, true], ['Etiq.', 18, true]],
-      ok.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, S.CONS[l.cons].nome, l.lote, l.responsavel, S.fmtData(new Date(l.validade), true), S.fmtNum(l.qtdProd) + ' ' + l.unidade, l.etiquetas]));
+    const gPor = (q, u, p) => { const r = S.rendimento(q, u, p); return r ? r.replace(' por porção', '') : '—'; };
+    tabela('Lançamentos', [['Hora', 11], ['Produto', 40], ['Conservação', 21], ['Lote', 22], ['Responsável', 26], ['Validade', 15], ['Peso', 18, true], ['Porções', 16, true], ['Por porção', 17, true]],
+      ok.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, S.CONS[l.cons].nome, l.lote, l.responsavel, S.fmtData(new Date(l.validade), true), S.fmtNum(l.qtdProd) + ' ' + l.unidade, l.porcoes || '—', gPor(l.qtdProd, l.unidade, l.porcoes)]));
     const grupos = S.porProduto(lista).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR'));
-    tabela('Total por produto', [['Produto', 90], ['Produções', 30, true], ['Etiquetas', 30, true], ['Total', 36, true]],
-      grupos.map((g) => [g.produto, g.producoes, g.etiquetas, S.fmtNum(g.qtd) + ' ' + g.unidade]));
+    tabela('Total por produto', [['Produto', 66], ['Produções', 22, true], ['Peso', 28, true], ['Porções', 24, true], ['Por porção', 24, true], ['Etiquetas', 22, true]],
+      grupos.map((g) => [g.produto, g.producoes, S.fmtNum(g.qtd) + ' ' + g.unidade, g.porcoes || '—', gPor(g.qtdPorcionada, g.unidade, g.porcoes), g.etiquetas]));
     const canc = lista.filter((l) => l.status === 'cancelado');
     if (canc.length) tabela('Cancelados (fora dos totais)', [['Hora', 12], ['Produto', 40], ['Lote', 24], ['Produzido', 22, true], ['Motivo', 58], ['Por', 30]],
       canc.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, l.lote, S.fmtNum(l.qtdProd) + ' ' + l.unidade, l.motivo, l.canceladoPor || '']));
@@ -2148,8 +2183,11 @@ const BtPrinter = (() => {
   function textoResumo(dia, lista) {
     const cfg = S.config(), tot = S.totais(lista);
     let t = 'Produção de ' + S.fmtData(S.deKey(dia)) + (cfg.ajustes.nome ? ' — ' + cfg.ajustes.nome : '') + '\n' +
-      plural(tot.producoes, 'produção', 'produções') + ' · ' + totaisTxt(tot.porUn) + ' · ' + plural(tot.etiquetas, 'etiqueta', 'etiquetas') + '\n\n';
-    S.porProduto(lista).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR')).forEach((g) => { t += '• ' + g.produto + ': ' + S.fmtNum(g.qtd) + ' ' + g.unidade + '\n'; });
+      plural(tot.producoes, 'produção', 'produções') + ' · ' + totaisTxt(tot.porUn) + ' · ' + plural(tot.porcoes, 'porção', 'porções') + ' · ' + plural(tot.etiquetas, 'etiqueta', 'etiquetas') + '\n\n';
+    S.porProduto(lista).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR')).forEach((g) => {
+      const r = S.rendimento(g.qtdPorcionada, g.unidade, g.porcoes);
+      t += '• ' + g.produto + ': ' + S.fmtNum(g.qtd) + ' ' + g.unidade + (g.porcoes ? ' → ' + plural(g.porcoes, 'porção', 'porções') + (r ? ' (' + r + ')' : '') : '') + '\n';
+    });
     const c = lista.filter((l) => l.status === 'cancelado').length;
     if (c) t += '\n' + plural(c, 'lançamento cancelado', 'lançamentos cancelados') + ' (fora dos totais).';
     return t;
@@ -2161,11 +2199,12 @@ const BtPrinter = (() => {
   }
   function csv(lista) {
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const cab = ['Data', 'Hora', 'Produto', 'Conservação', 'Dias', 'Validade', 'Lote', 'Responsável', 'Quantidade', 'Unidade', 'Etiquetas', 'Situação', 'Motivo'];
+    const cab = ['Data', 'Hora', 'Produto', 'Conservação', 'Dias', 'Validade', 'Lote', 'Responsável', 'Peso transformado', 'Unidade', 'Porções', 'Por porção (g ou ml)', 'Etiquetas', 'Situação', 'Motivo'];
     const rows = lista.slice().reverse().map((l) => {
       const m = new Date(l.manipulacao), v = new Date(l.validade);
       return [S.fmtData(m), S.fmtHora(m), l.produtoNome, S.CONS[l.cons].nome, l.dias, S.fmtData(v) + ' ' + S.fmtHora(v), l.lote, l.responsavel,
-        String(l.qtdProd).replace('.', ','), l.unidade, l.etiquetas, l.status === 'cancelado' ? 'Cancelado' : 'OK', l.motivo || ''];
+        String(l.qtdProd).replace('.', ','), l.unidade, l.porcoes || '', l.porcoes > 0 && (l.unidade === 'kg' || l.unidade === 'L') ? Math.round(l.qtdProd * 1000 / l.porcoes) : '',
+        l.etiquetas, l.status === 'cancelado' ? 'Cancelado' : 'OK', l.motivo || ''];
     });
     return '﻿' + [cab].concat(rows).map((r) => r.map(q).join(';')).join('\r\n');
   }
@@ -2275,6 +2314,42 @@ const BtPrinter = (() => {
       }
     };
   };
+  // ---------- relatório diário por e-mail ----------
+  function emailHtml() {
+    if (!S.perfil) return '';
+    const r = S.config().relatorioEmail, st = S.emailStatus;
+    const dest = r.destinatarios.length ? r.destinatarios : [FirebaseSync.DONO];
+    const fmt = (iso) => { const d = new Date(iso); return S.fmtData(d) + ' às ' + S.fmtHora(d); };
+    const vivo = st && st.verificadoEm && (Date.now() - Date.parse(st.verificadoEm)) < 2 * 3600e3;
+    const situacao = !st || !st.verificadoEm
+      ? '<div class="aviso warn">O envio automático ainda não foi instalado na conta Google. Enquanto isso, nada é enviado.</div>'
+      : '<div class="aviso ' + (vivo ? 'ok' : 'warn') + '">' + (vivo ? 'Envio automático funcionando' : 'O envio automático não responde desde ' + fmt(st.verificadoEm)) +
+        (st.ultimoEnvio ? '. Último relatório enviado em ' + fmt(st.ultimoEnvio) + '.' : '. Nenhum relatório enviado ainda.') + (st.erro ? ' Último erro: ' + esc(st.erro) : '') + '</div>';
+    return '<h2 style="margin:14px 0 0;font-size:17px">Relatório diário por e-mail</h2>' +
+      '<p class="dica" style="margin:0">Todo dia, no horário escolhido, chega um e-mail com o peso transformado, as porções, o rendimento por produto e o PDF do dia.</p>' + situacao +
+      '<label class="card linha"><span class="tx"><span class="t1">Enviar todos os dias</span><span class="t2">' + (r.ativo ? 'Ligado' : 'Desligado') + '</span></span><input type="checkbox" data-a="emailAtivo" style="width:24px;height:24px;accent-color:var(--green)"' + (r.ativo ? ' checked' : '') + '></label>' +
+      '<div class="campo"><label class="lbl" for="e-hora">Horário do envio</label><select id="e-hora" class="inp">' +
+      [17, 18, 19, 20, 21, 22, 23].map((h) => '<option value="' + h + '"' + (r.hora === h ? ' selected' : '') + '>' + h + 'h</option>').join('') + '</select></div>' +
+      '<div class="campo"><span class="lbl">Quem recebe</span><div class="chips">' +
+      dest.map((e, i) => '<button class="chip" data-a="tirarEmail" data-i="' + i + '" aria-label="Remover ' + esc(e) + '"' + (r.destinatarios.length ? '' : ' disabled') + '>' + esc(e) + (r.destinatarios.length ? ' ✕' : ' (padrão)') + '</button>').join('') +
+      '</div></div><div style="display:flex;gap:8px"><input id="e-novo" class="inp" type="email" inputmode="email" placeholder="Ex.: nutricionista@gmail.com" aria-label="Novo e-mail"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addEmail">Adicionar</button></div>' +
+      '<button class="btn sec2 peq" data-a="emailAgora"' + (r.pedidoEnvio && (!st || !st.ultimoEnvio || st.ultimoEnvio < r.pedidoEnvio) ? ' disabled' : '') + '>' +
+      (r.pedidoEnvio && (!st || !st.ultimoEnvio || st.ultimoEnvio < r.pedidoEnvio) ? 'Envio pedido · chega em até 15 min' : 'Enviar o relatório de hoje agora') + '</button>';
+  }
+  const acoesEmail = {
+    emailAtivo: () => { const r = S.config().relatorioEmail; r.ativo = !r.ativo; S.salvarConfig(); atualizar(); },
+    addEmail: () => {
+      const v = ($('#e-novo').value || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { toast('Digite um e-mail válido.'); return; }
+      const r = S.config().relatorioEmail;
+      if (!r.destinatarios.length) r.destinatarios.push(FirebaseSync.DONO);
+      if (!r.destinatarios.includes(v)) r.destinatarios.push(v);
+      S.salvarConfig(); atualizar(); toast('E-mail adicionado.');
+    },
+    tirarEmail: (b) => { const r = S.config().relatorioEmail; r.destinatarios.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
+    emailAgora: () => { S.config().relatorioEmail.pedidoEnvio = new Date().toISOString(); S.salvarConfig(); atualizar(); toast('Pedido feito. O e-mail chega em até 15 minutos.'); }
+  };
+
   function ajustesResponsavel() {
     const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() + impressoraBtHtml() +
       '<p class="dica" style="margin:0">Produtos, ajustes e equipe são cuidados pelos administradores.</p>' +
@@ -2311,7 +2386,7 @@ const BtPrinter = (() => {
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      contaHtml() +
+      contaHtml() + emailHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -2346,8 +2421,10 @@ const BtPrinter = (() => {
             fr.readAsText(el.files[0]);
             return;
           }
+          if (el.id === 'e-hora') { S.config().relatorioEmail.hora = Number(el.value); S.salvarConfig(); toast('Horário salvo: ' + el.value + 'h.'); return; }
           if (el.id === 'a-cnpj') { salvarCampos(); if ($('#cnpj-err').hidden) { $('#a-cnpj').value = a.cnpj; toast('Salvo.'); } return; }
           if (el.id && el.id.startsWith('a-') && el.id !== 'a-resp') { salvarCampos(); toast('Salvo.'); }
+          if (el.id === 'e-novo') return;
         },
         addResp: () => { const v = $('#a-resp').value.trim(); if (!v) return; if (!a.responsaveis.includes(v)) a.responsaveis.push(v); S.salvarConfig(); atualizar(); },
         tirarResp: (b) => { a.responsaveis.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
@@ -2355,6 +2432,7 @@ const BtPrinter = (() => {
         backup: (b) => fazerBackup(b),
         ...acoesConta,
         ...acoesImpressora,
+        ...acoesEmail,
         lembrete: (b) => { a.lembreteBackup = b.dataset.v; S.salvarConfig(); atualizar(); },
         restCopia: (b) => {
           const dia = b.dataset.v;
