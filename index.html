@@ -716,7 +716,10 @@ const Store = (() => {
     const q = num(r.qtdProd);
     if (!(q > 0)) erros.qtdProd = 'Informe o peso transformado.';
     else if (q > 1000) erros.qtdProd = 'Confira o peso: mais de 1.000 ' + r.unidade + '?';
-    const por = num(r.porcoes);
+    const por = num(r.porcoes), pe = num(r.porcoesPorEtq);
+    if (!(pe >= 1)) erros.porcoesPorEtq = 'Informe quantas porções vão em cada etiqueta.';
+    else if (!Number.isInteger(pe)) erros.porcoesPorEtq = 'Use um número inteiro.';
+    else if (por >= 1 && pe > por) erros.porcoesPorEtq = 'Não pode ser mais que o total de porções (' + por + ').';
     if (!(por >= 1)) erros.porcoes = 'Informe quantas porções foram produzidas.';
     else if (!Number.isInteger(por)) erros.porcoes = 'Use um número inteiro de porções.';
     if (!(r.etiquetas >= 1 && r.etiquetas <= 99)) erros.etiquetas = 'De 1 a 99 etiquetas.';
@@ -732,7 +735,7 @@ const Store = (() => {
       produtoId: p.id, produtoNome: p.nome, alergenicos: p.alergenicos.slice(),
       cons: r.cons, dias: r.dias, padrao: r.dias === p.dias[r.cons],
       manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
-      lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade, porcoes: num(r.porcoes),
+      lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade, porcoes: num(r.porcoes), porcoesPorEtq: num(r.porcoesPorEtq),
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
       registradoPor: perfil ? perfil.nome : ''
     });
@@ -967,7 +970,9 @@ const Label = (() => {
     const temp = (ajustes.temp || {})[d.cons] || '';
     const valTxt = 'VAL: ' + S.fmtData(d.validade, true) + (s.hora ? ' ' + S.fmtHora(d.validade) : '');
     const manTxt = S.fmtData(d.manipulacao, true) + ' ' + S.fmtHora(d.manipulacao);
-    const qtd = d.qtdProd > 0 && (d.unidade === 'kg' || d.unidade === 'L') ? ' · ' + S.fmtNum(d.qtdProd) + ' ' + d.unidade : '';
+    // por etiqueta: quantas porções vão nesta embalagem (sem isso, mostra o peso como antes)
+    const qtd = d.porcoesPorEtq > 0 ? ' · ' + d.porcoesPorEtq + (d.porcoesPorEtq === 1 ? ' porção' : ' porções')
+      : d.qtdProd > 0 && (d.unidade === 'kg' || d.unidade === 'L') ? ' · ' + S.fmtNum(d.qtdProd) + ' ' + d.unidade : '';
     const linhas = [['Manip.: ', manTxt]];
     if (s.lote) linhas.push(['Lote: ', d.lote, qtd]);
     if (s.resp) linhas.push(['Resp.: ', d.responsavel]);
@@ -1761,7 +1766,7 @@ const BtPrinter = (() => {
     const r = {
       produtoId: null, cons: 'r', dias: 1, manipulacao: agora.toISOString(),
       lote: S.proximoLote(agora), responsavel: (S.perfil && S.perfil.nome) || S.ultimoResp || d.ajustes.responsaveis[0] || '',
-      qtdProd: '', unidade: 'kg', porcoes: '', etiquetas: 1, erros: {}
+      qtdProd: '', unidade: 'kg', porcoes: '', porcoesPorEtq: '', etiquetas: 1, erros: {}
     };
     if (produtoId) escolherProduto(r, produtoId);
     return r;
@@ -2011,6 +2016,8 @@ const BtPrinter = (() => {
       '<div class="seg" style="grid-template-columns:1fr 1fr;flex:none;width:92px" role="group" aria-label="Unidade">' + S.UNIDADES_PESO.map((u) => '<button data-a="un" data-v="' + u + '" aria-pressed="' + (R.unidade === u) + '" style="height:40px">' + u + '</button>').join('') + '</div></div>' + err('qtdProd') + '</div>' +
       '<div class="campo"><label class="lbl" for="porcoes">Porções produzidas <span class="req">*</span></label><input id="porcoes" class="inp' + (e.porcoes ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoes) + '" placeholder="Ex.: 20" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoes') + '</div></div>' +
       '<div class="dica" id="rend" style="margin-top:-4px">' + (rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.') + '</div>';
+    html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta <span class="req">*</span></label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
+      '<div id="sug-etq">' + sugestaoEtq() + '</div></div>';
     html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">Quantas vão sair na impressora</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><input class="v" id="etq-n" type="text" inputmode="numeric" aria-label="Quantidade de etiquetas" value="' + R.etiquetas + '" style="width:52px;min-width:0;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);color:inherit;font-family:inherit"><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
     html += '</div><div class="rodape-fixo"><button class="btn" data-a="conferir">Conferir e imprimir</button></div>';
 
@@ -2035,6 +2042,7 @@ const BtPrinter = (() => {
         padrao: () => { R.dias = padrao; atualizar(); },
         agora: () => { const n = new Date(); R.manipulacao = n.toISOString(); atualizar(); },
         un: (b) => { R.unidade = b.dataset.v; delete e.qtdProd; atualizar(); },
+        usarSug: (b) => { R.etiquetas = Number(b.dataset.n); delete R.erros.etiquetas; atualizar(); },
         etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
           if (el.id === 'lote') { R.lote = el.value; delete e.lote; }
@@ -2043,10 +2051,17 @@ const BtPrinter = (() => {
           if (el.id === 'etq-n') {
             const v = el.value.replace(/\D/g, '').slice(0, 2); if (el.value !== v) el.value = v;
             if (Number(v) >= 1) { R.etiquetas = Number(v); delete e.etiquetas; }
+            { const sg = $('#sug-etq'); if (sg) sg.innerHTML = sugestaoEtq(); }
+            return;
+          }
+          if (el.id === 'por-etq') {
+            R.porcoesPorEtq = el.value.replace(/\D/g, '').slice(0, 4); if (el.value !== R.porcoesPorEtq) el.value = R.porcoesPorEtq;
+            delete e.porcoesPorEtq; const sg = $('#sug-etq'); if (sg) sg.innerHTML = sugestaoEtq();
             return;
           }
           if (el.id === 'porcoes') {
             R.porcoes = el.value.replace(/\D/g, ''); if (el.value !== R.porcoes) el.value = R.porcoes;
+            { const sg = $('#sug-etq'); if (sg) sg.innerHTML = sugestaoEtq(); }
             delete e.porcoes;
             atualizarRendimento();
           }
@@ -2061,6 +2076,15 @@ const BtPrinter = (() => {
     };
   };
 
+  // Sugere quantas etiquetas (total ÷ por etiqueta), mas só aplica se a pessoa tocar.
+  function sugestaoEtq() {
+    const R = rascunho; if (!R) return '';
+    const tot = S.num(R.porcoes), pe = S.num(R.porcoesPorEtq);
+    if (!(tot >= 1 && pe >= 1 && pe <= tot)) return '';
+    const n = Math.min(99, Math.ceil(tot / pe));
+    if (n === R.etiquetas) return '<span class="dica">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' ✓</span>';
+    return '<button class="lnk" data-a="usarSug" data-n="' + n + '" style="padding:4px 0;min-height:0">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' · usar ' + n + '</button>';
+  }
   function atualizarRendimento() {
     const R = rascunho, el = $('#rend'); if (!R || !el) return;
     const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
@@ -2075,7 +2099,7 @@ const BtPrinter = (() => {
       if (!p) return null;
       const manip = new Date(R.manipulacao);
       return { produtoNome: p.nome, cons: R.cons, manipulacao: manip, validade: S.calcValidade(manip, R.dias), lote: R.lote.trim(),
-        responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade, porcoes: S.num(R.porcoes) };
+        responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade, porcoes: S.num(R.porcoes), porcoesPorEtq: S.num(R.porcoesPorEtq) };
     }
     const l = S.lancamento(trabalho.lancId);
     return l && { produtoNome: l.produtoNome, cons: l.cons, manipulacao: new Date(l.manipulacao), validade: new Date(l.validade), lote: l.lote,
@@ -2097,7 +2121,7 @@ const BtPrinter = (() => {
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
-        : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + (dados.porcoes ? ' → ' + plural(dados.porcoes, 'porção', 'porções') : '') + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
+        : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + (dados.porcoes ? ' → ' + plural(dados.porcoes, 'porção', 'porções') : '') + (dados.porcoesPorEtq ? ' · ' + dados.porcoesPorEtq + ' por etiqueta' : '') + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
       '<p class="dica" style="margin:0">' + (temBt() ? (BtPrinter.config().endereco ? 'Imprime direto na impressora Bluetooth <b>' + esc(BtPrinter.config().nome) + '</b>. <button class="lnk" style="min-height:0;padding:0 2px" data-a="trocarImp">Trocar</button>' : 'Na primeira vez, escolha a impressora Bluetooth (ela precisa estar pareada no celular).') + '</p>' + '<p class="dica" style="margin:0;display:none">' : '') + (viaPdf
         ? 'O app gera um PDF com uma etiqueta por página, já no tamanho ' + t.w + '×' + t.h + ' mm. Abra o PDF e imprima pelo app da sua impressora. <a href="#/ajustes">Como configurar</a>'
         : 'Você escolhe entre enviar o PDF (' + t.w + '×' + t.h + ' mm, uma etiqueta por página) para o app da impressora ou imprimir direto. <a href="#/ajustes">Como configurar</a>') + '</p>' +
@@ -2552,7 +2576,7 @@ const BtPrinter = (() => {
       ['Produto', l.produtoNome], ['Conservação', S.CONS[l.cons].nome + ' · ' + plural(l.dias, 'dia', 'dias') + (l.padrao ? '' : ' (personalizado)')],
       ['Manipulação', S.fmtData(new Date(l.manipulacao)) + ' ' + S.fmtHora(new Date(l.manipulacao))],
       ['Validade', S.fmtData(new Date(l.validade)) + ' ' + S.fmtHora(new Date(l.validade))],
-      ['Lote', l.lote], ['Responsável', l.responsavel], ['Produzido', S.fmtNum(l.qtdProd) + ' ' + l.unidade + (l.porcoes ? ' → ' + plural(l.porcoes, 'porção', 'porções') + (S.rendimento(l.qtdProd, l.unidade, l.porcoes) ? ' (' + S.rendimento(l.qtdProd, l.unidade, l.porcoes) + ')' : '') : '')],
+      ['Lote', l.lote], ['Responsável', l.responsavel], ['Porções por etiqueta', l.porcoesPorEtq ? String(l.porcoesPorEtq) : '—'], ['Produzido', S.fmtNum(l.qtdProd) + ' ' + l.unidade + (l.porcoes ? ' → ' + plural(l.porcoes, 'porção', 'porções') + (S.rendimento(l.qtdProd, l.unidade, l.porcoes) ? ' (' + S.rendimento(l.qtdProd, l.unidade, l.porcoes) + ')' : '') : '')],
       ['Etiquetas', l.etiquetas + ' (' + l.tamanho.replace('x', '×') + ' mm)' + (l.reimpressoes.length ? ' · reimpressas ' + l.reimpressoes.reduce((s, x) => s + x.n, 0) : '')]
     ];
     let h = '<h3>' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</h3><div class="card">' +
@@ -2663,12 +2687,12 @@ const BtPrinter = (() => {
   }
   function csv(lista) {
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const cab = ['Data', 'Hora', 'Produto', 'Conservação', 'Dias', 'Validade', 'Lote', 'Responsável', 'Peso transformado', 'Unidade', 'Porções', 'Por porção (g ou ml)', 'Etiquetas', 'Situação', 'Motivo'];
+    const cab = ['Data', 'Hora', 'Produto', 'Conservação', 'Dias', 'Validade', 'Lote', 'Responsável', 'Peso transformado', 'Unidade', 'Porções', 'Por porção (g ou ml)', 'Porções por etiqueta', 'Etiquetas', 'Situação', 'Motivo'];
     const rows = lista.slice().reverse().map((l) => {
       const m = new Date(l.manipulacao), v = new Date(l.validade);
       return [S.fmtData(m), S.fmtHora(m), l.produtoNome, S.CONS[l.cons].nome, l.dias, S.fmtData(v) + ' ' + S.fmtHora(v), l.lote, l.responsavel,
         String(l.qtdProd).replace('.', ','), l.unidade, l.porcoes || '', l.porcoes > 0 && (l.unidade === 'kg' || l.unidade === 'L') ? Math.round(l.qtdProd * 1000 / l.porcoes) : '',
-        l.etiquetas, l.status === 'cancelado' ? 'Cancelado' : 'OK', l.motivo || ''];
+        l.porcoesPorEtq || '', l.etiquetas, l.status === 'cancelado' ? 'Cancelado' : 'OK', l.motivo || ''];
     });
     return '﻿' + [cab].concat(rows).map((r) => r.map(q).join(';')).join('\r\n');
   }
