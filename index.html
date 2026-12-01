@@ -474,7 +474,8 @@ const Store = (() => {
   }
 
   // ---------- estado em memória ----------
-  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), diasCarregados: new Set() };
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), diasCarregados: new Set(), usuarios: [] };
+  let perfil = null; // usuário logado (versão sincronizada): { uid, nome, papel, dono }
   let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
   let podeSalvarLocal = true;
   let rdb = null;                  // banco da página
@@ -590,6 +591,13 @@ const Store = (() => {
       if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
+    if (opcoes && opcoes.usuarios) {
+      rdb.collection('usuarios').onSnapshot((s) => {
+        mem.usuarios = s.docs.map((d) => Object.assign({}, clone(d.data()), { uid: d.id }));
+        if (perfil) { const eu = mem.usuarios.find((u) => u.uid === perfil.uid); if (eu && !perfil.dono) perfil = Object.assign({}, perfil, { papel: eu.papel, nome: eu.nome, ativo: eu.ativo }); }
+        if (mem.pronto) emitir('dados');
+      }, erroSub);
+    }
     rdb.collection('produtos').onSnapshot((s) => {
       mem.produtos = s.docs.map((d) => Object.assign({ alergenicos: [], arquivado: false, maisUsados: false }, clone(d.data()), { id: d.id }));
       if (!s.metadata.fromCache || aceitaCache) chegou.produtos = true;
@@ -708,12 +716,13 @@ const Store = (() => {
       cons: r.cons, dias: r.dias, padrao: r.dias === p.dias[r.cons],
       manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
       lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade,
-      etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: []
+      etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
+      registradoPor: perfil ? perfil.nome : ''
     });
     mem.lanc.set(l.id, l);
     gravarLanc(l);
     pref.ultimoResp = l.responsavel; salvarPref();
-    if (l.responsavel && !mem.config.ajustes.responsaveis.includes(l.responsavel)) { mem.config.ajustes.responsaveis.push(l.responsavel); salvarConfig(); }
+    if (!perfil && l.responsavel && !mem.config.ajustes.responsaveis.includes(l.responsavel)) { mem.config.ajustes.responsaveis.push(l.responsavel); salvarConfig(); }
     return l;
   }
   const lancamento = (id) => mem.lanc.get(id) || null;
@@ -830,6 +839,11 @@ const Store = (() => {
     calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,
     doDia, totais, porProduto, vencemHoje, maisUsados, exportar, importar, limparExemplo,
     carregarExemplos, dadosLocaisAntigos, marcarMigrado,
+    definirPerfil(p) { perfil = p ? Object.assign({}, p) : null; },
+    get perfil() { return perfil; },
+    get ehAdmin() { return !perfil || perfil.papel === 'admin'; },
+    usuarios: () => mem.usuarios.slice().sort((a, b) => (b.dono ? 1 : 0) - (a.dono ? 1 : 0) || (a.nome || '').localeCompare(b.nome || '', 'pt-BR')),
+    salvarUsuario(uid, dados) { const i = mem.usuarios.findIndex((u) => u.uid === uid); const { uid: _u, ...corpo } = dados; if (i >= 0) mem.usuarios[i] = Object.assign({}, dados, { uid }); emitir('dados'); return escrever('usuarios/' + uid, corpo); },
     get modo() { return modo; }, get podeSalvar() { return modo === 'nuvem' || podeSalvarLocal; },
     get aviso() { return avisoNuvem; }, limparAviso() { avisoNuvem = ''; },
     get ultimoResp() { return pref.ultimoResp || ''; },
@@ -1084,7 +1098,7 @@ const AutoBackup = (() => {
 })();
 
 // Sincronização online pelo Firebase (só na versão PWA).
-// Faz o login da cozinha e entrega o banco Firestore para o Store.
+// Login da equipe, perfil (dono / administrador / responsável) e banco Firestore.
 const FirebaseSync = (() => {
   const CONFIG = {
     apiKey: 'AIzaSyAFq-5xJnc_DydSWSZ4GIyp4zMcZTei9bs',
@@ -1094,10 +1108,17 @@ const FirebaseSync = (() => {
     messagingSenderId: '424405494156',
     appId: '1:424405494156:web:4795e06688eae47a594ea9'
   };
+  const DONO = 'victorrecife2008@gmail.com';
+  const DOMINIO = '@equipe.etiquetas'; // login simples "ana" vira "ana@equipe.etiquetas"
   const VERSAO = '10.14.1';
   const SDK = ['app', 'auth', 'firestore'].map((m) => 'https://www.gstatic.com/firebasejs/' + VERSAO + '/firebase-' + m + '-compat.js');
-  let app = null, emailAtual = '';
+  const KP = 'etiquetas-producao.perfil';
+  let db = null, auth = null, perfil = null;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const normLogin = (l) => String(l || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/\s+/g, '.');
+  const paraEmail = (l) => { const n = normLogin(l); return n.includes('@') ? n : n + DOMINIO; };
+  const loginDe = (email) => (email || '').endsWith(DOMINIO) ? email.slice(0, -DOMINIO.length) : (email || '');
 
   const carregarScript = (src) => new Promise((ok, erro) => {
     const s = document.createElement('script');
@@ -1109,86 +1130,130 @@ const FirebaseSync = (() => {
     for (const src of SDK) await carregarScript(src);
   }
 
-  function telaLogin(msg, carregando, email) {
+  function tela(html) {
     const raiz = document.getElementById('app');
     document.getElementById('nav').innerHTML = '';
     raiz.className = 'app sem-nav';
-    raiz.innerHTML =
-      '<div class="sec" style="padding-top:12vh;gap:16px;max-width:420px;margin:0 auto;width:100%">' +
-      '<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;color:var(--quiet)">Etiquetas de Produção</span><h1 style="margin:0;font-size:28px">Entrar na cozinha</h1>' +
-      '<p class="dica" style="margin:0;font-size:14px">Use o e-mail e a senha da cozinha. Todos os celulares que entrarem com ele veem os mesmos produtos e relatórios.</p></div>' +
+    raiz.innerHTML = '<div class="sec" style="padding-top:12vh;gap:16px;max-width:420px;margin:0 auto;width:100%">' +
+      '<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;color:var(--quiet)">Etiquetas de Produção</span>' + html + '</div>';
+  }
+  function telaLogin(msg, carregando, login) {
+    tela('<h1 style="margin:0;font-size:28px">Entrar</h1><p class="dica" style="margin:0;font-size:14px">Use o login e a senha que o administrador da cozinha criou para você.</p></div>' +
       (msg ? '<div class="aviso warn" role="alert">' + esc(msg) + '</div>' : '') +
       '<form id="f-login" style="display:flex;flex-direction:column;gap:12px" novalidate>' +
-      '<div class="campo"><label class="lbl" for="l-email">E-mail</label><input id="l-email" class="inp" type="email" autocomplete="username" inputmode="email" required value="' + esc(email != null ? email : (localStorage.getItem('etiquetas-producao.email') || '')) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="l-email">Login</label><input id="l-email" class="inp" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Ex.: ana" value="' + esc(login != null ? login : (localStorage.getItem('etiquetas-producao.email') || '')) + '"></div>' +
       '<div class="campo"><label class="lbl" for="l-senha">Senha</label><input id="l-senha" class="inp" type="password" autocomplete="current-password" required></div>' +
       '<button class="btn" type="submit"' + (carregando ? ' disabled' : '') + '>' + (carregando ? 'Entrando…' : 'Entrar') + '</button></form>' +
-      '<button class="lnk" id="l-local" style="align-self:center">Usar só neste celular, sem sincronizar</button></div>';
+      '<p class="dica" style="text-align:center;margin:0">Esqueceu a senha? Peça a um administrador.</p>');
   }
   const traduzir = (e) => {
     const c = (e && e.code) || '';
-    if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c)) return 'E-mail ou senha incorretos.';
+    if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login|user-disabled/.test(c)) return 'Login ou senha incorretos.';
     if (/too-many-requests/.test(c)) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
-    if (/network/.test(c)) return 'Sem internet. Conecte o celular para entrar pela primeira vez.';
-    return 'Não foi possível entrar agora. Tente de novo.';
+    if (/network/.test(c)) return 'Sem internet. Conecte o celular para entrar.';
+    if (/email-already-in-use/.test(c)) return 'Esse login já existe. Escolha outro.';
+    if (/weak-password/.test(c)) return 'A senha precisa ter pelo menos 6 caracteres.';
+    return 'Não foi possível concluir agora. Tente de novo.';
   };
 
-  function pedirLogin(auth) {
+  function pedirLogin() {
     return new Promise((resolver) => {
-      let ultimoEmail = null;
+      let ultimo = null;
       const montar = (msg, carregando) => {
-        telaLogin(msg, carregando, ultimoEmail);
+        telaLogin(msg, carregando, ultimo);
         document.getElementById('f-login').addEventListener('submit', async (ev) => {
           ev.preventDefault();
-          const email = document.getElementById('l-email').value.trim();
-          ultimoEmail = email;
+          const login = document.getElementById('l-email').value.trim();
           const senha = document.getElementById('l-senha').value;
-          if (!email || !senha) { montar('Preencha e-mail e senha.'); return; }
+          ultimo = login;
+          if (!login || !senha) { montar('Preencha login e senha.'); return; }
           montar('', true);
           try {
-            await auth.signInWithEmailAndPassword(email, senha);
-            try { localStorage.setItem('etiquetas-producao.email', email); } catch (e) { /* ok */ }
+            await auth.signInWithEmailAndPassword(paraEmail(login), senha);
+            try { localStorage.setItem('etiquetas-producao.email', login); } catch (e) { /* ok */ }
             resolver(true);
           } catch (e) { montar(traduzir(e)); }
-        });
-        document.getElementById('l-local').addEventListener('click', () => {
-          try { localStorage.setItem('etiquetas-producao.soLocal', '1'); } catch (e) { /* ok */ }
-          resolver(false);
         });
       };
       montar('');
     });
   }
 
-  // Devolve o banco Firestore já com login feito, ou null para usar só o celular.
+  async function carregarPerfil(u) {
+    const ref = db.doc('usuarios/' + u.uid);
+    let snap = null;
+    try { snap = await ref.get(); } catch (e) { snap = null; }
+    let p = snap && snap.exists ? snap.data() : null;
+    if (!p && u.email === DONO) {
+      p = { nome: 'Victor', login: u.email, email: u.email, papel: 'admin', ativo: true, dono: true, criadoEm: new Date().toISOString() };
+      try { await ref.set(p); } catch (e) { /* grava quando der */ }
+    }
+    if (!p && !snap) { // sem internet: usa o último perfil conhecido deste celular
+      try { const c = JSON.parse(localStorage.getItem(KP) || 'null'); if (c && c.uid === u.uid) p = c; } catch (e) { /* ok */ }
+    }
+    if (p) { p = Object.assign({}, p, { uid: u.uid }); if (u.email === DONO) { p.dono = true; p.papel = 'admin'; p.ativo = true; } }
+    try { if (p) localStorage.setItem(KP, JSON.stringify(p)); } catch (e) { /* ok */ }
+    return p;
+  }
+
+  // Devolve { db, perfil } já com login feito.
   async function conectar() {
-    try { if (localStorage.getItem('etiquetas-producao.soLocal') === '1') return null; } catch (e) { /* ok */ }
     try { await carregarSdk(); } catch (e) {
-      telaLogin('Sem internet para abrir a sincronização. Conecte o celular uma vez e abra o app de novo.');
-      return new Promise((r) => document.getElementById('l-local').addEventListener('click', () => {
-        try { localStorage.setItem('etiquetas-producao.soLocal', '1'); } catch (e) { /* ok */ }
-        r(null);
-      }));
+      tela('<h1 style="margin:0;font-size:28px">Sem internet</h1><p class="dica" style="margin:0;font-size:14px">Para entrar pela primeira vez neste celular, conecte-se à internet e abra o app de novo.</p></div><button class="btn" onclick="location.reload()">Tentar de novo</button>');
+      return new Promise(() => {});
     }
     const fb = window.firebase;
-    app = fb.apps && fb.apps.length ? fb.app() : fb.initializeApp(CONFIG);
-    const db = fb.firestore();
-    try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* outra aba aberta ou navegador sem suporte: segue sem cache */ }
-    const auth = fb.auth();
-    const usuario = await new Promise((r) => { const un = auth.onAuthStateChanged((u) => { un(); r(u); }); });
-    if (!usuario) { const ok = await pedirLogin(auth); if (!ok) return null; }
-    emailAtual = (auth.currentUser && auth.currentUser.email) || '';
-    document.getElementById('app').innerHTML = '<div class="vazio" style="padding-top:40vh">Carregando…</div>';
-    return db;
+    if (!fb.apps.length) fb.initializeApp(CONFIG);
+    db = fb.firestore();
+    try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* sem cache offline neste navegador */ }
+    auth = fb.auth();
+    for (;;) {
+      let u = await new Promise((r) => { const un = auth.onAuthStateChanged((x) => { un(); r(x); }); });
+      if (!u) { await pedirLogin(); u = auth.currentUser; }
+      document.getElementById('app').innerHTML = '<div class="vazio" style="padding-top:40vh">Carregando…</div>';
+      perfil = await carregarPerfil(u);
+      if (perfil && perfil.ativo !== false) return { db, perfil };
+      tela('<h1 style="margin:0;font-size:26px">Acesso não liberado</h1><p class="dica" style="margin:0;font-size:14px">' + (perfil ? 'Este login foi desativado.' : 'Este login ainda não foi liberado.') + ' Fale com um administrador da cozinha.</p></div><button class="btn sec2" id="b-sair">Sair</button>');
+      await new Promise((r) => document.getElementById('b-sair').addEventListener('click', r));
+      await auth.signOut();
+    }
+  }
+
+  // Cria o login de outra pessoa sem derrubar a sessão do administrador.
+  let appCadastro = null;
+  async function criarUsuario({ nome, login, senha, papel }) {
+    const l = normLogin(login);
+    if (!nome.trim()) return { ok: false, erro: 'Informe o nome.' };
+    if (!/^[a-z0-9._@-]{3,40}$/.test(l)) return { ok: false, erro: 'Login: de 3 a 40 letras ou números, sem espaços nem acentos.' };
+    if ((senha || '').length < 6) return { ok: false, erro: 'A senha precisa ter pelo menos 6 caracteres.' };
+    try {
+      if (!appCadastro) appCadastro = window.firebase.initializeApp(CONFIG, 'cadastro');
+      const a2 = appCadastro.auth();
+      const cred = await a2.createUserWithEmailAndPassword(paraEmail(l), senha);
+      const uid = cred.user.uid;
+      await a2.signOut();
+      const dados = { nome: nome.trim(), login: l, email: paraEmail(l), papel: papel === 'admin' ? 'admin' : 'responsavel', ativo: true,
+        criadoEm: new Date().toISOString(), criadoPor: perfil ? perfil.nome : '' };
+      await db.doc('usuarios/' + uid).set(dados);
+      return { ok: true, uid, dados };
+    } catch (e) { return { ok: false, erro: traduzir(e) }; }
+  }
+  async function trocarSenha(atual, nova) {
+    if ((nova || '').length < 6) return { ok: false, erro: 'A nova senha precisa ter pelo menos 6 caracteres.' };
+    try {
+      const u = auth.currentUser;
+      const cred = window.firebase.auth.EmailAuthProvider.credential(u.email, atual);
+      await u.reauthenticateWithCredential(cred);
+      await u.updatePassword(nova);
+      return { ok: true };
+    } catch (e) { return { ok: false, erro: /wrong-password|invalid-credential/.test((e && e.code) || '') ? 'A senha atual está errada.' : traduzir(e) }; }
   }
   async function sair() {
-    if (window.firebase && window.firebase.auth) await window.firebase.auth().signOut();
+    try { localStorage.removeItem(KP); } catch (e) { /* ok */ }
+    if (auth) await auth.signOut();
     location.reload();
   }
-  function voltarParaNuvem() {
-    try { localStorage.removeItem('etiquetas-producao.soLocal'); } catch (e) { /* ok */ }
-    location.reload();
-  }
-  return { conectar, sair, voltarParaNuvem, get email() { return emailAtual; } };
+  return { conectar, criarUsuario, trocarSenha, sair, loginDe, DONO, get perfil() { return perfil; } };
 })();
 
 // Interface: roteador, telas e ações.
@@ -1278,7 +1343,7 @@ const FirebaseSync = (() => {
     const agora = new Date();
     const r = {
       produtoId: null, cons: 'r', dias: 1, manipulacao: agora.toISOString(),
-      lote: S.proximoLote(agora), responsavel: S.ultimoResp || d.ajustes.responsaveis[0] || '',
+      lote: S.proximoLote(agora), responsavel: (S.perfil && S.perfil.nome) || S.ultimoResp || d.ajustes.responsaveis[0] || '',
       qtdProd: '', unidade: 'kg', etiquetas: 1, erros: {}
     };
     if (produtoId) escolherProduto(r, produtoId);
@@ -1369,14 +1434,15 @@ const FirebaseSync = (() => {
     const dias = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
     const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
     const dataTxt = dias[agora.getDay()] + ', ' + agora.getDate() + ' de ' + meses[agora.getMonth()];
-    const semBackup = backupVencido();
+    const semBackup = S.ehAdmin && backupVencido();
     const tam = cfg.ajustes.tamanhoPadrao.replace('x', '×');
-    let html = '<header class="hdr"><h1><span class="sup">' + esc(dataTxt) + '</span>Etiquetas</h1></header><div class="sec">';
+    let html = '<header class="hdr"><h1><span class="sup">' + (S.perfil ? 'Olá, ' + esc(S.perfil.nome) + ' · ' : '') + esc(dataTxt) + '</span>Etiquetas</h1></header><div class="sec">';
     if (!S.podeSalvar) html += '<div class="aviso warn" role="alert">Este navegador não está deixando o app salvar os dados. O que você fizer agora some ao fechar. Abra o app pelo link em uma aba normal do navegador.</div>';
-    const antigos = S.modo === 'nuvem' && typeof FirebaseSync !== 'undefined' ? S.dadosLocaisAntigos() : null;
+    const antigos = S.modo === 'nuvem' && S.ehAdmin && typeof FirebaseSync !== 'undefined' ? S.dadosLocaisAntigos() : null;
     if (antigos) html += '<div class="aviso info" style="display:flex;flex-direction:column;gap:10px"><span>Este celular tem dados guardados de antes da sincronização: <b>' + plural(antigos.produtos, 'produto', 'produtos') + '</b> e <b>' + plural(antigos.lancamentos, 'lançamento', 'lançamentos') + '</b>. Quer enviar para a nuvem da cozinha?</span><span style="display:flex;gap:8px"><button class="btn peq" style="width:auto;padding:0 14px" data-a="migrar">Enviar</button><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="naoMigrar">Não, deixar para lá</button></span></div>';
-    if (S.modo === 'nuvem' && !S.produtos().length && !antigos) html += '<div class="aviso info">Ainda não há produtos. <a href="#/produto/novo">Cadastrar o primeiro</a> ou <button class="lnk" style="min-height:0;padding:0 4px" data-a="exemplos">usar produtos de exemplo</button>.</div>';
-    if (cfg.exemplo) html += '<div class="aviso info">Estes são <b>produtos de exemplo</b>, com prazos fictícios. <button class="lnk" style="min-height:0;padding:0 4px" data-a="limpar">Começar do zero</button></div>';
+    if (S.modo === 'nuvem' && !S.produtos().length && !antigos && !S.ehAdmin) html += '<div class="aviso info">Ainda não há produtos cadastrados. Peça a um administrador para cadastrar.</div>';
+    if (S.modo === 'nuvem' && !S.produtos().length && !antigos && S.ehAdmin) html += '<div class="aviso info">Ainda não há produtos. <a href="#/produto/novo">Cadastrar o primeiro</a> ou <button class="lnk" style="min-height:0;padding:0 4px" data-a="exemplos">usar produtos de exemplo</button>.</div>';
+    if (cfg.exemplo && S.ehAdmin) html += '<div class="aviso info">Estes são <b>produtos de exemplo</b>, com prazos fictícios. <button class="lnk" style="min-height:0;padding:0 4px" data-a="limpar">Começar do zero</button></div>';
     if (window.__pwa && window.__pwa.podeInstalar()) html += '<div class="aviso ok" style="display:flex;gap:10px;align-items:center"><span style="flex:1">Instale o app na tela inicial para abrir como um aplicativo, mesmo sem internet.</span><button class="btn peq" style="width:auto;padding:0 16px;flex:none" data-a="instalar">Instalar</button></div>';
     else if (window.__pwa && window.__pwa.dicaIos()) html += '<div class="aviso info">Para instalar no iPhone: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</div>';
     if (semBackup) html += '<div class="aviso warn" style="display:flex;gap:10px;align-items:center"><span style="flex:1">' + (cfg.ultimoBackup ? 'Hora do backup: o último foi em ' + S.fmtData(new Date(cfg.ultimoBackup)) + '.' : 'Você ainda não salvou um backup fora do celular.') + '</span><button class="btn peq" style="width:auto;padding:0 14px;flex:none" data-a="backupAgora">Salvar agora</button></div>';
@@ -1424,7 +1490,7 @@ const FirebaseSync = (() => {
     const q = S.norm(ui.prodBusca);
     const lista = todos.filter((p) => (!q || S.norm(p.nome).includes(q)) && (!ui.prodCat || p.categoria === ui.prodCat));
     const cats = S.categorias().filter((c) => todos.some((p) => p.categoria === c));
-    let html = '<header class="hdr"><h1>Produtos</h1><a href="#/produto/novo" class="btn" style="width:auto;height:44px;padding:0 16px;font-size:15px">' + I.mais + 'Novo</a></header><div class="sec">' +
+    let html = '<header class="hdr"><h1>Produtos</h1>' + (S.ehAdmin ? '<a href="#/produto/novo" class="btn" style="width:auto;height:44px;padding:0 16px;font-size:15px">' + I.mais + 'Novo</a>' : '') + '</header><div class="sec">' +
       '<label class="card" style="display:flex;align-items:center;gap:10px;padding:0 14px;height:48px"><span style="color:var(--quiet)">' + I.busca + '</span><span class="sr">Buscar produto</span>' +
       '<input id="busca" type="search" placeholder="Buscar entre ' + plural(todos.length, 'produto', 'produtos') + '" value="' + esc(ui.prodBusca) + '" style="border:none;outline:none;flex:1;font-size:16px;background:transparent;min-width:0"></label>' +
       '<div class="chips" role="group" aria-label="Categorias"><button class="chip" data-a="cat" data-v="" aria-pressed="' + (!ui.prodCat) + '">Todos</button>' +
@@ -1432,9 +1498,9 @@ const FirebaseSync = (() => {
     if (!todos.length) html += '<div class="vazio">Nenhum produto ainda.<br><a href="#/produto/novo">Cadastrar o primeiro</a></div>';
     else if (!lista.length) html += '<div class="vazio">Nada encontrado.<br><a href="#/produto/novo">Novo produto</a></div>';
     lista.forEach((p) => {
-      html += '<a class="lst-item" href="#/produto/' + p.id + '" style="flex-direction:column;align-items:stretch;gap:8px"><span style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:15px;font-weight:600">' + esc(p.nome) + '</span><span class="dica">' + esc(p.categoria) + '</span></span>' +
+      html += (S.ehAdmin ? '<a class="lst-item" href="#/produto/' + p.id + '"' : '<div class="lst-item"') + ' style="flex-direction:column;align-items:stretch;gap:8px"><span style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:15px;font-weight:600">' + esc(p.nome) + '</span><span class="dica">' + esc(p.categoria) + '</span></span>' +
         '<span style="display:flex;gap:6px;flex-wrap:wrap">' + consPill('r', p.dias.r) + consPill('c', p.dias.c) + consPill('a', p.dias.a) +
-        (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + '</span></a>';
+        (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + '</span>' + (S.ehAdmin ? '</a>' : '</div>');
     });
     html += '</div><p class="dica" style="text-align:center">Confira os prazos com o manual de boas práticas do seu estabelecimento.</p></div>';
     return {
@@ -1448,6 +1514,7 @@ const FirebaseSync = (() => {
 
   // ================= EDITAR PRODUTO =================
   VIEWS.produto = (r) => {
+    if (!S.ehAdmin) { setTimeout(() => ir('#/produtos'), 0); return { html: '', semNav: true }; }
     if (!formProd || formProd._id !== r.arg) {
       const p = r.arg !== 'novo' ? S.produto(r.arg) : null;
       formProd = p ? JSON.parse(JSON.stringify(p)) : { nome: '', categoria: S.categorias()[0] || '', dias: { r: 3, c: 30, a: 0 }, alergenicos: [], maisUsados: false };
@@ -1515,7 +1582,7 @@ const FirebaseSync = (() => {
       html += '<div class="grid2"><div class="campo"><span class="lbl">Manipulação</span><div class="card box-val"><span class="a" style="font-weight:600">' + S.fmtData(manip) + '</span><span class="b" style="color:var(--quiet)">' + S.fmtHora(manip) + ' · <button class="lnk" style="padding:0;min-height:0;font-size:13px" data-a="agora">agora</button></span></div></div>' +
         '<div class="campo"><span class="lbl">Validade</span><div class="box-val" style="background:var(--warn-bg);border:1px solid var(--warn-line)"><span class="a" style="color:var(--warn)">' + S.fmtData(val) + '</span><span class="b" style="color:var(--warn-t)">' + S.fmtHora(val) + ' · calculada</span></div></div></div>';
     }
-    const resps = d.ajustes.responsaveis;
+    const resps = S.perfil ? S.usuarios().filter((u) => u.ativo !== false).map((u) => u.nome) : d.ajustes.responsaveis;
     html += '<div class="grid2"><div class="campo"><label class="lbl" for="lote">Lote</label><input id="lote" class="inp' + (e.lote ? ' erro' : '') + '" value="' + esc(R.lote) + '" autocomplete="off" maxlength="20">' + err('lote') + '</div>' +
       '<div class="campo"><label class="lbl" for="resp">Responsável</label><input id="resp" class="inp' + (e.responsavel ? ' erro' : '') + '" value="' + esc(R.responsavel) + '" list="lista-resp" autocomplete="off" maxlength="30"><datalist id="lista-resp">' + resps.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>' + err('responsavel') + '</div></div>';
     html += '<div class="campo"><label class="lbl" for="qtd">Quantidade produzida <span class="req">*</span> <span class="nota">· vai para o relatório do dia</span></label><div style="display:flex;gap:8px">' +
@@ -1787,7 +1854,7 @@ const FirebaseSync = (() => {
     let h = '<h3>' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</h3><div class="card">' +
       linhas.map(([k, v]) => '<div class="linha" style="border-bottom:1px solid var(--soft2)"><span class="tx"><span class="t2">' + k + '</span><span style="font-size:15px">' + esc(v) + '</span></span></div>').join('') + '</div>';
     if (c) h += '<div class="aviso warn">Cancelado em ' + S.fmtData(new Date(l.canceladoEm)) + ' ' + S.fmtHora(new Date(l.canceladoEm)) + (l.canceladoPor ? ' por ' + esc(l.canceladoPor) : '') + '. Motivo: ' + esc(l.motivo) + '</div>';
-    else h += '<button class="btn" data-m="reimp">' + I.impressora + 'Reimprimir etiqueta</button><button class="btn perigo" data-m="cancelar">Cancelar lançamento</button>';
+    else h += '<button class="btn" data-m="reimp">' + I.impressora + 'Reimprimir etiqueta</button>' + (S.ehAdmin ? '<button class="btn perigo" data-m="cancelar">Cancelar lançamento</button>' : '<p class="dica">Para cancelar um lançamento errado, fale com um administrador.</p>');
     h += '<button class="btn sec2" data-m="fechar">Fechar</button>';
     modal(h, {
       fechar: fecharModal,
@@ -1924,8 +1991,95 @@ const FirebaseSync = (() => {
     }).join('') : '<p class="dica" style="margin:0">A primeira cópia é feita sozinha logo depois da primeira alteração.</p>';
   }
 
+  const papelTxt = (u) => (u.dono ? 'Dono' : u.papel === 'admin' ? 'Administrador' : 'Responsável');
+  function contaHtml() {
+    const p = S.perfil; if (!p) return '';
+    return '<h2 style="margin:14px 0 0;font-size:17px">Sua conta</h2><div class="card linha"><span class="tx"><span class="t1">' + esc(p.nome) + '</span><span class="t2">' + esc(papelTxt(p)) + ' · login ' + esc(FirebaseSync.loginDe(p.email || p.login)) + '</span></span>' +
+      '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="senha">Trocar senha</button><button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="sair">Sair</button></div>';
+  }
+  const acoesConta = {
+    sair: () => modal('<h3>Sair deste celular?</h3><p>Os dados continuam salvos online. Para voltar, entre de novo com seu login e senha.</p><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal }),
+    senha: () => modal('<h3>Trocar minha senha</h3><div class="campo"><label class="lbl" for="m-atual">Senha atual</label><input id="m-atual" class="inp" type="password" autocomplete="current-password" autofocus></div>' +
+      '<div class="campo"><label class="lbl" for="m-nova">Nova senha (mínimo 6)</label><input id="m-nova" class="inp" type="password" autocomplete="new-password"></div><div class="msg-erro" id="m-err" hidden></div>' +
+      '<button class="btn" data-m="ok">Trocar senha</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+      nao: fecharModal,
+      ok: async (b, m) => {
+        b.disabled = true;
+        const r = await FirebaseSync.trocarSenha($('#m-atual', m).value, $('#m-nova', m).value);
+        if (!r.ok) { const e = $('#m-err', m); e.textContent = r.erro; e.hidden = false; b.disabled = false; return; }
+        fecharModal(); toast('Senha trocada.');
+      }
+    })
+  };
+
+  // ================= EQUIPE (administradores) =================
+  VIEWS.equipe = () => {
+    if (!S.perfil || !S.ehAdmin) { setTimeout(() => ir('#/ajustes'), 0); return { html: '', semNav: true }; }
+    const us = S.usuarios();
+    let html = '<header class="hdr sub"><a class="voltar" href="#/ajustes" aria-label="Voltar">' + I.voltar + '</a><h1>Equipe e acessos</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0">Cada pessoa entra com o próprio login e senha. <b>Responsável</b> faz etiquetas, reimprime e vê o relatório. <b>Administrador</b> também cadastra produtos, mexe nos ajustes, cancela lançamentos e gerencia a equipe.</p>' +
+      '<button class="btn" data-a="novoUsuario">' + I.mais + 'Cadastrar pessoa</button><div class="lst">';
+    us.forEach((u) => {
+      const inativo = u.ativo === false;
+      html += '<button class="lst-item' + (inativo ? ' cancelado' : '') + '" data-a="editarUsuario" data-id="' + esc(u.uid) + '"><span class="ava" style="background:' + (u.papel === 'admin' ? 'var(--green-bg);color:var(--green-d)' : 'var(--soft);color:var(--ink)') + '" aria-hidden="true">' + esc((u.nome || '?').slice(0, 2).toUpperCase()) + '</span>' +
+        '<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(u.nome) + (inativo ? ' <span class="tag-cancel">Desativado</span>' : '') + '</span><span class="dica">' + esc(papelTxt(u)) + ' · login ' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</span></span>' + (u.dono ? '' : I.seta) + '</button>';
+    });
+    if (!us.length) html += '<div class="vazio">Ninguém cadastrado ainda.</div>';
+    html += '</div></div>';
+    const formNovo = (erro, v) => '<h3>Cadastrar pessoa</h3>' +
+      '<div class="campo"><label class="lbl" for="u-nome">Nome</label><input id="u-nome" class="inp" maxlength="30" autofocus value="' + esc(v.nome) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="u-login">Login (sem espaços, ex.: ana)</label><input id="u-login" class="inp" maxlength="40" autocapitalize="none" spellcheck="false" autocomplete="off" value="' + esc(v.login) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="u-senha">Senha (mínimo 6)</label><input id="u-senha" class="inp" type="text" autocomplete="new-password" value="' + esc(v.senha) + '"></div>' +
+      '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Nível"><button data-m="papel" data-v="responsavel" aria-pressed="' + (v.papel !== 'admin') + '">Responsável</button><button data-m="papel" data-v="admin" aria-pressed="' + (v.papel === 'admin') + '">Administrador</button></div></div>' +
+      (erro ? '<div class="msg-erro" role="alert">' + esc(erro) + '</div>' : '') +
+      '<button class="btn" data-m="criar">Cadastrar</button><button class="btn sec2" data-m="nao">Cancelar</button>';
+    const abrirNovo = (erro, v) => {
+      const m = modal(formNovo(erro, v), {
+        nao: fecharModal,
+        papel: (b) => { v = ler(m); v.papel = b.dataset.v; abrirNovo('', v); },
+        criar: async (b) => {
+          v = ler(m); b.disabled = true; b.textContent = 'Cadastrando…';
+          const r = await FirebaseSync.criarUsuario(v);
+          if (!r.ok) { abrirNovo(r.erro, v); return; }
+          fecharModal();
+          modal('<h3>Pronto!</h3><p>Passe estes dados para <b>' + esc(v.nome) + '</b> entrar no app:</p><div class="card" style="padding:14px;font-size:16px;line-height:1.7">Login: <b>' + esc(r.dados.login) + '</b><br>Senha: <b>' + esc(v.senha) + '</b></div><p>Depois de entrar, a pessoa pode trocar a senha em Ajustes.</p><button class="btn" data-m="ok">Fechar</button>', { ok: () => { fecharModal(); atualizar(); } });
+        }
+      });
+    };
+    const ler = (m) => ({ nome: $('#u-nome', m).value, login: $('#u-login', m).value, senha: $('#u-senha', m).value,
+      papel: ($('[data-m=papel][aria-pressed=true]', m) || {}).dataset ? $('[data-m=papel][aria-pressed=true]', m).dataset.v : 'responsavel' });
+    return {
+      html, semNav: true,
+      acoes: {
+        novoUsuario: () => abrirNovo('', { nome: '', login: '', senha: '', papel: 'responsavel' }),
+        editarUsuario: (b) => {
+          const u = us.find((x) => x.uid === b.dataset.id); if (!u || u.dono) return;
+          const eu = u.uid === S.perfil.uid;
+          modal('<h3>' + esc(u.nome) + '</h3><p>Login: <b>' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</b></p>' +
+            '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr"><button data-m="nivel" data-v="responsavel" aria-pressed="' + (u.papel !== 'admin') + '"' + (eu ? ' disabled' : '') + '>Responsável</button><button data-m="nivel" data-v="admin" aria-pressed="' + (u.papel === 'admin') + '"' + (eu ? ' disabled' : '') + '>Administrador</button></div></div>' +
+            (eu ? '<p class="dica">Você não pode mudar o seu próprio nível nem se desativar.</p>'
+              : (u.ativo === false ? '<button class="btn" data-m="ativar">Reativar acesso</button>' : '<button class="btn perigo" data-m="desativar">Desativar acesso</button>')) +
+            '<p class="dica">Para trocar a senha de alguém, desative este login e cadastre outro.</p><button class="btn sec2" data-m="fechar">Fechar</button>', {
+            fechar: fecharModal,
+            nivel: (bb) => { if (eu) return; S.salvarUsuario(u.uid, Object.assign({}, u, { papel: bb.dataset.v })); fecharModal(); toast(u.nome + ' agora é ' + (bb.dataset.v === 'admin' ? 'administrador.' : 'responsável.')); atualizar(); },
+            desativar: () => { S.salvarUsuario(u.uid, Object.assign({}, u, { ativo: false })); fecharModal(); toast(u.nome + ' não consegue mais entrar.'); atualizar(); },
+            ativar: () => { S.salvarUsuario(u.uid, Object.assign({}, u, { ativo: true })); fecharModal(); toast('Acesso de ' + u.nome + ' reativado.'); atualizar(); }
+          });
+        }
+      }
+    };
+  };
+  function ajustesResponsavel() {
+    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() +
+      '<p class="dica" style="margin:0">Produtos, ajustes e equipe são cuidados pelos administradores.</p>' +
+      '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como imprimir na impressora térmica</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.5;font-size:14px">' +
+      '<li>Toque em <b>Imprimir</b> e escolha <b>Enviar PDF para o app da impressora</b>.</li><li>Escolha o app da sua impressora e imprima.</li><li>Volte aqui e confirme quantas etiquetas saíram.</li></ol></details></div>';
+    return { html, acoes: acoesConta };
+  }
+
   // ================= AJUSTES =================
   VIEWS.ajustes = () => {
+    if (S.perfil && !S.ehAdmin) return ajustesResponsavel();
     const cfg = S.config(), a = cfg.ajustes;
     const bk = cfg.ultimoBackup ? S.fmtData(new Date(cfg.ultimoBackup)) + ' ' + S.fmtHora(new Date(cfg.ultimoBackup)) : 'nunca';
     const ondeDados = S.modo === 'nuvem'
@@ -1935,9 +2089,9 @@ const FirebaseSync = (() => {
       '<h2 style="margin:6px 0 0;font-size:17px">Estabelecimento</h2><p class="dica" style="margin:0">Sai no rodapé das etiquetas 60×40 e 100×50 e no relatório.</p>' +
       '<div class="campo"><label class="lbl" for="a-nome">Nome</label><input id="a-nome" class="inp" value="' + esc(a.nome) + '" maxlength="40" placeholder="Ex.: Restaurante Sabor da Casa"></div>' +
       '<div class="campo"><label class="lbl" for="a-cnpj">CNPJ</label><input id="a-cnpj" class="inp" inputmode="numeric" value="' + esc(a.cnpj) + '" placeholder="00.000.000/0000-00"><div class="msg-erro" id="cnpj-err" hidden>CNPJ precisa ter 14 números.</div></div>' +
-      '<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
+      (S.perfil ? '<h2 style="margin:14px 0 0;font-size:17px">Equipe e acessos</h2><a class="card linha" href="#/equipe" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Cadastrar e gerenciar a equipe</span><span class="t2">' + plural(S.usuarios().filter((u) => u.ativo !== false).length, 'pessoa ativa', 'pessoas ativas') + ' · administradores e responsáveis</span></span>' + I.seta + '</a>' : ('<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
       (a.responsaveis.length ? a.responsaveis.map((r, i) => '<button class="chip" data-a="tirarResp" data-i="' + i + '" aria-label="Remover ' + esc(r) + '">' + esc(r) + ' ✕</button>').join('') : '<span class="dica">Ninguém cadastrado. Os nomes usados nas etiquetas entram aqui sozinhos.</span>') +
-      '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>' +
+      '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>')) +
       '<h2 style="margin:14px 0 0;font-size:17px">Impressão</h2>' +
       '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho padrão">' +
       S.TAMANHOS.map((x) => '<button data-a="tamPad" data-v="' + x.k + '" aria-pressed="' + (x.k === a.tamanhoPadrao) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
@@ -1950,11 +2104,7 @@ const FirebaseSync = (() => {
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      (typeof FirebaseSync !== 'undefined' && !(window.claude && window.claude.use)
-        ? (S.modo === 'nuvem'
-          ? '<h2 style="margin:14px 0 0;font-size:17px">Sincronização</h2><div class="card linha"><span class="tx"><span class="t1">Conectado como</span><span class="t2">' + esc(FirebaseSync.email || 'conta da cozinha') + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sair">Sair</button></div>'
-          : '<h2 style="margin:14px 0 0;font-size:17px">Sincronização</h2><div class="card linha"><span class="tx"><span class="t1">Desligada</span><span class="t2">Os dados estão só neste celular.</span></span><button class="btn peq" style="width:auto;padding:0 14px" data-a="entrar">Entrar</button></div>')
-        : '') +
+      contaHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -1996,8 +2146,7 @@ const FirebaseSync = (() => {
         tirarResp: (b) => { a.responsaveis.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
         tamPad: (b) => { a.tamanhoPadrao = b.dataset.v; S.salvarConfig(); atualizar(); },
         backup: (b) => fazerBackup(b),
-        sair: () => modal('<h3>Sair da conta da cozinha?</h3><p>Os dados continuam salvos na nuvem. Para voltar a usar, entre de novo com o e-mail e a senha.</p><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal }),
-        entrar: () => FirebaseSync.voltarParaNuvem(),
+        ...acoesConta,
         lembrete: (b) => { a.lembreteBackup = b.dataset.v; S.salvarConfig(); atualizar(); },
         restCopia: (b) => {
           const dia = b.dataset.v;
@@ -2025,8 +2174,8 @@ const FirebaseSync = (() => {
     try { if (document.fonts) await Promise.race([document.fonts.load('700 16px "DM Sans"'), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* usa a fonte do sistema */ }
     try { if (window.claude && typeof window.claude.use === 'function') downloads = await window.claude.use('downloads'); } catch (e) { downloads = null; }
     if (typeof FirebaseSync !== 'undefined' && !(window.claude && window.claude.use)) {
-      const db = await FirebaseSync.conectar();
-      if (db) { await S.iniciar(db, { aceitaCache: true }); return; }
+      const r = await FirebaseSync.conectar();
+      if (r) { S.definirPerfil(r.perfil); await S.iniciar(r.db, { aceitaCache: true, usuarios: true }); return; }
     }
     await S.iniciar();
   })();
