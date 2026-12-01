@@ -150,6 +150,7 @@ a{color:var(--green)}
   .rel h2{font-size:12pt;margin:4mm 0 1mm}
   .rel .tot{display:flex;gap:8mm;font-size:11pt;margin-bottom:2mm}
 }
+.tag{font-size:11px;font-weight:700;color:var(--green);background:var(--green-bg,#E3F0E8);border-radius:5px;padding:2px 6px;vertical-align:middle}
 
 </style>
 </head>
@@ -1507,6 +1508,9 @@ const BtPrinter = (() => {
 
   function erroAmigavel(e) {
     const m = String((e && (e.message || e.code)) || e || '');
+    if (/PERMISSAO_BUSCA/.test(m)) return 'Para procurar a impressora, o app precisa da permissão "Dispositivos por perto" (ou Localização, nos celulares mais antigos). Toque em Permitir quando o celular perguntar.';
+    if (/PAREAMENTO_RECUSADO/.test(m)) return 'O pareamento foi recusado. Se o celular pediu um código, tente 0000 ou 1234.';
+    if (/PAREAMENTO_DEMOROU|PAREAMENTO_FALHOU/.test(m)) return 'Não consegui parear. Desligue e ligue a impressora, deixe perto do celular e tente de novo.';
     if (/DESLIGADO/.test(m)) return 'O Bluetooth do celular está desligado. Ligue e tente de novo.';
     if (/SEM_BLUETOOTH/.test(m)) return 'Este celular não tem Bluetooth.';
     if (/PERMISSAO/.test(m)) return 'O app precisa de permissão para usar o Bluetooth. Toque em Permitir quando o celular perguntar.';
@@ -1520,6 +1524,16 @@ const BtPrinter = (() => {
     if (/CONEXAO/.test(m)) return 'Não consegui conectar na impressora. Confira se ela está ligada e perto do celular.';
     return 'Falha ao imprimir: ' + m;
   }
+
+  // O próprio app liga o Bluetooth, procura aparelhos por perto e pareia.
+  const ligar = () => chamar('ligar');
+  async function procurar(segundos) {
+    const r = await chamar('procurar', { segundos: segundos || 12 });
+    return ((r && r.dispositivos) || []).filter((d) => d.nome || d.pareado);
+  }
+  const parear = (endereco) => chamar('parear', { endereco, pin: '0000' });
+  // Parece impressora? (para mostrar primeiro na lista)
+  const pareceImpressora = (nome) => ehNiimbot(nome) || /print|impress|label|etiq|thermal|term|pos|xp-|mht|zj|gprinter|munbyn|phomemo|^m\d{2}|^d\d{2}|^q\d|^p\d|tsc|zebra|elgin|bematech|knup|hprt|jk-/i.test(String(nome || ''));
 
   async function listar() {
     const r = await chamar('listar');
@@ -1540,7 +1554,7 @@ const BtPrinter = (() => {
     const bytes = typeof dados === 'string' ? new TextEncoder().encode(dados) : (dados instanceof Uint8Array ? dados : new Uint8Array(dados));
     await chamar('compartilhar', { nome, mime, dados: base64(bytes) });
   }
-  return { disponivel: nativo, config, salvar, listar, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
+  return { disponivel: nativo, config, salvar, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
 })();
 
 // Interface: roteador, telas e ações.
@@ -2085,25 +2099,73 @@ const BtPrinter = (() => {
       });
     }
   }
-  async function escolherImpressora(depois) {
-    modal('<h3>Escolher impressora</h3><p>Procurando impressoras pareadas…</p>', {});
+  // Escolher a impressora: o próprio app liga o Bluetooth, procura por perto e pareia.
+  function usarImpressora(d, depois) {
+    const niim = BtPrinter.ehNiimbot(d.nome);
+    BtPrinter.salvar(Object.assign({ endereco: d.endereco, nome: d.nome || d.endereco }, niim ? { linguagem: 'niimbot' } : {}));
+    if (niim && Number(S.config().ajustes.tamanhoPadrao.split('x')[0]) > 50) { S.config().ajustes.tamanhoPadrao = '50x30'; S.salvarConfig(); }
+    modal('<h3>Impressora pronta</h3><p><b>' + esc(d.nome || d.endereco) + '</b> está conectada ao app' + (niim ? ' (NIIMBOT)' : '') + '. Quer imprimir uma etiqueta de teste agora?</p>' +
+      '<div class="grid2"><button class="btn sec2" data-m="depois">Depois</button><button class="btn" data-m="teste">Imprimir teste</button></div>', {
+      depois: () => { fecharModal(); if (depois) depois(); },
+      teste: () => { fecharModal(); if (depois) depois(); imprimirTeste(null); }
+    });
+  }
+  function listaAparelhos(lista, vazio) {
+    if (!lista.length) return '<p>' + vazio + '</p>';
+    return '<div class="picker-lista">' + lista.map((d, i) => '<button class="lst-item" data-m="pick" data-i="' + i + '">' + I.impressora +
+      '<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(d.nome || 'Sem nome') + (BtPrinter.ehNiimbot(d.nome) ? ' <span class="tag">NIIMBOT</span>' : '') + '</span>' +
+      '<span class="dica">' + (d.pareado ? 'Pareada' : 'Toque para parear') + (d.endereco === BtPrinter.config().endereco ? ' · em uso' : '') + '</span></span></button>').join('') + '</div>';
+  }
+  async function ligarBt() {
+    try { await BtPrinter.ligar(); return true; } catch (e) {
+      modal('<h3>Bluetooth</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal });
+      return false;
+    }
+  }
+  async function parearEUsar(d, depois) {
+    if (d.pareado) { usarImpressora(d, depois); return; }
+    modal('<h3>Pareando…</h3><p>Conectando com <b>' + esc(d.nome || d.endereco) + '</b>. Se o celular pedir confirmação, toque em <b>Parear</b>. Se pedir código, use <b>0000</b>.</p>', {});
+    try { const r = await BtPrinter.parear(d.endereco); usarImpressora(Object.assign({}, d, r || {}, { pareado: true }), depois); }
+    catch (e) { modal('<h3>Não pareou</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><div class="grid2"><button class="btn sec2" data-m="fechar">Fechar</button><button class="btn" data-m="denovo">Tentar de novo</button></div>', { fechar: fecharModal, denovo: () => parearEUsar(d, depois) }); }
+  }
+  async function procurarImpressoras(depois) {
+    if (!(await ligarBt())) return;
+    let seg = 12;
+    modal('<h3>Procurando impressoras…</h3><p>Deixe a impressora <b>ligada</b> e perto do celular.</p><p class="dica" id="bt-seg">' + seg + ' s</p>', {});
+    const relogio = setInterval(() => { seg--; const el = $('#bt-seg'); if (el) el.textContent = Math.max(0, seg) + ' s'; }, 1000);
     let lista;
-    try { lista = await BtPrinter.listar(); } catch (e) {
+    try { lista = await BtPrinter.procurar(12); } catch (e) {
+      clearInterval(relogio);
       modal('<h3>Bluetooth</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal });
       return;
     }
-    const atual = BtPrinter.config().endereco;
-    modal('<h3>Escolher impressora</h3>' + (lista.length
-      ? '<p>Aparecem aqui os aparelhos já pareados no Bluetooth do celular.</p><div class="picker-lista">' + lista.map((d, i) => '<button class="lst-item" data-m="pick" data-i="' + i + '">' + I.impressora + '<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(d.nome || 'Sem nome') + '</span><span class="dica">' + esc(d.endereco) + (d.endereco === atual ? ' · em uso' : '') + '</span></span></button>').join('') + '</div>'
-      : '<p>Nenhum aparelho pareado. Ligue a impressora, abra <b>Configurações › Bluetooth</b> do celular, pareie com ela e volte aqui.</p>') +
-      '<button class="btn sec2" data-m="fechar">Fechar</button>', {
+    clearInterval(relogio);
+    lista.sort((x, y) => (BtPrinter.pareceImpressora(y.nome) ? 1 : 0) - (BtPrinter.pareceImpressora(x.nome) ? 1 : 0) || (y.pareado ? 1 : 0) - (x.pareado ? 1 : 0));
+    // achou uma só impressora nova? já pareia direto
+    const imps = lista.filter((d) => BtPrinter.pareceImpressora(d.nome));
+    modal('<h3>Aparelhos encontrados</h3>' + listaAparelhos(lista, 'Nenhum aparelho encontrado. Confira se a impressora está ligada (luz acesa) e perto do celular.') +
+      (imps.length ? '' : '<p class="dica">Não reconheci nenhuma impressora pelo nome. Se a sua estiver na lista, toque nela mesmo assim.</p>') +
+      '<div class="grid2"><button class="btn sec2" data-m="fechar">Fechar</button><button class="btn sec2" data-m="denovo">Procurar de novo</button></div>', {
       fechar: fecharModal,
-      pick: (b) => {
-        const d = lista[Number(b.dataset.i)], niim = BtPrinter.ehNiimbot(d.nome);
-        BtPrinter.salvar(Object.assign({ endereco: d.endereco, nome: d.nome || d.endereco }, niim ? { linguagem: 'niimbot' } : {}));
-        if (niim && Number(S.config().ajustes.tamanhoPadrao.split('x')[0]) > 50) { S.config().ajustes.tamanhoPadrao = '50x30'; S.salvarConfig(); }
-        fecharModal(); toast('Impressora escolhida: ' + (d.nome || d.endereco) + (niim ? ' (NIIMBOT)' : '')); if (depois) depois();
-      }
+      denovo: () => procurarImpressoras(depois),
+      pick: (b) => parearEUsar(lista[Number(b.dataset.i)], depois)
+    });
+  }
+  async function escolherImpressora(depois) {
+    if (!(await ligarBt())) return;
+    let lista;
+    try { lista = (await BtPrinter.listar()).map((d) => Object.assign({ pareado: true }, d)); } catch (e) {
+      modal('<h3>Bluetooth</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal });
+      return;
+    }
+    const imps = lista.filter((d) => BtPrinter.pareceImpressora(d.nome));
+    if (!imps.length) { procurarImpressoras(depois); return; } // nenhuma impressora pareada: já sai procurando
+    lista.sort((x, y) => (BtPrinter.pareceImpressora(y.nome) ? 1 : 0) - (BtPrinter.pareceImpressora(x.nome) ? 1 : 0));
+    modal('<h3>Escolher impressora</h3><p>Impressoras já conectadas a este celular:</p>' + listaAparelhos(lista, '') +
+      '<button class="btn" data-m="procurar">' + I.impressora + 'Procurar outra impressora</button><button class="btn sec2" data-m="fechar">Fechar</button>', {
+      fechar: fecharModal,
+      procurar: () => procurarImpressoras(depois),
+      pick: (b) => usarImpressora(lista[Number(b.dataset.i)], depois)
     });
   }
   function impressoraBtHtml() {
@@ -2111,7 +2173,7 @@ const BtPrinter = (() => {
     const c = BtPrinter.config();
     const niim = c.linguagem === 'niimbot', tamPad = S.config().ajustes.tamanhoPadrao, larga = Number(tamPad.split('x')[0]) > 50;
     return '<h2 style="margin:14px 0 0;font-size:17px">Impressora Bluetooth</h2>' +
-      '<div class="card linha"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1">' + esc(c.nome || 'Nenhuma escolhida') + '</span><span class="t2">' + (c.endereco ? 'Pareada · ' + esc(c.endereco) : 'Pareie a impressora no Bluetooth do celular') + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="escolherImp">' + (c.endereco ? 'Trocar' : 'Escolher') + '</button></div>' +
+      '<div class="card linha"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1">' + esc(c.nome || 'Nenhuma escolhida') + '</span><span class="t2">' + (c.endereco ? 'Conectada ao app' : 'Ligue a impressora e toque em Conectar') + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="escolherImp">' + (c.endereco ? 'Trocar' : 'Conectar') + '</button></div>' +
       '<div class="campo"><span class="lbl">Tipo da impressora</span><div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="group" aria-label="Tipo da impressora">' +
       [['niimbot', 'NIIMBOT'], ['tspl', 'TSPL'], ['escpos', 'ESC/POS']].map(([v, t]) => '<button data-a="lingua" data-v="' + v + '" aria-pressed="' + (c.linguagem === v) + '">' + t + '</button>').join('') + '</div>' +
       '<span class="dica" style="margin-top:6px">' + (niim
@@ -2124,22 +2186,23 @@ const BtPrinter = (() => {
           '<label class="card linha"><span class="tx"><span class="t1">Inverter preto e branco</span><span class="t2">Use se o teste sair com o fundo preto</span></span><input type="checkbox" data-a="inverter" style="width:24px;height:24px;accent-color:var(--green)"' + (c.inverter ? ' checked' : '') + '></label>') +
       '<button class="btn peq" data-a="testeImp">' + I.impressora + 'Imprimir teste (' + esc(S.config().ajustes.tamanhoPadrao.replace('x', '×')) + ' mm)</button>';
   }
+  async function imprimirTeste(b) {
+    const tam = S.config().ajustes.tamanhoPadrao, agora = new Date();
+    const dados = { produtoNome: 'Teste de impressão', cons: 'r', manipulacao: agora, validade: S.addDias(agora, 3), lote: 'TESTE-01',
+      responsavel: (S.perfil && S.perfil.nome) || 'Teste', alergenicos: [], qtdProd: 1, unidade: 'kg' };
+    if (!BtPrinter.config().endereco) { escolherImpressora(() => atualizar()); return; }
+    if (b) { b.disabled = true; b.textContent = 'Imprimindo teste…'; } else toast('Imprimindo teste…');
+    try { await BtPrinter.imprimir((cv, k) => Label.desenhar(cv, dados, tam, S.config().ajustes, k), S.TAMANHOS.find((x) => x.k === tam), 1); toast('Teste enviado para a impressora.'); }
+    catch (e) { toast(BtPrinter.erroAmigavel(e)); }
+    atualizar();
+  }
   const acoesImpressora = {
     escolherImp: () => escolherImpressora(() => atualizar()),
     lingua: (b) => { BtPrinter.salvar({ linguagem: b.dataset.v }); atualizar(); },
     gap: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ gap: Math.max(0, Math.min(10, c.gap + Number(b.dataset.d))) }); atualizar(); },
     densN: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ densNiim: Math.max(1, Math.min(5, c.densNiim + Number(b.dataset.d))) }); atualizar(); },
     inverter: (el) => { BtPrinter.salvar({ inverter: !BtPrinter.config().inverter }); atualizar(); },
-    testeImp: async (b) => {
-      const tam = S.config().ajustes.tamanhoPadrao, agora = new Date();
-      const dados = { produtoNome: 'Teste de impressão', cons: 'r', manipulacao: agora, validade: S.addDias(agora, 3), lote: 'TESTE-01',
-        responsavel: (S.perfil && S.perfil.nome) || 'Teste', alergenicos: [], qtdProd: 1, unidade: 'kg' };
-      if (!BtPrinter.config().endereco) { escolherImpressora(() => atualizar()); return; }
-      b.disabled = true; b.textContent = 'Imprimindo teste…';
-      try { await BtPrinter.imprimir((cv, k) => Label.desenhar(cv, dados, tam, S.config().ajustes, k), S.TAMANHOS.find((x) => x.k === tam), 1); toast('Teste enviado para a impressora.'); }
-      catch (e) { toast(BtPrinter.erroAmigavel(e)); }
-      atualizar();
-    }
+    testeImp: (b) => imprimirTeste(b)
   };
   function prepararImpressao(conteudo, pageCss) {
     $('#area-impressao').innerHTML = conteudo;

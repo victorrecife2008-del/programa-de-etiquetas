@@ -5,7 +5,15 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothSocket;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.Looper;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -36,7 +44,11 @@ import java.util.UUID;
  */
 @CapacitorPlugin(
     name = "BluetoothPrinter",
-    permissions = { @Permission(alias = "bluetooth", strings = { Manifest.permission.BLUETOOTH_CONNECT }) }
+    permissions = {
+        @Permission(alias = "bluetooth", strings = { Manifest.permission.BLUETOOTH_CONNECT }),
+        @Permission(alias = "busca", strings = { Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT }),
+        @Permission(alias = "local", strings = { Manifest.permission.ACCESS_FINE_LOCATION })
+    }
 )
 public class BluetoothPrinterPlugin extends Plugin {
 
@@ -122,6 +134,159 @@ public class BluetoothPrinterPlugin extends Plugin {
                 }
             }
         }).start();
+    }
+
+    // ---------- o próprio app liga o Bluetooth, procura e pareia a impressora ----------
+    private String aliasBusca() { return Build.VERSION.SDK_INT >= 31 ? "busca" : "local"; }
+    private boolean precisaPermissaoBusca() { return getPermissionState(aliasBusca()) != PermissionState.GRANTED; }
+
+    /** Pede ao Android para ligar o Bluetooth (aparece a janelinha do sistema). */
+    @PluginMethod
+    public void ligar(PluginCall call) {
+        if (precisaPermissao()) { requestPermissionForAlias("bluetooth", call, "aposPermissao"); return; }
+        BluetoothAdapter a = adaptador();
+        if (a == null) { call.reject("SEM_BLUETOOTH"); return; }
+        if (a.isEnabled()) { call.resolve(); return; }
+        try {
+            startActivityForResult(call, new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), "aposLigar");
+        } catch (SecurityException e) { call.reject("PERMISSAO"); }
+    }
+
+    @ActivityCallback
+    private void aposLigar(PluginCall call, ActivityResult r) {
+        BluetoothAdapter a = adaptador();
+        if (a != null && a.isEnabled()) call.resolve(); else call.reject("BLUETOOTH_DESLIGADO");
+    }
+
+    private JSObject dispositivo(BluetoothDevice d) {
+        JSObject o = new JSObject();
+        try {
+            o.put("nome", d.getName());
+            o.put("endereco", d.getAddress());
+            o.put("pareado", d.getBondState() == BluetoothDevice.BOND_BONDED);
+            o.put("tipo", d.getType());
+        } catch (SecurityException e) { o.put("endereco", d.getAddress()); }
+        return o;
+    }
+
+    /** Procura aparelhos Bluetooth por perto durante "segundos" e devolve a lista (já pareados primeiro). */
+    @PluginMethod
+    public void procurar(final PluginCall call) {
+        if (precisaPermissaoBusca()) { requestPermissionForAlias(aliasBusca(), call, "aposPermissao"); return; }
+        final BluetoothAdapter a = adaptador();
+        if (a == null) { call.reject("SEM_BLUETOOTH"); return; }
+        if (!a.isEnabled()) { call.reject("BLUETOOTH_DESLIGADO"); return; }
+        final int segundos = Math.max(4, Math.min(30, call.getInt("segundos", 12)));
+        final Map<String, JSObject> achados = new LinkedHashMap<>();
+        try {
+            Set<BluetoothDevice> pareados = a.getBondedDevices();
+            if (pareados != null) for (BluetoothDevice d : pareados) achados.put(d.getAddress(), dispositivo(d));
+        } catch (SecurityException ignorado) { }
+        final BroadcastReceiver rx = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context ctx, Intent it) {
+                if (BluetoothDevice.ACTION_FOUND.equals(it.getAction()) || BluetoothDevice.ACTION_NAME_CHANGED.equals(it.getAction())) {
+                    BluetoothDevice d = it.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                    if (d == null) return;
+                    JSObject o = dispositivo(d);
+                    String nome = it.getStringExtra(BluetoothDevice.EXTRA_NAME);
+                    if (nome != null && !o.has("nome")) o.put("nome", nome);
+                    synchronized (achados) {
+                        JSObject antes = achados.get(d.getAddress());
+                        if (antes == null || o.optString("nome", "").length() > 0) achados.put(d.getAddress(), o);
+                    }
+                    notifyListeners("encontrado", o);
+                }
+            }
+        };
+        IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_FOUND);
+        f.addAction(BluetoothDevice.ACTION_NAME_CHANGED);
+        getContext().registerReceiver(rx, f);
+        try {
+            if (a.isDiscovering()) a.cancelDiscovery();
+            a.startDiscovery();
+        } catch (SecurityException e) {
+            try { getContext().unregisterReceiver(rx); } catch (Exception ignorado) { }
+            call.reject("PERMISSAO"); return;
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                try { a.cancelDiscovery(); } catch (SecurityException ignorado) { }
+                try { getContext().unregisterReceiver(rx); } catch (Exception ignorado) { }
+                JSArray lista = new JSArray();
+                synchronized (achados) { for (JSObject o : achados.values()) lista.put(o); }
+                JSObject r = new JSObject();
+                r.put("dispositivos", lista);
+                call.resolve(r);
+            }
+        }, segundos * 1000L);
+    }
+
+    /** Pareia com o aparelho. Se pedir PIN, tenta 0000 (padrão das impressoras); se pedir confirmação, o Android mostra a janelinha. */
+    @PluginMethod
+    public void parear(final PluginCall call) {
+        if (precisaPermissao()) { requestPermissionForAlias("bluetooth", call, "aposPermissao"); return; }
+        final String endereco = call.getString("endereco");
+        final String pin = call.getString("pin", "0000");
+        final BluetoothAdapter a = adaptador();
+        if (a == null) { call.reject("SEM_BLUETOOTH"); return; }
+        if (endereco == null) { call.reject("Falta o aparelho"); return; }
+        try {
+            final BluetoothDevice d = a.getRemoteDevice(endereco);
+            if (d.getBondState() == BluetoothDevice.BOND_BONDED) { call.resolve(dispositivo(d)); return; }
+            try { a.cancelDiscovery(); } catch (SecurityException ignorado) { }
+            final Handler h = new Handler(Looper.getMainLooper());
+            final boolean[] terminou = { false };
+            final BroadcastReceiver rx = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context ctx, Intent it) {
+                    BluetoothDevice x = it.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                    if (x == null || !endereco.equalsIgnoreCase(x.getAddress())) return;
+                    try {
+                        if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(it.getAction())) {
+                            int variante = it.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1);
+                            if (variante == BluetoothDevice.PAIRING_VARIANT_PIN) {
+                                x.setPin(pin.getBytes("UTF-8"));
+                                abortBroadcast();
+                            }
+                            return;
+                        }
+                        int estado = it.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
+                        int antes = it.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR);
+                        if (estado == BluetoothDevice.BOND_BONDED) fim(true);
+                        else if (estado == BluetoothDevice.BOND_NONE && antes == BluetoothDevice.BOND_BONDING) fim(false);
+                    } catch (Exception ignorado) { }
+                }
+                void fim(boolean ok) {
+                    synchronized (terminou) { if (terminou[0]) return; terminou[0] = true; }
+                    try { getContext().unregisterReceiver(this); } catch (Exception ignorado) { }
+                    if (ok) call.resolve(dispositivo(d)); else call.reject("PAREAMENTO_RECUSADO");
+                }
+            };
+            IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+            f.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST);
+            f.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY - 1);
+            getContext().registerReceiver(rx, f);
+            if (!d.createBond()) {
+                try { getContext().unregisterReceiver(rx); } catch (Exception ignorado) { }
+                call.reject("PAREAMENTO_FALHOU"); return;
+            }
+            h.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    synchronized (terminou) { if (terminou[0]) return; terminou[0] = true; }
+                    try { getContext().unregisterReceiver(rx); } catch (Exception ignorado) { }
+                    try {
+                        if (d.getBondState() == BluetoothDevice.BOND_BONDED) call.resolve(dispositivo(d)); else call.reject("PAREAMENTO_DEMOROU");
+                    } catch (SecurityException e) { call.reject("PERMISSAO"); }
+                }
+            }, 60000);
+        } catch (SecurityException e) {
+            call.reject("PERMISSAO");
+        } catch (IllegalArgumentException e) {
+            call.reject("Endereço inválido");
+        }
     }
 
     // ---------- sessão de mão dupla (impressoras que respondem, como NIIMBOT) ----------
@@ -286,11 +451,18 @@ public class BluetoothPrinterPlugin extends Plugin {
 
     @PermissionCallback
     private void aposPermissao(PluginCall call) {
+        String metodo = call.getMethodName();
+        if ("procurar".equals(metodo)) {
+            if (precisaPermissaoBusca()) { call.reject("PERMISSAO_BUSCA"); return; }
+            procurar(call); return;
+        }
         if (getPermissionState("bluetooth") != PermissionState.GRANTED) {
             call.reject("PERMISSAO");
             return;
         }
-        if ("imprimir".equals(call.getMethodName())) imprimir(call);
+        if ("parear".equals(metodo)) parear(call);
+        else if ("ligar".equals(metodo)) ligar(call);
+        else if ("imprimir".equals(metodo)) imprimir(call);
         else if ("abrir".equals(call.getMethodName())) abrir(call);
         else listar(call);
     }
