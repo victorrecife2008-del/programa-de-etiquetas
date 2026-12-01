@@ -1138,20 +1138,21 @@ const FirebaseSync = (() => {
       '<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;color:var(--quiet)">Etiquetas de Produção</span>' + html + '</div>';
   }
   function telaLogin(msg, carregando, login) {
-    tela('<h1 style="margin:0;font-size:28px">Entrar</h1><p class="dica" style="margin:0;font-size:14px">Use o login e a senha que o administrador da cozinha criou para você.</p></div>' +
+    tela('<h1 style="margin:0;font-size:28px">Entrar</h1><p class="dica" style="margin:0;font-size:14px">Use o e-mail e a senha cadastrados no app pelo administrador da cozinha.</p></div>' +
       (msg ? '<div class="aviso warn" role="alert">' + esc(msg) + '</div>' : '') +
       '<form id="f-login" style="display:flex;flex-direction:column;gap:12px" novalidate>' +
-      '<div class="campo"><label class="lbl" for="l-email">Login</label><input id="l-email" class="inp" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Ex.: ana" value="' + esc(login != null ? login : (localStorage.getItem('etiquetas-producao.email') || '')) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="l-email">E-mail</label><input id="l-email" class="inp" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Ex.: maria.silva@gmail.com" value="' + esc(login != null ? login : (localStorage.getItem('etiquetas-producao.email') || '')) + '"></div>' +
       '<div class="campo"><label class="lbl" for="l-senha">Senha</label><input id="l-senha" class="inp" type="password" autocomplete="current-password" required></div>' +
       '<button class="btn" type="submit"' + (carregando ? ' disabled' : '') + '>' + (carregando ? 'Entrando…' : 'Entrar') + '</button></form>' +
       '<p class="dica" style="text-align:center;margin:0">Esqueceu a senha? Peça a um administrador.</p>');
   }
   const traduzir = (e) => {
     const c = (e && e.code) || '';
-    if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login|user-disabled/.test(c)) return 'Login ou senha incorretos.';
+    if (/invalid-email/.test(c)) return 'Esse e-mail não parece certo. Confira se digitou tudo, com @.';
+    if (/invalid-credential|wrong-password|user-not-found|invalid-login|user-disabled/.test(c)) return 'E-mail ou senha incorretos.';
     if (/too-many-requests/.test(c)) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
     if (/network/.test(c)) return 'Sem internet. Conecte o celular para entrar.';
-    if (/email-already-in-use/.test(c)) return 'Esse login já existe. Escolha outro.';
+    if (/email-already-in-use/.test(c)) return 'Esse e-mail já está cadastrado.';
     if (/weak-password/.test(c)) return 'A senha precisa ter pelo menos 6 caracteres.';
     return 'Não foi possível concluir agora. Tente de novo.';
   };
@@ -1166,7 +1167,7 @@ const FirebaseSync = (() => {
           const login = document.getElementById('l-email').value.trim();
           const senha = document.getElementById('l-senha').value;
           ultimo = login;
-          if (!login || !senha) { montar('Preencha login e senha.'); return; }
+          if (!login || !senha) { montar('Preencha e-mail e senha.'); return; }
           montar('', true);
           try {
             await auth.signInWithEmailAndPassword(paraEmail(login), senha);
@@ -1224,7 +1225,7 @@ const FirebaseSync = (() => {
   async function criarUsuario({ nome, login, senha, papel }) {
     const l = normLogin(login);
     if (!nome.trim()) return { ok: false, erro: 'Informe o nome.' };
-    if (!/^[a-z0-9._@-]{3,40}$/.test(l)) return { ok: false, erro: 'Login: de 3 a 40 letras ou números, sem espaços nem acentos.' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(l)) return { ok: false, erro: 'Informe um e-mail válido, por exemplo maria.silva@gmail.com.' };
     if ((senha || '').length < 6) return { ok: false, erro: 'A senha precisa ter pelo menos 6 caracteres.' };
     try {
       if (!appCadastro) appCadastro = window.firebase.initializeApp(CONFIG, 'cadastro');
@@ -2170,7 +2171,7 @@ const BtPrinter = (() => {
   const papelTxt = (u) => (u.dono ? 'Dono' : u.papel === 'admin' ? 'Administrador' : 'Responsável');
   function contaHtml() {
     const p = S.perfil; if (!p) return '';
-    return '<h2 style="margin:14px 0 0;font-size:17px">Sua conta</h2><div class="card linha"><span class="tx"><span class="t1">' + esc(p.nome) + '</span><span class="t2">' + esc(papelTxt(p)) + ' · login ' + esc(FirebaseSync.loginDe(p.email || p.login)) + '</span></span>' +
+    return '<h2 style="margin:14px 0 0;font-size:17px">Sua conta</h2><div class="card linha"><span class="tx"><span class="t1">' + esc(p.nome) + '</span><span class="t2">' + esc(papelTxt(p)) + ' · ' + esc(FirebaseSync.loginDe(p.email || p.login)) + '</span></span>' +
       '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="senha">Trocar senha</button><button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="sair">Sair</button></div>';
   }
   const acoesConta = {
@@ -2193,18 +2194,18 @@ const BtPrinter = (() => {
     if (!S.perfil || !S.ehAdmin) { setTimeout(() => ir('#/ajustes'), 0); return { html: '', semNav: true }; }
     const us = S.usuarios();
     let html = '<header class="hdr sub"><a class="voltar" href="#/ajustes" aria-label="Voltar">' + I.voltar + '</a><h1>Equipe e acessos</h1></header><div class="sec">' +
-      '<p class="dica" style="margin:0">Cada pessoa entra com o próprio login e senha. <b>Responsável</b> faz etiquetas, reimprime e vê o relatório. <b>Administrador</b> também cadastra produtos, mexe nos ajustes, cancela lançamentos e gerencia a equipe.</p>' +
+      '<p class="dica" style="margin:0">Cada pessoa entra com o próprio e-mail e senha. <b>Responsável</b> faz etiquetas, reimprime e vê o relatório. <b>Administrador</b> também cadastra produtos, mexe nos ajustes, cancela lançamentos e gerencia a equipe.</p>' +
       '<button class="btn" data-a="novoUsuario">' + I.mais + 'Cadastrar pessoa</button><div class="lst">';
     us.forEach((u) => {
       const inativo = u.ativo === false;
       html += '<button class="lst-item' + (inativo ? ' cancelado' : '') + '" data-a="editarUsuario" data-id="' + esc(u.uid) + '"><span class="ava" style="background:' + (u.papel === 'admin' ? 'var(--green-bg);color:var(--green-d)' : 'var(--soft);color:var(--ink)') + '" aria-hidden="true">' + esc((u.nome || '?').slice(0, 2).toUpperCase()) + '</span>' +
-        '<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(u.nome) + (inativo ? ' <span class="tag-cancel">Desativado</span>' : '') + '</span><span class="dica">' + esc(papelTxt(u)) + ' · login ' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</span></span>' + (u.dono ? '' : I.seta) + '</button>';
+        '<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(u.nome) + (inativo ? ' <span class="tag-cancel">Desativado</span>' : '') + '</span><span class="dica">' + esc(papelTxt(u)) + ' · ' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</span></span>' + (u.dono ? '' : I.seta) + '</button>';
     });
     if (!us.length) html += '<div class="vazio">Ninguém cadastrado ainda.</div>';
     html += '</div></div>';
     const formNovo = (erro, v) => '<h3>Cadastrar pessoa</h3>' +
       '<div class="campo"><label class="lbl" for="u-nome">Nome</label><input id="u-nome" class="inp" maxlength="30" autofocus value="' + esc(v.nome) + '"></div>' +
-      '<div class="campo"><label class="lbl" for="u-login">Login (sem espaços, ex.: ana)</label><input id="u-login" class="inp" maxlength="40" autocapitalize="none" spellcheck="false" autocomplete="off" value="' + esc(v.login) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="u-login">E-mail (a pessoa entra com ele)</label><input id="u-login" class="inp" type="email" inputmode="email" maxlength="80" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="Ex.: maria.silva@gmail.com" value="' + esc(v.login) + '"></div>' +
       '<div class="campo"><label class="lbl" for="u-senha">Senha (mínimo 6)</label><input id="u-senha" class="inp" type="text" autocomplete="new-password" value="' + esc(v.senha) + '"></div>' +
       '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Nível"><button data-m="papel" data-v="responsavel" aria-pressed="' + (v.papel !== 'admin') + '">Responsável</button><button data-m="papel" data-v="admin" aria-pressed="' + (v.papel === 'admin') + '">Administrador</button></div></div>' +
       (erro ? '<div class="msg-erro" role="alert">' + esc(erro) + '</div>' : '') +
@@ -2218,7 +2219,7 @@ const BtPrinter = (() => {
           const r = await FirebaseSync.criarUsuario(v);
           if (!r.ok) { abrirNovo(r.erro, v); return; }
           fecharModal();
-          modal('<h3>Pronto!</h3><p>Passe estes dados para <b>' + esc(v.nome) + '</b> entrar no app:</p><div class="card" style="padding:14px;font-size:16px;line-height:1.7">Login: <b>' + esc(r.dados.login) + '</b><br>Senha: <b>' + esc(v.senha) + '</b></div><p>Depois de entrar, a pessoa pode trocar a senha em Ajustes.</p><button class="btn" data-m="ok">Fechar</button>', { ok: () => { fecharModal(); atualizar(); } });
+          modal('<h3>Pronto!</h3><p>Passe estes dados para <b>' + esc(v.nome) + '</b> entrar no app:</p><div class="card" style="padding:14px;font-size:16px;line-height:1.7">E-mail: <b>' + esc(r.dados.login) + '</b><br>Senha: <b>' + esc(v.senha) + '</b></div><p>Depois de entrar, a pessoa pode trocar a senha em Ajustes.</p><button class="btn" data-m="ok">Fechar</button>', { ok: () => { fecharModal(); atualizar(); } });
         }
       });
     };
@@ -2231,11 +2232,11 @@ const BtPrinter = (() => {
         editarUsuario: (b) => {
           const u = us.find((x) => x.uid === b.dataset.id); if (!u || u.dono) return;
           const eu = u.uid === S.perfil.uid;
-          modal('<h3>' + esc(u.nome) + '</h3><p>Login: <b>' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</b></p>' +
+          modal('<h3>' + esc(u.nome) + '</h3><p>E-mail: <b>' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</b></p>' +
             '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr"><button data-m="nivel" data-v="responsavel" aria-pressed="' + (u.papel !== 'admin') + '"' + (eu ? ' disabled' : '') + '>Responsável</button><button data-m="nivel" data-v="admin" aria-pressed="' + (u.papel === 'admin') + '"' + (eu ? ' disabled' : '') + '>Administrador</button></div></div>' +
             (eu ? '<p class="dica">Você não pode mudar o seu próprio nível nem se desativar.</p>'
               : (u.ativo === false ? '<button class="btn" data-m="ativar">Reativar acesso</button>' : '<button class="btn perigo" data-m="desativar">Desativar acesso</button>')) +
-            '<p class="dica">Para trocar a senha de alguém, desative este login e cadastre outro.</p><button class="btn sec2" data-m="fechar">Fechar</button>', {
+            '<p class="dica">Para trocar a senha de alguém, desative este acesso e cadastre a pessoa com outro e-mail.</p><button class="btn sec2" data-m="fechar">Fechar</button>', {
             fechar: fecharModal,
             nivel: (bb) => { if (eu) return; S.salvarUsuario(u.uid, Object.assign({}, u, { papel: bb.dataset.v })); fecharModal(); toast(u.nome + ' agora é ' + (bb.dataset.v === 'admin' ? 'administrador.' : 'responsável.')); atualizar(); },
             desativar: () => { S.salvarUsuario(u.uid, Object.assign({}, u, { ativo: false })); fecharModal(); toast(u.nome + ' não consegue mais entrar.'); atualizar(); },
