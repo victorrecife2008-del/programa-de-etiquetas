@@ -28,8 +28,8 @@ function testarEnvio() {
   const hoje = Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd');
   const cfg = lerDoc_('config/app') || {};
   const r = ajustesEmail_(cfg);
-  enviar_(hoje, cfg, r);
-  Logger.log('Relatório enviado para: ' + destinatarios_(r).join(', '));
+  const enviados = enviar_(hoje, cfg, r);
+  Logger.log('Relatório enviado para: ' + (enviados.join(', ') || 'ninguém (nenhum destinatário marcado)'));
 }
 
 /** Chamado a cada 15 minutos pelo gatilho. */
@@ -47,12 +47,14 @@ function verificar() {
     verificadoEm: agora.toISOString(),
     ultimoEnvio: st.ultimoEnvio || null,
     ultimoDiaEnviado: st.ultimoDiaEnviado || null,
+    ultimosDestinos: st.ultimosDestinos || 0,
     erro: st.erro || null
   };
   if (motivo) {
     try {
-      enviar_(hoje, cfg, r);
+      const enviados = enviar_(hoje, cfg, r);
       novo.ultimoEnvio = new Date().toISOString();
+      novo.ultimosDestinos = enviados.length;
       if (motivo === 'diario') novo.ultimoDiaEnviado = hoje;
       novo.erro = null;
     } catch (e) {
@@ -70,10 +72,25 @@ function ajustesEmail_(cfg) {
     ativo: r.ativo !== false,
     hora: typeof r.hora === 'number' ? r.hora : 22,
     destinatarios: Array.isArray(r.destinatarios) ? r.destinatarios : [],
+    configurado: !!r.configurado,
     pedidoEnvio: r.pedidoEnvio || null
   };
 }
-function destinatarios_(r) { return r.destinatarios.length ? r.destinatarios : [DONO]; }
+/** Lista final: os marcados no app, sem quem teve o acesso desativado. Devolve [{email, nome}]. */
+function destinatarios_(r) {
+  const base = (r.configurado || r.destinatarios.length) ? r.destinatarios : [DONO];
+  const equipe = {};
+  usuarios_().forEach(function (u) { if (u.email) equipe[String(u.email).toLowerCase()] = u; });
+  const vistos = {};
+  return base.map(function (e) { return String(e).trim().toLowerCase(); })
+    .filter(function (e) {
+      if (!e || vistos[e]) return false;
+      vistos[e] = true;
+      const u = equipe[e];
+      return !(u && u.ativo === false);
+    })
+    .map(function (e) { return { email: e, nome: equipe[e] && equipe[e].nome ? String(equipe[e].nome).split(' ')[0] : '' }; });
+}
 
 function enviar_(dia, cfg, r) {
   const lancs = lancamentosDoDia_(dia).sort(function (a, b) { return String(a.manipulacao).localeCompare(String(b.manipulacao)); });
@@ -81,14 +98,20 @@ function enviar_(dia, cfg, r) {
   const dataBr = dia.split('-').reverse().join('/');
   const rel = montarRelatorio_(lancs, dataBr, nomeEst, (cfg.ajustes && cfg.ajustes.cnpj) || '');
   const pdf = Utilities.newBlob(rel.htmlPdf, 'text/html', 'relatorio.html').getAs('application/pdf').setName('relatorio-producao-' + dia + '.pdf');
-  MailApp.sendEmail({
-    to: destinatarios_(r).join(','),
-    subject: 'Produção de ' + dataBr + (nomeEst ? ' — ' + nomeEst : '') + ': ' + rel.resumo,
-    body: rel.texto,
-    htmlBody: rel.htmlEmail,
-    attachments: [pdf],
-    name: 'Etiquetas de Produção'
+  const lista = destinatarios_(r);
+  // um e-mail separado para cada pessoa
+  lista.forEach(function (d) {
+    const ola = d.nome ? 'Olá, ' + d.nome + '!' : 'Olá!';
+    MailApp.sendEmail({
+      to: d.email,
+      subject: 'Produção de ' + dataBr + (nomeEst ? ' — ' + nomeEst : '') + ': ' + rel.resumo,
+      body: ola + '\n\n' + rel.texto,
+      htmlBody: '<p style="font-family:Arial,Helvetica,sans-serif;margin:0 0 12px">' + esc_(ola) + '</p>' + rel.htmlEmail,
+      attachments: [pdf],
+      name: 'Etiquetas de Produção'
+    });
   });
+  return lista.map(function (d) { return d.email; });
 }
 
 function fmtNum_(n) {
@@ -226,6 +249,10 @@ function lerDoc_(caminho) {
 }
 function gravarDoc_(caminho, obj) {
   api_('patch', '/' + caminho, { fields: paraCampos_(obj) });
+}
+function usuarios_() {
+  const r = api_('post', ':runQuery', { structuredQuery: { from: [{ collectionId: 'usuarios' }] } }) || [];
+  return r.filter(function (x) { return x.document; }).map(function (x) { return campos_(x.document.fields); });
 }
 function lancamentosDoDia_(dia) {
   const r = api_('post', ':runQuery', {

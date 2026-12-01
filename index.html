@@ -2315,38 +2315,65 @@ const BtPrinter = (() => {
     };
   };
   // ---------- relatório diário por e-mail ----------
+  // Quem recebe: membros da equipe marcados + outros e-mails. Cada pessoa recebe o seu próprio e-mail.
+  const emailReal = (e) => !!e && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && !/@equipe\.etiquetas$/.test(e);
+  function destinosEmail() {
+    const r = S.config().relatorioEmail;
+    return (r.configurado || r.destinatarios.length) ? r.destinatarios.slice() : [FirebaseSync.DONO];
+  }
+  function mudarDestinos(fn) {
+    const r = S.config().relatorioEmail;
+    const lista = fn(destinosEmail());
+    r.destinatarios = lista.filter((e, i) => lista.indexOf(e) === i);
+    r.configurado = true;
+    S.salvarConfig(); atualizar();
+  }
   function emailHtml() {
     if (!S.perfil) return '';
     const r = S.config().relatorioEmail, st = S.emailStatus;
-    const dest = r.destinatarios.length ? r.destinatarios : [FirebaseSync.DONO];
+    const dest = destinosEmail();
     const fmt = (iso) => { const d = new Date(iso); return S.fmtData(d) + ' às ' + S.fmtHora(d); };
     const vivo = st && st.verificadoEm && (Date.now() - Date.parse(st.verificadoEm)) < 2 * 3600e3;
     const situacao = !st || !st.verificadoEm
       ? '<div class="aviso warn">O envio automático ainda não foi instalado na conta Google. Enquanto isso, nada é enviado.</div>'
       : '<div class="aviso ' + (vivo ? 'ok' : 'warn') + '">' + (vivo ? 'Envio automático funcionando' : 'O envio automático não responde desde ' + fmt(st.verificadoEm)) +
-        (st.ultimoEnvio ? '. Último relatório enviado em ' + fmt(st.ultimoEnvio) + '.' : '. Nenhum relatório enviado ainda.') + (st.erro ? ' Último erro: ' + esc(st.erro) : '') + '</div>';
+        (st.ultimoEnvio ? '. Último relatório enviado em ' + fmt(st.ultimoEnvio) + (st.ultimosDestinos ? ' para ' + plural(st.ultimosDestinos, 'pessoa', 'pessoas') : '') + '.' : '. Nenhum relatório enviado ainda.') + (st.erro ? ' Último erro: ' + esc(st.erro) : '') + '</div>';
+    const equipe = S.usuarios().filter((u) => u.ativo !== false && emailReal(u.email))
+      .sort((a, b) => (b.dono ? 1 : 0) - (a.dono ? 1 : 0) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const daEquipe = new Set(equipe.map((u) => u.email.toLowerCase()));
+    const outros = dest.filter((e) => !daEquipe.has(e));
+    const marcados = dest.length;
+    const pedido = r.pedidoEnvio && (!st || !st.ultimoEnvio || st.ultimoEnvio < r.pedidoEnvio);
     return '<h2 style="margin:14px 0 0;font-size:17px">Relatório diário por e-mail</h2>' +
-      '<p class="dica" style="margin:0">Todo dia, no horário escolhido, chega um e-mail com o peso transformado, as porções, o rendimento por produto e o PDF do dia.</p>' + situacao +
+      '<p class="dica" style="margin:0">Todo dia, no horário escolhido, cada pessoa marcada recebe o seu próprio e-mail com o peso transformado, as porções, o rendimento por produto e o PDF do dia.</p>' + situacao +
       '<label class="card linha"><span class="tx"><span class="t1">Enviar todos os dias</span><span class="t2">' + (r.ativo ? 'Ligado' : 'Desligado') + '</span></span><input type="checkbox" data-a="emailAtivo" style="width:24px;height:24px;accent-color:var(--green)"' + (r.ativo ? ' checked' : '') + '></label>' +
       '<div class="campo"><label class="lbl" for="e-hora">Horário do envio</label><select id="e-hora" class="inp">' +
       [17, 18, 19, 20, 21, 22, 23].map((h) => '<option value="' + h + '"' + (r.hora === h ? ' selected' : '') + '>' + h + 'h</option>').join('') + '</select></div>' +
-      '<div class="campo"><span class="lbl">Quem recebe</span><div class="chips">' +
-      dest.map((e, i) => '<button class="chip" data-a="tirarEmail" data-i="' + i + '" aria-label="Remover ' + esc(e) + '"' + (r.destinatarios.length ? '' : ' disabled') + '>' + esc(e) + (r.destinatarios.length ? ' ✕' : ' (padrão)') + '</button>').join('') +
-      '</div></div><div style="display:flex;gap:8px"><input id="e-novo" class="inp" type="email" inputmode="email" placeholder="Ex.: nutricionista@gmail.com" aria-label="Novo e-mail"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addEmail">Adicionar</button></div>' +
-      '<button class="btn sec2 peq" data-a="emailAgora"' + (r.pedidoEnvio && (!st || !st.ultimoEnvio || st.ultimoEnvio < r.pedidoEnvio) ? ' disabled' : '') + '>' +
-      (r.pedidoEnvio && (!st || !st.ultimoEnvio || st.ultimoEnvio < r.pedidoEnvio) ? 'Envio pedido · chega em até 15 min' : 'Enviar o relatório de hoje agora') + '</button>';
+      '<div class="campo"><span class="lbl">Quem recebe da equipe <span class="dica" style="font-weight:400">· ' + plural(marcados, 'pessoa marcada', 'pessoas marcadas') + '</span></span>' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' +
+      equipe.map((u) => {
+        const on = dest.includes(u.email.toLowerCase());
+        return '<label class="card linha" style="padding:10px 14px"><span class="tx"><span class="t1">' + esc(u.nome || u.email) + '</span><span class="t2">' + esc(u.email) + ' · ' + (u.dono ? 'Dono' : u.papel === 'admin' ? 'Administrador' : 'Responsável') + '</span></span>' +
+          '<input type="checkbox" data-a="emailPessoa" data-e="' + esc(u.email.toLowerCase()) + '" aria-label="Enviar para ' + esc(u.nome || u.email) + '" style="width:24px;height:24px;accent-color:var(--green)"' + (on ? ' checked' : '') + '></label>';
+      }).join('') +
+      (equipe.length <= 1 ? '<p class="dica" style="margin:0">Cadastre a equipe em "Equipe e acessos" para escolher quem recebe. Só aparece quem tem acesso ativo e e-mail de verdade.</p>' : '') +
+      '</div></div>' +
+      '<div class="campo"><span class="lbl">Outros e-mails <span class="dica" style="font-weight:400">(quem não usa o app, como a nutricionista)</span></span>' +
+      (outros.length ? '<div class="chips">' + outros.map((e) => '<button class="chip" data-a="tirarEmail" data-e="' + esc(e) + '" aria-label="Remover ' + esc(e) + '">' + esc(e) + ' ✕</button>').join('') + '</div>' : '') +
+      '<div style="display:flex;gap:8px"><input id="e-novo" class="inp" type="email" inputmode="email" placeholder="Ex.: nutricionista@gmail.com" aria-label="Novo e-mail"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addEmail">Adicionar</button></div></div>' +
+      (marcados ? '' : '<div class="aviso warn">Ninguém marcado: o relatório não será enviado.</div>') +
+      '<button class="btn sec2 peq" data-a="emailAgora"' + (pedido || !marcados ? ' disabled' : '') + '>' +
+      (pedido ? 'Envio pedido · chega em até 15 min' : 'Enviar o relatório de hoje agora') + '</button>';
   }
   const acoesEmail = {
     emailAtivo: () => { const r = S.config().relatorioEmail; r.ativo = !r.ativo; S.salvarConfig(); atualizar(); },
+    emailPessoa: (b) => { const e = b.dataset.e; mudarDestinos((l) => l.includes(e) ? l.filter((x) => x !== e) : l.concat(e)); },
     addEmail: () => {
       const v = ($('#e-novo').value || '').trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { toast('Digite um e-mail válido.'); return; }
-      const r = S.config().relatorioEmail;
-      if (!r.destinatarios.length) r.destinatarios.push(FirebaseSync.DONO);
-      if (!r.destinatarios.includes(v)) r.destinatarios.push(v);
-      S.salvarConfig(); atualizar(); toast('E-mail adicionado.');
+      if (!emailReal(v)) { toast('Digite um e-mail válido.'); return; }
+      mudarDestinos((l) => l.concat(v)); toast('E-mail adicionado.');
     },
-    tirarEmail: (b) => { const r = S.config().relatorioEmail; r.destinatarios.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
+    tirarEmail: (b) => { const e = b.dataset.e; mudarDestinos((l) => l.filter((x) => x !== e)); },
     emailAgora: () => { S.config().relatorioEmail.pedidoEnvio = new Date().toISOString(); S.salvarConfig(); atualizar(); toast('Pedido feito. O e-mail chega em até 15 minutos.'); }
   };
 
