@@ -1527,8 +1527,102 @@ const BtPrinter = (() => {
     finally { try { await chamar('fechar'); } catch (e) { /* ok */ } }
   }
 
+  // ---------- NIIMBOT pelo Bluetooth do computador (Web Bluetooth do Chrome/Edge) ----------
+  const NIIM_SVC = 'e7810a71-73ae-499d-8c15-faa9aef0c3f2';
+  const NIIM_CH = 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f';
+  const KEY_WEB = KEY + '.web';
+  const Web = (() => {
+    let dev = null, ch = null, chegou = [];
+    const disponivel = () => !nativo() && !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
+    function cfg() { let c = {}; try { c = JSON.parse(localStorage.getItem(KEY_WEB) || '{}') || {}; } catch (e) { c = {}; } return Object.assign({ id: '', nome: '', densNiim: 3 }, c); }
+    function salvarCfg(p) { const c = Object.assign(cfg(), p); try { localStorage.setItem(KEY_WEB, JSON.stringify(c)); } catch (e) { /* ok */ } return c; }
+    const aoChegar = (e) => { const v = e.target.value; chegou.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()); };
+    async function ligarGatt() {
+      if (!dev.gatt.connected) await dev.gatt.connect();
+      const sv = await dev.gatt.getPrimaryService(NIIM_SVC);
+      ch = await sv.getCharacteristic(NIIM_CH);
+      ch.removeEventListener('characteristicvaluechanged', aoChegar);
+      ch.addEventListener('characteristicvaluechanged', aoChegar);
+      await ch.startNotifications();
+      registrar('computador: conectado a ' + dev.name);
+    }
+    // escolher = true abre a lista do navegador (precisa ser logo depois de um clique)
+    async function conectar(escolher) {
+      if (!disponivel()) throw new Error('WEB_SEM_BT');
+      if (!dev && !escolher && navigator.bluetooth.getDevices) {
+        try { const ds = await navigator.bluetooth.getDevices(); dev = ds.find((d) => d.id === cfg().id) || null; } catch (e) { /* ok */ }
+      }
+      if (!dev || escolher) {
+        try {
+          dev = await navigator.bluetooth.requestDevice({
+            filters: [{ services: [NIIM_SVC] }].concat(['B1', 'B18', 'B21', 'B3', 'B203', 'D11', 'D110', 'D101', 'K3'].map((p) => ({ namePrefix: p }))),
+            optionalServices: [NIIM_SVC]
+          });
+        } catch (e) { if (/cancel|NotFound/i.test(String(e && (e.name + e.message)))) throw new Error('WEB_CANCELADO'); throw e; }
+        dev.addEventListener('gattserverdisconnected', () => { ch = null; registrar('computador: desconectou'); });
+        salvarCfg({ id: dev.id, nome: dev.name || 'NIIMBOT' });
+      }
+      if (!ch || !dev.gatt.connected) {
+        let ultimo;
+        for (let t = 0; t < 3; t++) {
+          try { await ligarGatt(); return dev; } catch (e) { ultimo = e; registrar('computador: tentativa ' + (t + 1) + ' falhou: ' + (e && e.message)); await new Promise((r) => setTimeout(r, 500)); }
+        }
+        throw new Error('CONEXAO: ' + (ultimo && ultimo.message));
+      }
+      return dev;
+    }
+    const conectado = () => !!(dev && dev.gatt.connected && ch);
+    async function escrever(bytes) {
+      for (let i = 0; i < bytes.length; i += 180) {
+        const parte = bytes.subarray(i, i + 180);
+        if (ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(parte); else await ch.writeValue(parte);
+      }
+    }
+    async function imprimir(desenhar, t, n) {
+      await conectar(false);
+      const canvas = document.createElement('canvas');
+      desenhar(canvas, PONTOS_MM);
+      const img = rasterizar(caberNaCabeca(canvas));
+      chegou = [];
+      // pacote a pacote (as linhas da imagem vêm juntas num envio; aqui separa de novo)
+      const enviar = async (bytes) => {
+        registrar('→ ' + hex(bytes));
+        let i = 0, k = 0;
+        while (i < bytes.length) {
+          const tot = bytes[i + 3] + 7;
+          await escrever(bytes.subarray(i, i + tot));
+          i += tot; k++;
+          if (k % 8 === 0) await new Promise((r) => setTimeout(r, 8));
+        }
+      };
+      const receber = async (ms) => {
+        const fim = Date.now() + ms;
+        while (!chegou.length && Date.now() < fim) await new Promise((r) => setTimeout(r, 15));
+        await new Promise((r) => setTimeout(r, 30));
+        const partes = chegou; chegou = [];
+        const out = new Uint8Array(partes.reduce((s, p) => s + p.length, 0));
+        let o = 0; partes.forEach((p) => { out.set(p, o); o += p.length; });
+        if (out.length) registrar('← ' + hex(out));
+        if (!out.length && !conectado()) throw new Error('CONEXAO: a impressora desconectou');
+        return out;
+      };
+      const canal = canalNiim(async (b) => {
+        // o Connect (03 55 55 …) vai inteiro; o resto, pacote a pacote
+        if (b[0] === 0x03) { registrar('→ ' + hex(b)); return escrever(b); }
+        return enviar(b);
+      }, receber);
+      try { await trabalhoNiim(canal, img, n, { densNiim: cfg().densNiim }); registrar('ok (computador): ' + n + ' etiqueta(s)'); }
+      catch (e) { registrar('erro (computador): ' + ((e && e.message) || e)); throw e; }
+    }
+    function desconectar() { try { if (dev && dev.gatt.connected) dev.gatt.disconnect(); } catch (e) { /* ok */ } ch = null; }
+    return { disponivel, cfg, salvar: salvarCfg, conectar, conectado, imprimir, desconectar };
+  })();
+
   function erroAmigavel(e) {
     const m = String((e && (e.message || e.code)) || e || '');
+    if (/WEB_SEM_BT/.test(m)) return 'Este navegador não fala com Bluetooth. Use o Google Chrome ou o Microsoft Edge no computador, com o Bluetooth do computador ligado.';
+    if (/WEB_CANCELADO/.test(m)) return 'Nenhuma impressora escolhida. Ligue a NIIMBOT, deixe perto do computador e escolha ela na lista.';
+    if (/NetworkError|GATT|Bluetooth adapter/i.test(m)) return 'Não consegui conectar pelo Bluetooth do computador. Confira se o Bluetooth do computador está ligado, se a impressora está ligada e se o app oficial da NIIMBOT está fechado.';
     if (/PERMISSAO_BUSCA/.test(m)) return 'Para procurar a impressora, o app precisa da permissão "Dispositivos por perto" (ou Localização, nos celulares mais antigos). Toque em Permitir quando o celular perguntar.';
     if (/PAREAMENTO_RECUSADO/.test(m)) return 'O pareamento foi recusado. Se o celular pediu um código, tente 0000 ou 1234.';
     if (/PAREAMENTO_DEMOROU|PAREAMENTO_FALHOU/.test(m)) return 'Não consegui parear. Desligue e ligue a impressora, deixe perto do celular e tente de novo.';
@@ -1575,7 +1669,7 @@ const BtPrinter = (() => {
     const bytes = typeof dados === 'string' ? new TextEncoder().encode(dados) : (dados instanceof Uint8Array ? dados : new Uint8Array(dados));
     await chamar('compartilhar', { nome, mime, dados: base64(bytes) });
   }
-  return { disponivel: nativo, config, salvar, diagnostico, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
+  return { disponivel: nativo, Web, config, salvar, diagnostico, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
 })();
 
 // Interface: roteador, telas e ações.
@@ -2068,9 +2162,33 @@ const BtPrinter = (() => {
   const ehCelular = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   // ---------- impressora do computador (spooler do Windows/Mac) ----------
   const KEY_PC = 'etiquetas-producao.pc';
-  function pcConfig() { let c = {}; try { c = JSON.parse(localStorage.getItem(KEY_PC) || '{}') || {}; } catch (e) { c = {}; } return Object.assign({ sempre: false }, c); }
+  function pcConfig() { let c = {}; try { c = JSON.parse(localStorage.getItem(KEY_PC) || '{}') || {}; } catch (e) { c = {}; } return Object.assign({ sempre: false, modo: 'spooler' }, c); }
   function pcSalvar(p) { const c = Object.assign(pcConfig(), p); try { localStorage.setItem(KEY_PC, JSON.stringify(c)); } catch (e) { /* ok */ } return c; }
   const ehComputador = () => !temBt() && !ehCelular() && !downloads;
+  const webBt = () => typeof BtPrinter !== 'undefined' && BtPrinter.Web.disponivel();
+  // NIIMBOT pelo Bluetooth do computador
+  async function imprimirWebBt(dados, tam, n, botao, escolher) {
+    const t = S.TAMANHOS.find((x) => x.k === tam);
+    if (botao) { botao.disabled = true; botao.textContent = 'Imprimindo…'; }
+    try {
+      if (escolher) await BtPrinter.Web.conectar(true);
+      else toast('Enviando para a impressora…');
+      await BtPrinter.Web.imprimir((cv, k) => Label.desenhar(cv, dados, tam, S.config().ajustes, k), t, n);
+      if (botao) atualizar();
+      confirmarImpressao(n, tam, false);
+    } catch (e) {
+      if (botao) atualizar();
+      modal('<h3>Não imprimiu</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p>' +
+        '<button class="btn" data-m="denovo">Tentar de novo</button><button class="btn sec2" data-m="outra">Conectar a impressora de novo</button>' +
+        '<button class="btn sec2" data-m="spool">Usar o spooler do Windows</button><button class="lnk" data-m="diag">Copiar diagnóstico</button><button class="lnk" data-m="nao">Voltar</button>', {
+        nao: fecharModal,
+        diag: () => copiarDiagnostico(),
+        denovo: () => { fecharModal(); imprimirWebBt(dados, tam, n, null, false); },
+        outra: () => { fecharModal(); imprimirWebBt(dados, tam, n, null, true); },
+        spool: () => { fecharModal(); imprimirSpooler(dados, tam, n); }
+      });
+    }
+  }
   // Manda as etiquetas para a janela de impressão do navegador, que entrega ao spooler do sistema.
   function imprimirSpooler(dados, tam, n) {
     const t = S.TAMANHOS.find((x) => x.k === tam);
@@ -2086,7 +2204,10 @@ const BtPrinter = (() => {
   async function imprimirEtiquetas(dados, tam, n, botao, semBt) {
     const t = S.TAMANHOS.find((x) => x.k === tam);
     if (temBt() && !semBt) return imprimirBluetooth(dados, tam, n, botao);
-    if (ehComputador() && pcConfig().sempre && !semBt) return imprimirSpooler(dados, tam, n);
+    if (ehComputador() && pcConfig().sempre && !semBt) {
+      if (pcConfig().modo === 'bt' && webBt()) return imprimirWebBt(dados, tam, n, botao, !BtPrinter.Web.cfg().id);
+      return imprimirSpooler(dados, tam, n);
+    }
     const cv = etiquetaCanvas(dados, tam);
     if (downloads) {
       if (botao) { botao.disabled = true; botao.textContent = 'Gerando PDF…'; }
@@ -2099,13 +2220,15 @@ const BtPrinter = (() => {
     }
     if (ehComputador()) {
       modal('<h3>Como imprimir?</h3><p>' + plural(n, 'etiqueta', 'etiquetas') + ' de ' + t.w + '×' + t.h + ' mm.</p>' +
-        '<button class="btn" data-m="pc">' + I.impressora + 'Imprimir na impressora do computador</button>' +
-        '<label class="card linha" style="padding:10px 14px"><span class="tx"><span class="t1">Usar sempre a impressora deste computador</span><span class="t2">Pula esta pergunta da próxima vez</span></span><input type="checkbox" id="pc-sempre" style="width:22px;height:22px;accent-color:var(--green)"></label>' +
+        '<button class="btn" data-m="pc">' + I.impressora + 'Spooler do Windows (impressora do computador)</button>' +
+        (webBt() ? '<button class="btn" data-m="bt">' + I.impressora + 'Bluetooth direto na NIIMBOT' + (BtPrinter.Web.cfg().nome ? ' · ' + esc(BtPrinter.Web.cfg().nome) : '') + '</button>' : '') +
+        '<label class="card linha" style="padding:10px 14px"><span class="tx"><span class="t1">Lembrar a minha escolha</span><span class="t2">Pula esta pergunta da próxima vez</span></span><input type="checkbox" id="pc-sempre" style="width:22px;height:22px;accent-color:var(--green)"></label>' +
         '<button class="btn sec2" data-m="pdf">' + I.share + 'Baixar PDF</button>' +
         '<p class="dica">Na janela de impressão, escolha a sua impressora, <b>Margens: Nenhuma</b> e <b>Escala: 100%</b>. Veja o passo a passo em Ajustes › Impressora do computador.</p>' +
         '<button class="lnk" data-m="nao">Cancelar</button>', {
         nao: fecharModal,
-        pc: () => { if ($('#pc-sempre') && $('#pc-sempre').checked) pcSalvar({ sempre: true }); fecharModal(); imprimirSpooler(dados, tam, n); },
+        pc: () => { if ($('#pc-sempre') && $('#pc-sempre').checked) pcSalvar({ sempre: true, modo: 'spooler' }); fecharModal(); imprimirSpooler(dados, tam, n); },
+        bt: () => { if ($('#pc-sempre') && $('#pc-sempre').checked) pcSalvar({ sempre: true, modo: 'bt' }); fecharModal(); imprimirWebBt(dados, tam, n, null, !BtPrinter.Web.conectado() && !BtPrinter.Web.cfg().id); },
         pdf: async (b) => {
           b.disabled = true; b.textContent = 'Gerando PDF…';
           const bytes = Pdf.gerar([cv], Array.from({ length: n }, () => ({ img: 0, wMm: t.w, hMm: t.h })), 0.95);
@@ -2227,18 +2350,41 @@ const BtPrinter = (() => {
       pick: (b) => usarImpressora(lista[Number(b.dataset.i)], depois)
     });
   }
+  let abaPc = null;
   function impressoraPcHtml() {
     if (!ehComputador()) return '';
-    const c = pcConfig();
-    return '<h2 style="margin:14px 0 0;font-size:17px">Impressora do computador</h2>' +
-      '<label class="card linha"><span class="tx"><span class="t1">Imprimir direto na impressora deste computador</span><span class="t2">' + (c.sempre ? 'Ligado: Imprimir abre a impressão do Windows/Mac na hora' : 'Desligado: o app pergunta entre impressora e PDF') + '</span></span><input type="checkbox" data-a="pcSempre" style="width:24px;height:24px;accent-color:var(--green)"' + (c.sempre ? ' checked' : '') + '></label>' +
-      '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Passo a passo (NIIMBOT B1 e outras térmicas)</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
-      '<li>Instale o <b>driver da impressora</b> no computador (para a NIIMBOT B1: site da NIIMBOT › Download › driver do Windows/Mac) e ligue a impressora pelo <b>cabo USB</b> ou pareie pelo Bluetooth do computador.</li>' +
-      '<li>Em <b>Impressoras e scanners</b> do Windows, abra a impressora › <b>Preferências de impressão</b> e escolha o papel <b>50 × 30 mm</b> (o mesmo tamanho escolhido no app). Se puder, deixe ela como <b>impressora padrão</b>.</li>' +
-      '<li>No app, toque em <b>Imprimir</b> › <b>Imprimir na impressora do computador</b>.</li>' +
-      '<li>Na janela de impressão: <b>Destino</b> = sua impressora, <b>Margens: Nenhuma</b>, <b>Escala: 100%</b> (ou Padrão), desmarque <b>Cabeçalhos e rodapés</b>. O Chrome lembra dessas escolhas.</li>' +
-      '<li>Confira se saiu uma etiqueta por página e confirme no app.</li></ol>' +
-      '<p class="dica" style="margin:10px 0 0">Quer pular até a janela de impressão? Crie um atalho do Chrome com <code>--kiosk-printing</code> no final do destino: ele imprime direto na impressora padrão.</p></details>';
+    const c = pcConfig(), aba = abaPc || c.modo || 'spooler';
+    let h = '<h2 style="margin:14px 0 0;font-size:17px">Impressora do computador</h2>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="tablist" aria-label="Como imprimir no computador">' +
+      '<button role="tab" data-a="abaPc" data-v="spooler" aria-pressed="' + (aba === 'spooler') + '">Spooler do Windows</button>' +
+      '<button role="tab" data-a="abaPc" data-v="bt" aria-pressed="' + (aba === 'bt') + '">Bluetooth NIIMBOT</button></div>';
+    const usar = (m) => '<label class="card linha"><span class="tx"><span class="t1">Imprimir sempre por aqui</span><span class="t2">' +
+      (c.sempre && c.modo === m ? 'Ligado: Imprimir já usa este jeito, sem perguntar' : 'Desligado') + '</span></span><input type="checkbox" data-a="pcSempre" data-v="' + m + '" style="width:24px;height:24px;accent-color:var(--green)"' + (c.sempre && c.modo === m ? ' checked' : '') + '></label>';
+    if (aba === 'spooler') {
+      h += usar('spooler') +
+        '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Passo a passo (NIIMBOT B1 e outras térmicas)</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
+        '<li>Instale o <b>driver da impressora</b> no computador (para a NIIMBOT B1: site da NIIMBOT › Download › driver do Windows/Mac) e ligue a impressora pelo <b>cabo USB</b> ou pareie pelo Bluetooth do computador.</li>' +
+        '<li>Em <b>Impressoras e scanners</b> do Windows, abra a impressora › <b>Preferências de impressão</b> e escolha o papel <b>50 × 30 mm</b> (o mesmo tamanho escolhido no app). Se puder, deixe ela como <b>impressora padrão</b>.</li>' +
+        '<li>No app, toque em <b>Imprimir</b> › <b>Spooler do Windows</b>.</li>' +
+        '<li>Na janela de impressão: <b>Destino</b> = sua impressora, <b>Margens: Nenhuma</b>, <b>Escala: 100%</b> (ou Padrão), desmarque <b>Cabeçalhos e rodapés</b>. O Chrome lembra dessas escolhas.</li>' +
+        '<li>Confira se saiu uma etiqueta por página e confirme no app.</li></ol>' +
+        '<p class="dica" style="margin:10px 0 0">Quer pular até a janela de impressão? Crie um atalho do Chrome com <code>--kiosk-printing</code> no final do destino: ele imprime direto na impressora padrão.</p></details>';
+    } else if (!webBt()) {
+      h += '<div class="aviso warn">Este navegador não fala com Bluetooth. Abra o app no <b>Google Chrome</b> ou no <b>Microsoft Edge</b> do computador.</div>';
+    } else {
+      const w = BtPrinter.Web.cfg(), on = BtPrinter.Web.conectado();
+      const tamPad = S.config().ajustes.tamanhoPadrao;
+      h += '<div class="card linha"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1">' + esc(w.nome || 'Nenhuma conectada') + '</span><span class="t2">' +
+        (on ? 'Conectada pelo Bluetooth do computador' : w.nome ? 'Conecta sozinha ao imprimir' : 'Ligue a NIIMBOT e toque em Conectar') + '</span></span>' +
+        '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="webConectar">' + (w.nome ? 'Trocar' : 'Conectar') + '</button></div>' +
+        usar('bt') +
+        '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Intensidade</span><span class="t2">1 mais clara · 5 mais escura</span></span><div class="step"><button data-a="webDens" data-d="-1" aria-label="Mais clara">−</button><span class="v">' + w.densNiim + '</span><button data-a="webDens" data-d="1" aria-label="Mais escura">+</button></div></div>' +
+        (Number(tamPad.split('x')[0]) > 50 ? '<div class="aviso warn">A B1 imprime até 50 mm de largura. Em Impressão, escolha 40×30 ou 50×30.</div>' : '') +
+        '<p class="dica" style="margin:0">Funciona no Chrome ou Edge, com o Bluetooth do computador ligado. Não precisa parear no Windows: o próprio app conecta. Deixe o app oficial da NIIMBOT fechado.</p>' +
+        '<button class="btn peq" data-a="webTeste">' + I.impressora + 'Imprimir teste (' + esc(tamPad.replace('x', '×')) + ' mm)</button>' +
+        '<button class="lnk" data-a="diagImp" style="align-self:center">Copiar diagnóstico da impressora</button>';
+    }
+    return h;
   }
   function impressoraBtHtml() {
     if (!temBt()) return '';
@@ -2281,7 +2427,26 @@ const BtPrinter = (() => {
     densN: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ densNiim: Math.max(1, Math.min(5, c.densNiim + Number(b.dataset.d))) }); atualizar(); },
     inverter: (el) => { BtPrinter.salvar({ inverter: !BtPrinter.config().inverter }); atualizar(); },
     testeImp: (b) => imprimirTeste(b),
-    pcSempre: () => { pcSalvar({ sempre: !pcConfig().sempre }); atualizar(); },
+    pcSempre: (el) => { const c = pcConfig(), m = el.dataset.v; pcSalvar(c.sempre && c.modo === m ? { sempre: false } : { sempre: true, modo: m }); atualizar(); },
+    abaPc: (b) => { abaPc = b.dataset.v; atualizar(); },
+    webConectar: async () => {
+      try { const d = await BtPrinter.Web.conectar(true); toast('Conectada: ' + (d.name || 'NIIMBOT')); if (Number(S.config().ajustes.tamanhoPadrao.split('x')[0]) > 50) { S.config().ajustes.tamanhoPadrao = '50x30'; S.salvarConfig(); } }
+      catch (e) { toast(BtPrinter.erroAmigavel(e)); }
+      atualizar();
+    },
+    webDens: (b) => { const w = BtPrinter.Web.cfg(); BtPrinter.Web.salvar({ densNiim: Math.max(1, Math.min(5, w.densNiim + Number(b.dataset.d))) }); atualizar(); },
+    webTeste: async (b) => {
+      const tam = S.config().ajustes.tamanhoPadrao, agora = new Date();
+      const dados = { produtoNome: 'Teste de impressão', cons: 'r', manipulacao: agora, validade: S.addDias(agora, 3), lote: 'TESTE-01',
+        responsavel: (S.perfil && S.perfil.nome) || 'Teste', alergenicos: [], qtdProd: 1, unidade: 'kg' };
+      b.disabled = true; b.textContent = 'Imprimindo teste…';
+      try {
+        if (!BtPrinter.Web.cfg().id) await BtPrinter.Web.conectar(true);
+        await BtPrinter.Web.imprimir((cv, k) => Label.desenhar(cv, dados, tam, S.config().ajustes, k), S.TAMANHOS.find((x) => x.k === tam), 1);
+        toast('Teste enviado para a impressora.');
+      } catch (e) { toast(BtPrinter.erroAmigavel(e)); }
+      atualizar();
+    },
     diagImp: () => copiarDiagnostico()
   };
   function prepararImpressao(conteudo, pageCss) {
