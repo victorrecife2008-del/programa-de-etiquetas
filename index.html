@@ -171,7 +171,7 @@ a{color:var(--green)}
     if (window.__app) window.__app.atualizar();
   });
   window.addEventListener('appinstalled', () => { pedido = null; if (window.__app) window.__app.atualizar(); });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.Capacitor) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').then((reg) => {
         reg.addEventListener('updatefound', () => {
@@ -1256,6 +1256,110 @@ const FirebaseSync = (() => {
   return { conectar, criarUsuario, trocarSenha, sair, loginDe, DONO, get perfil() { return perfil; } };
 })();
 
+// Impressão direta em impressora térmica Bluetooth (só no app Android).
+// A etiqueta é desenhada a 203 dpi (8 pontos/mm), vira imagem preto e branco
+// e é enviada em TSPL (impressoras de etiqueta) ou ESC/POS (impressoras de recibo).
+const BtPrinter = (() => {
+  const KEY = 'etiquetas-producao.impressora';
+  const PONTOS_MM = 8;
+  const nativo = () => {
+    const C = window.Capacitor;
+    if (!C) return false;
+    return typeof C.isNativePlatform === 'function' ? C.isNativePlatform() : (C.platform && C.platform !== 'web');
+  };
+  const chamar = (metodo, opcoes) => {
+    const C = window.Capacitor;
+    if (C.nativePromise) return C.nativePromise('BluetoothPrinter', metodo, opcoes || {});
+    return C.Plugins.BluetoothPrinter[metodo](opcoes || {});
+  };
+
+  function config() {
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { c = {}; }
+    return Object.assign({ endereco: '', nome: '', linguagem: 'tspl', gap: 2, inverter: false, densidade: 8 }, c);
+  }
+  function salvar(parcial) {
+    const c = Object.assign(config(), parcial);
+    try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { /* ok */ }
+    return c;
+  }
+
+  // Imagem 1 bit por ponto; bit 1 = preto. Largura arredondada para bytes inteiros.
+  function rasterizar(canvas) {
+    const w = canvas.width, h = canvas.height, bpr = Math.ceil(w / 8);
+    const px = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+    const out = new Uint8Array(bpr * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+        if (px[i + 3] > 128 && lum < 140) out[y * bpr + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+    return { bpr, h, dados: out };
+  }
+  const ascii = (s) => new TextEncoder().encode(s);
+  function juntar(partes) {
+    const total = partes.reduce((s, p) => s + p.length, 0), out = new Uint8Array(total);
+    let o = 0; partes.forEach((p) => { out.set(p, o); o += p.length; });
+    return out;
+  }
+
+  // TSPL: no comando BITMAP, bit 0 imprime (preto) e bit 1 fica em branco.
+  function tspl(img, wMm, hMm, n, c) {
+    const bits = new Uint8Array(img.dados.length);
+    for (let i = 0; i < bits.length; i++) bits[i] = c.inverter ? img.dados[i] : (~img.dados[i]) & 0xff;
+    return juntar([
+      ascii('SIZE ' + wMm + ' mm,' + hMm + ' mm\r\nGAP ' + c.gap + ' mm,0 mm\r\nDIRECTION 1,0\r\nREFERENCE 0,0\r\nDENSITY ' + c.densidade + '\r\nCLS\r\n' +
+        'BITMAP 0,0,' + img.bpr + ',' + img.h + ',0,'),
+      bits,
+      ascii('\r\nPRINT ' + n + ',1\r\n')
+    ]);
+  }
+  // ESC/POS: comando de imagem GS v 0, bit 1 imprime (preto).
+  function escpos(img, n, c) {
+    const bits = c.inverter ? img.dados.map((b) => (~b) & 0xff) : img.dados;
+    const cab = new Uint8Array([0x1d, 0x76, 0x30, 0x00, img.bpr & 0xff, (img.bpr >> 8) & 0xff, img.h & 0xff, (img.h >> 8) & 0xff]);
+    const partes = [new Uint8Array([0x1b, 0x40])];
+    for (let i = 0; i < n; i++) partes.push(cab, bits, new Uint8Array([0x1b, 0x64, 0x03]));
+    return juntar(partes);
+  }
+  function base64(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  function erroAmigavel(e) {
+    const m = String((e && (e.message || e.code)) || e || '');
+    if (/DESLIGADO/.test(m)) return 'O Bluetooth do celular está desligado. Ligue e tente de novo.';
+    if (/SEM_BLUETOOTH/.test(m)) return 'Este celular não tem Bluetooth.';
+    if (/PERMISSAO/.test(m)) return 'O app precisa de permissão para usar o Bluetooth. Toque em Permitir quando o celular perguntar.';
+    if (/CONEXAO/.test(m)) return 'Não consegui conectar na impressora. Confira se ela está ligada e perto do celular.';
+    return 'Falha ao imprimir: ' + m;
+  }
+
+  async function listar() {
+    const r = await chamar('listar');
+    return (r && r.dispositivos) || [];
+  }
+  // desenhar(canvas, pontosPorMm) desenha a etiqueta; t = { w, h } em mm
+  async function imprimir(desenhar, t, n) {
+    const c = config();
+    if (!c.endereco) throw new Error('SEM_IMPRESSORA');
+    const canvas = document.createElement('canvas');
+    desenhar(canvas, PONTOS_MM);
+    const img = rasterizar(canvas);
+    const bytes = c.linguagem === 'escpos' ? escpos(img, n, c) : tspl(img, t.w, t.h, n, c);
+    await chamar('imprimir', { endereco: c.endereco, dados: base64(bytes) });
+  }
+  async function compartilhar(nome, dados, mime) {
+    const bytes = typeof dados === 'string' ? new TextEncoder().encode(dados) : (dados instanceof Uint8Array ? dados : new Uint8Array(dados));
+    await chamar('compartilhar', { nome, mime, dados: base64(bytes) });
+  }
+  return { disponivel: nativo, config, salvar, listar, imprimir, compartilhar, erroAmigavel, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
+})();
+
 // Interface: roteador, telas e ações.
 (() => {
   const S = Store, esc = Label.esc;
@@ -1659,10 +1763,11 @@ const FirebaseSync = (() => {
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
         : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
-      '<p class="dica" style="margin:0">' + (viaPdf
+      '<p class="dica" style="margin:0">' + (temBt() ? (BtPrinter.config().endereco ? 'Imprime direto na impressora Bluetooth <b>' + esc(BtPrinter.config().nome) + '</b>. <button class="lnk" style="min-height:0;padding:0 2px" data-a="trocarImp">Trocar</button>' : 'Na primeira vez, escolha a impressora Bluetooth (ela precisa estar pareada no celular).') + '</p>' + '<p class="dica" style="margin:0;display:none">' : '') + (viaPdf
         ? 'O app gera um PDF com uma etiqueta por página, já no tamanho ' + t.w + '×' + t.h + ' mm. Abra o PDF e imprima pelo app da sua impressora. <a href="#/ajustes">Como configurar</a>'
         : 'Você escolhe entre enviar o PDF (' + t.w + '×' + t.h + ' mm, uma etiqueta por página) para o app da impressora ou imprimir direto. <a href="#/ajustes">Como configurar</a>') + '</p>' +
-      '</div><div class="rodape-fixo"><button class="btn" data-a="imprimir">' + I.impressora + (viaPdf ? 'Gerar PDF de ' : 'Imprimir ') + plural(q, 'etiqueta', 'etiquetas') + '</button></div>';
+      '</div><div class="rodape-fixo"><button class="btn" data-a="imprimir">' + I.impressora + (viaPdf && !temBt() ? 'Gerar PDF de ' : 'Imprimir ') + plural(q, 'etiqueta', 'etiquetas') + '</button>' +
+      (temBt() ? '<button class="lnk" data-a="outrasFormas" style="align-self:center">Outras formas (PDF)</button>' : '') + '</div>';
     return {
       html, semNav: true,
       depois: () => desenharPrevia(dados, tam),
@@ -1670,7 +1775,9 @@ const FirebaseSync = (() => {
         tam: (b) => { ui.tamanho = b.dataset.v; atualizar(); },
         q: (b) => { trabalho.qtd = Math.max(1, Math.min(99, q + Number(b.dataset.d))); atualizar(); },
         qset: (b) => { trabalho.qtd = Number(b.dataset.v); atualizar(); },
-        imprimir: (b) => imprimirEtiquetas(dados, tam, trabalho.qtd, b)
+        imprimir: (b) => imprimirEtiquetas(dados, tam, trabalho.qtd, b),
+        outrasFormas: () => imprimirEtiquetas(dados, tam, trabalho.qtd, null, true),
+        trocarImp: () => escolherImpressora(() => atualizar())
       }
     };
   };
@@ -1690,6 +1797,12 @@ const FirebaseSync = (() => {
   }
   function nomeArquivo(txt) { return S.norm(txt).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'arquivo'; }
   async function salvarArquivo(nome, dados) {
+    if (temBt()) {
+      const ext = (nome.split('.').pop() || '').toLowerCase();
+      const mime = { pdf: 'application/pdf', csv: 'text/csv', json: 'application/json' }[ext] || 'application/octet-stream';
+      try { await BtPrinter.compartilhar(nome, dados instanceof Blob ? new Uint8Array(await dados.arrayBuffer()) : dados, mime); return 'ok'; }
+      catch (e) { toast('Não foi possível abrir o arquivo: ' + ((e && e.message) || e)); return 'erro'; }
+    }
     if (downloads) {
       try { await downloads.save({ filename: nome, data: dados }); return 'ok'; }
       catch (e) {
@@ -1712,8 +1825,9 @@ const FirebaseSync = (() => {
     return baixar(nome, blob, mime) ? 'ok' : 'erro';
   }
   const ehCelular = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-  async function imprimirEtiquetas(dados, tam, n, botao) {
+  async function imprimirEtiquetas(dados, tam, n, botao, semBt) {
     const t = S.TAMANHOS.find((x) => x.k === tam);
+    if (temBt() && !semBt) return imprimirBluetooth(dados, tam, n, botao);
     const cv = etiquetaCanvas(dados, tam);
     if (downloads) {
       if (botao) { botao.disabled = true; botao.textContent = 'Gerando PDF…'; }
@@ -1726,7 +1840,7 @@ const FirebaseSync = (() => {
     }
     modal('<h3>Como imprimir?</h3><p>' + plural(n, 'etiqueta', 'etiquetas') + ' de ' + t.w + '×' + t.h + ' mm.</p>' +
       '<button class="btn" data-m="pdf">' + I.share + (ehCelular() ? 'Enviar PDF para o app da impressora' : 'Baixar PDF') + '</button>' +
-      '<button class="btn sec2" data-m="direto">' + I.impressora + 'Imprimir direto (janela de impressão)</button>' +
+      (temBt() ? '' : '<button class="btn sec2" data-m="direto">' + I.impressora + 'Imprimir direto (janela de impressão)</button>') +
       '<p class="dica">O PDF já vem com uma etiqueta por página no tamanho certo. A impressão direta depende de a impressora aparecer no celular.</p>' +
       '<button class="lnk" data-m="nao">Cancelar</button>', {
       nao: fecharModal,
@@ -1746,6 +1860,68 @@ const FirebaseSync = (() => {
       }
     });
   }
+  const temBt = () => typeof BtPrinter !== 'undefined' && BtPrinter.disponivel();
+  async function imprimirBluetooth(dados, tam, n, botao) {
+    if (!BtPrinter.config().endereco) { escolherImpressora(() => imprimirBluetooth(dados, tam, n, null)); return; }
+    const t = S.TAMANHOS.find((x) => x.k === tam);
+    if (botao) { botao.disabled = true; botao.textContent = 'Imprimindo…'; }
+    try {
+      await BtPrinter.imprimir((cv, k) => Label.desenhar(cv, dados, tam, S.config().ajustes, k), t, n);
+      if (botao) atualizar();
+      confirmarImpressao(n, tam, false);
+    } catch (e) {
+      if (botao) atualizar();
+      modal('<h3>Não imprimiu</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><button class="btn" data-m="denovo">Tentar de novo</button><button class="btn sec2" data-m="trocar">Escolher outra impressora</button><button class="btn sec2" data-m="pdf">Usar PDF</button><button class="lnk" data-m="nao">Voltar</button>', {
+        nao: fecharModal,
+        denovo: () => { fecharModal(); imprimirBluetooth(dados, tam, n, null); },
+        trocar: () => escolherImpressora(() => imprimirBluetooth(dados, tam, n, null)),
+        pdf: () => { fecharModal(); imprimirEtiquetas(dados, tam, n, null, true); }
+      });
+    }
+  }
+  async function escolherImpressora(depois) {
+    modal('<h3>Escolher impressora</h3><p>Procurando impressoras pareadas…</p>', {});
+    let lista;
+    try { lista = await BtPrinter.listar(); } catch (e) {
+      modal('<h3>Bluetooth</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal });
+      return;
+    }
+    const atual = BtPrinter.config().endereco;
+    modal('<h3>Escolher impressora</h3>' + (lista.length
+      ? '<p>Aparecem aqui os aparelhos já pareados no Bluetooth do celular.</p><div class="picker-lista">' + lista.map((d, i) => '<button class="lst-item" data-m="pick" data-i="' + i + '">' + I.impressora + '<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(d.nome || 'Sem nome') + '</span><span class="dica">' + esc(d.endereco) + (d.endereco === atual ? ' · em uso' : '') + '</span></span></button>').join('') + '</div>'
+      : '<p>Nenhum aparelho pareado. Ligue a impressora, abra <b>Configurações › Bluetooth</b> do celular, pareie com ela e volte aqui.</p>') +
+      '<button class="btn sec2" data-m="fechar">Fechar</button>', {
+      fechar: fecharModal,
+      pick: (b) => { const d = lista[Number(b.dataset.i)]; BtPrinter.salvar({ endereco: d.endereco, nome: d.nome || d.endereco }); fecharModal(); toast('Impressora escolhida: ' + (d.nome || d.endereco)); if (depois) depois(); }
+    });
+  }
+  function impressoraBtHtml() {
+    if (!temBt()) return '';
+    const c = BtPrinter.config();
+    return '<h2 style="margin:14px 0 0;font-size:17px">Impressora Bluetooth</h2>' +
+      '<div class="card linha"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1">' + esc(c.nome || 'Nenhuma escolhida') + '</span><span class="t2">' + (c.endereco ? 'Pareada · ' + esc(c.endereco) : 'Pareie a impressora no Bluetooth do celular') + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="escolherImp">' + (c.endereco ? 'Trocar' : 'Escolher') + '</button></div>' +
+      '<div class="campo"><span class="lbl">Linguagem da impressora</span><div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Linguagem"><button data-a="lingua" data-v="tspl" aria-pressed="' + (c.linguagem !== 'escpos') + '">TSPL (etiquetas)</button><button data-a="lingua" data-v="escpos" aria-pressed="' + (c.linguagem === 'escpos') + '">ESC/POS (recibo)</button></div>' +
+      '<span class="dica" style="margin-top:6px">A maioria das impressoras de etiqueta usa TSPL. Se o teste sair em branco ou com símbolos estranhos, troque e teste de novo.</span></div>' +
+      '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Espaço entre etiquetas</span><span class="t2">medida do vão no rolo (TSPL)</span></span><div class="step"><button data-a="gap" data-d="-1" aria-label="Diminuir espaço">−</button><span class="v">' + c.gap + ' mm</span><button data-a="gap" data-d="1" aria-label="Aumentar espaço">+</button></div></div>' +
+      '<label class="card linha"><span class="tx"><span class="t1">Inverter preto e branco</span><span class="t2">Use se o teste sair com o fundo preto</span></span><input type="checkbox" data-a="inverter" style="width:24px;height:24px;accent-color:var(--green)"' + (c.inverter ? ' checked' : '') + '></label>' +
+      '<button class="btn peq" data-a="testeImp">' + I.impressora + 'Imprimir teste (' + esc(S.config().ajustes.tamanhoPadrao.replace('x', '×')) + ' mm)</button>';
+  }
+  const acoesImpressora = {
+    escolherImp: () => escolherImpressora(() => atualizar()),
+    lingua: (b) => { BtPrinter.salvar({ linguagem: b.dataset.v }); atualizar(); },
+    gap: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ gap: Math.max(0, Math.min(10, c.gap + Number(b.dataset.d))) }); atualizar(); },
+    inverter: (el) => { BtPrinter.salvar({ inverter: !BtPrinter.config().inverter }); atualizar(); },
+    testeImp: async (b) => {
+      const tam = S.config().ajustes.tamanhoPadrao, agora = new Date();
+      const dados = { produtoNome: 'Teste de impressão', cons: 'r', manipulacao: agora, validade: S.addDias(agora, 3), lote: 'TESTE-01',
+        responsavel: (S.perfil && S.perfil.nome) || 'Teste', alergenicos: [], qtdProd: 1, unidade: 'kg' };
+      if (!BtPrinter.config().endereco) { escolherImpressora(() => atualizar()); return; }
+      b.disabled = true; b.textContent = 'Imprimindo teste…';
+      try { await BtPrinter.imprimir((cv, k) => Label.desenhar(cv, dados, tam, S.config().ajustes, k), S.TAMANHOS.find((x) => x.k === tam), 1); toast('Teste enviado para a impressora.'); }
+      catch (e) { toast(BtPrinter.erroAmigavel(e)); }
+      atualizar();
+    }
+  };
   function prepararImpressao(conteudo, pageCss) {
     $('#area-impressao').innerHTML = conteudo;
     let st = $('#estilo-pagina');
@@ -2070,11 +2246,11 @@ const FirebaseSync = (() => {
     };
   };
   function ajustesResponsavel() {
-    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() +
+    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() + impressoraBtHtml() +
       '<p class="dica" style="margin:0">Produtos, ajustes e equipe são cuidados pelos administradores.</p>' +
       '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como imprimir na impressora térmica</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.5;font-size:14px">' +
       '<li>Toque em <b>Imprimir</b> e escolha <b>Enviar PDF para o app da impressora</b>.</li><li>Escolha o app da sua impressora e imprima.</li><li>Volte aqui e confirme quantas etiquetas saíram.</li></ol></details></div>';
-    return { html, acoes: acoesConta };
+    return { html, acoes: Object.assign({}, acoesConta, acoesImpressora) };
   }
 
   // ================= AJUSTES =================
@@ -2092,6 +2268,7 @@ const FirebaseSync = (() => {
       (S.perfil ? '<h2 style="margin:14px 0 0;font-size:17px">Equipe e acessos</h2><a class="card linha" href="#/equipe" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Cadastrar e gerenciar a equipe</span><span class="t2">' + plural(S.usuarios().filter((u) => u.ativo !== false).length, 'pessoa ativa', 'pessoas ativas') + ' · administradores e responsáveis</span></span>' + I.seta + '</a>' : ('<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
       (a.responsaveis.length ? a.responsaveis.map((r, i) => '<button class="chip" data-a="tirarResp" data-i="' + i + '" aria-label="Remover ' + esc(r) + '">' + esc(r) + ' ✕</button>').join('') : '<span class="dica">Ninguém cadastrado. Os nomes usados nas etiquetas entram aqui sozinhos.</span>') +
       '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>')) +
+      impressoraBtHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Impressão</h2>' +
       '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho padrão">' +
       S.TAMANHOS.map((x) => '<button data-a="tamPad" data-v="' + x.k + '" aria-pressed="' + (x.k === a.tamanhoPadrao) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
@@ -2147,6 +2324,7 @@ const FirebaseSync = (() => {
         tamPad: (b) => { a.tamanhoPadrao = b.dataset.v; S.salvarConfig(); atualizar(); },
         backup: (b) => fazerBackup(b),
         ...acoesConta,
+        ...acoesImpressora,
         lembrete: (b) => { a.lembreteBackup = b.dataset.v; S.salvarConfig(); atualizar(); },
         restCopia: (b) => {
           const dia = b.dataset.v;
