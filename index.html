@@ -1400,6 +1400,7 @@ const BtPrinter = (() => {
     impressora: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>',
     busca: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
     baixo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    sair: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
     ok: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
     pdf: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
     share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
@@ -1567,7 +1568,8 @@ const BtPrinter = (() => {
     const dataTxt = dias[agora.getDay()] + ', ' + agora.getDate() + ' de ' + meses[agora.getMonth()];
     const semBackup = S.ehAdmin && backupVencido();
     const tam = cfg.ajustes.tamanhoPadrao.replace('x', '×');
-    let html = '<header class="hdr"><h1><span class="sup">' + (S.perfil ? 'Olá, ' + esc(S.perfil.nome) + ' · ' : '') + esc(dataTxt) + '</span>Etiquetas</h1></header><div class="sec">';
+    let html = '<header class="hdr"><h1><span class="sup">' + (S.perfil ? 'Olá, ' + esc(S.perfil.nome) + ' · ' : '') + esc(dataTxt) + '</span>Etiquetas</h1>' +
+      (S.perfil ? '<button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none;gap:6px" data-a="sairTopo" aria-label="Sair da conta de ' + esc(S.perfil.nome) + '">' + I.sair + 'Sair</button>' : '') + '</header><div class="sec">';
     if (!S.podeSalvar) html += '<div class="aviso warn" role="alert">Este navegador não está deixando o app salvar os dados. O que você fizer agora some ao fechar. Abra o app pelo link em uma aba normal do navegador.</div>';
     const antigos = S.modo === 'nuvem' && S.ehAdmin && typeof FirebaseSync !== 'undefined' ? S.dadosLocaisAntigos() : null;
     if (antigos) html += '<div class="aviso info" style="display:flex;flex-direction:column;gap:10px"><span>Este celular tem dados guardados de antes da sincronização: <b>' + plural(antigos.produtos, 'produto', 'produtos') + '</b> e <b>' + plural(antigos.lancamentos, 'lançamento', 'lançamentos') + '</b>. Quer enviar para a nuvem da cozinha?</span><span style="display:flex;gap:8px"><button class="btn peq" style="width:auto;padding:0 14px" data-a="migrar">Enviar</button><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="naoMigrar">Não, deixar para lá</button></span></div>';
@@ -1592,6 +1594,7 @@ const BtPrinter = (() => {
     return {
       html,
       acoes: {
+        sairTopo: () => acoesConta.sair(),
         migrar: async (b) => {
           const a2 = S.dadosLocaisAntigos(); if (!a2) return;
           b.disabled = true; b.textContent = 'Enviando…';
@@ -2201,7 +2204,7 @@ const BtPrinter = (() => {
       '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="senha">Trocar senha</button><button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="sair">Sair</button></div>';
   }
   const acoesConta = {
-    sair: () => modal('<h3>Sair deste celular?</h3><p>Os dados continuam salvos online. Para voltar, entre de novo com seu login e senha.</p><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal }),
+    sair: () => modal('<h3>Sair da conta de ' + esc((S.perfil && S.perfil.nome) || '') + '?</h3><p>Os dados continuam salvos online. Para voltar, entre de novo com seu e-mail e senha.</p><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal }),
     senha: () => modal('<h3>Trocar minha senha</h3><div class="campo"><label class="lbl" for="m-atual">Senha atual</label><input id="m-atual" class="inp" type="password" autocomplete="current-password" autofocus></div>' +
       '<div class="campo"><label class="lbl" for="m-nova">Nova senha (mínimo 6)</label><input id="m-nova" class="inp" type="password" autocomplete="new-password"></div><div class="msg-erro" id="m-err" hidden></div>' +
       '<button class="btn" data-m="ok">Trocar senha</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
