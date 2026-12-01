@@ -33,6 +33,13 @@ jobs:
         run: |
           rm -rf www && mkdir -p www
           cp -r ../index.html ../manifest.webmanifest ../icons www/
+          # Firebase dentro do app: abre sem baixar o SDK da internet a cada vez
+          mkdir -p www/firebase
+          for m in app auth firestore; do
+            curl -fsSL "https://www.gstatic.com/firebasejs/10.14.1/firebase-$m-compat.js" -o "www/firebase/firebase-$m-compat.js"
+          done
+          # no app os pré-carregamentos do site não são usados
+          sed -i '/rel="preload" as="script" href="https:\/\/www.gstatic.com\/firebasejs/d' www/index.html
           npm install --no-audit --no-fund
           npx cap add android
           node scripts/patch-android.js

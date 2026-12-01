@@ -1,5 +1,5 @@
 // Service worker: guarda o app para abrir sem internet.
-const CACHE = 'etiquetas-34bf6f7f02';
+const CACHE = 'etiquetas-4dd463676c';
 const ARQUIVOS = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png"];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
@@ -12,10 +12,9 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Páginas: tenta a rede (pega atualizações) e cai no que está guardado.
+  // Páginas: abre na hora com a cópia guardada; versões novas chegam pelo próprio service worker.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then((r) => { const cp = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); return r; })
-      .catch(() => caches.match('./index.html')));
+    e.respondWith(caches.match('./index.html').then((hit) => hit || fetch(req)));
     return;
   }
   // Fontes do Google e SDK do Firebase: usa o guardado e atualiza por trás.

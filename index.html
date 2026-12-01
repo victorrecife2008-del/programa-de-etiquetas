@@ -13,9 +13,13 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
 <style>
 :root{
   --bg:#F6F5F1; --card:#FFFFFF; --ink:#1C1C1A; --quiet:#5C5B55; --line:#DDDBD3; --soft:#E9E7E0; --soft2:#EFEEE9;
@@ -109,6 +113,10 @@ a{color:var(--green)}
 .picker-lista{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
 .previa{background:var(--soft);border-radius:16px;min-height:230px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px;overflow:hidden}
 .previa-esc{transform-origin:center center}
+.abertura{min-height:80vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--quiet);font-weight:600;font-size:15px}
+.abertura svg{animation:pulsar 1.4s ease-in-out infinite}
+@keyframes pulsar{50%{transform:scale(.94);opacity:.8}}
+@media (prefers-reduced-motion:reduce){.abertura svg{animation:none}}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
 /* ===== Etiqueta (em mm) ===== */
@@ -1111,7 +1119,8 @@ const FirebaseSync = (() => {
   const DONO = 'victorrecife2008@gmail.com';
   const DOMINIO = '@equipe.etiquetas'; // login simples "ana" vira "ana@equipe.etiquetas"
   const VERSAO = '10.14.1';
-  const SDK = ['app', 'auth', 'firestore'].map((m) => 'https://www.gstatic.com/firebasejs/' + VERSAO + '/firebase-' + m + '-compat.js');
+  // No app Android o SDK vem dentro do próprio app (pasta firebase/); no site, do Google.
+  const sdkUrl = (m) => (window.Capacitor ? 'firebase/' : 'https://www.gstatic.com/firebasejs/' + VERSAO + '/') + 'firebase-' + m + '-compat.js';
   const KP = 'etiquetas-producao.perfil';
   let db = null, auth = null, perfil = null;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1122,12 +1131,16 @@ const FirebaseSync = (() => {
 
   const carregarScript = (src) => new Promise((ok, erro) => {
     const s = document.createElement('script');
-    s.src = src; s.onload = ok; s.onerror = () => erro(new Error('sem internet'));
+    s.src = src; s.async = false; s.onload = ok; s.onerror = () => erro(new Error('sem internet'));
     document.head.appendChild(s);
   });
   async function carregarSdk() {
     if (window.firebase && window.firebase.firestore) return;
-    for (const src of SDK) await carregarScript(src);
+    // auth e firestore dependem do app: baixa os três ao mesmo tempo e executa na ordem
+    const pre = ['app', 'auth', 'firestore'].map((m) => fetch(sdkUrl(m)).catch(() => null));
+    await carregarScript(sdkUrl('app'));
+    await Promise.all(pre);
+    await Promise.all([carregarScript(sdkUrl('auth')), carregarScript(sdkUrl('firestore'))]);
   }
 
   function tela(html) {
@@ -1181,6 +1194,18 @@ const FirebaseSync = (() => {
   }
 
   async function carregarPerfil(u) {
+    // Abre na hora com o perfil guardado neste celular e confere no servidor por trás.
+    let guardado = null;
+    try { const c = JSON.parse(localStorage.getItem(KP) || 'null'); if (c && c.uid === u.uid) guardado = c; } catch (e) { /* ok */ }
+    if (guardado) {
+      buscarPerfil(u).then((p) => {
+        if (p && p.ativo === false) sair();
+      }).catch(() => {});
+      return guardado;
+    }
+    return buscarPerfil(u);
+  }
+  async function buscarPerfil(u) {
     const ref = db.doc('usuarios/' + u.uid);
     let snap = null;
     try { snap = await ref.get(); } catch (e) { snap = null; }
@@ -1211,7 +1236,7 @@ const FirebaseSync = (() => {
     for (;;) {
       let u = await new Promise((r) => { const un = auth.onAuthStateChanged((x) => { un(); r(x); }); });
       if (!u) { await pedirLogin(); u = auth.currentUser; }
-      document.getElementById('app').innerHTML = '<div class="vazio" style="padding-top:40vh">Carregando…</div>';
+      document.getElementById('app').innerHTML = '<div class="abertura" role="status"><span>Entrando…</span></div>';
       perfil = await carregarPerfil(u);
       if (perfil && perfil.ativo !== false) return { db, perfil };
       tela('<h1 style="margin:0;font-size:26px">Acesso não liberado</h1><p class="dica" style="margin:0;font-size:14px">' + (perfil ? 'Este login foi desativado.' : 'Este login ainda não foi liberado.') + ' Fale com um administrador da cozinha.</p></div><button class="btn sec2" id="b-sair">Sair</button>');
@@ -1476,9 +1501,10 @@ const BtPrinter = (() => {
   const VIEWS = {};
   let acoes = {};
   let carregado = false;
+  const TELA_ABERTURA = '<div class="abertura" role="status"><svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1F6F4A"/><rect x="13" y="18" width="38" height="29" rx="3" fill="#F6F5F1"/><rect x="17" y="24" width="18" height="3" rx="1.5" fill="#1C1C1A"/><rect x="17" y="31" width="21" height="5" rx="1" fill="#1C1C1A"/><rect x="17" y="39" width="15" height="2" rx="1" fill="#78786F"/><rect x="40" y="35" width="7" height="7" fill="#1C1C1A"/></svg><span>Etiquetas de Produção</span></div>';
   function render() {
     fecharModal();
-    if (!carregado) { root().innerHTML = '<div class="vazio" style="padding-top:40vh">Carregando…</div>'; return; }
+    if (!carregado) { root().innerHTML = TELA_ABERTURA; return; }
     const r = rota();
     if (r.nome === 'nova' && !r.q.get('manter')) rascunho = null;
     if (r.nome === 'produto') formProd = null;
@@ -2350,7 +2376,7 @@ const BtPrinter = (() => {
   });
   render();
   (async () => {
-    try { if (document.fonts) await Promise.race([document.fonts.load('700 16px "DM Sans"'), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* usa a fonte do sistema */ }
+    try { if (document.fonts) document.fonts.load('700 16px "DM Sans"').then(() => { if (carregado && rota().nome === 'imprimir') atualizar(); }).catch(() => {}); } catch (e) { /* usa a fonte do sistema */ }
     try { if (window.claude && typeof window.claude.use === 'function') downloads = await window.claude.use('downloads'); } catch (e) { downloads = null; }
     if (typeof FirebaseSync !== 'undefined' && !(window.claude && window.claude.use)) {
       const r = await FirebaseSync.conectar();
