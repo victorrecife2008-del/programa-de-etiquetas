@@ -1492,7 +1492,7 @@ const BtPrinter = (() => {
     const r = {
       produtoId: null, cons: 'r', dias: 1, manipulacao: agora.toISOString(),
       lote: S.proximoLote(agora), responsavel: (S.perfil && S.perfil.nome) || S.ultimoResp || d.ajustes.responsaveis[0] || '',
-      qtdProd: '', unidade: 'kg', porcoes: '', etqManual: false, etiquetas: 1, erros: {}
+      qtdProd: '', unidade: 'kg', porcoes: '', etiquetas: 1, erros: {}
     };
     if (produtoId) escolherProduto(r, produtoId);
     return r;
@@ -1742,7 +1742,7 @@ const BtPrinter = (() => {
       '<div class="seg" style="grid-template-columns:1fr 1fr;flex:none;width:92px" role="group" aria-label="Unidade">' + S.UNIDADES_PESO.map((u) => '<button data-a="un" data-v="' + u + '" aria-pressed="' + (R.unidade === u) + '" style="height:40px">' + u + '</button>').join('') + '</div></div>' + err('qtdProd') + '</div>' +
       '<div class="campo"><label class="lbl" for="porcoes">Porções produzidas <span class="req">*</span></label><input id="porcoes" class="inp' + (e.porcoes ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoes) + '" placeholder="Ex.: 20" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoes') + '</div></div>' +
       '<div class="dica" id="rend" style="margin-top:-4px">' + (rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.') + '</div>';
-    html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">' + (R.etqManual ? 'escolhida por você' : 'uma por porção') + '</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><span class="v" id="etq-v" style="min-width:36px">' + R.etiquetas + '</span><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
+    html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">Quantas vão sair na impressora</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><input class="v" id="etq-n" type="text" inputmode="numeric" aria-label="Quantidade de etiquetas" value="' + R.etiquetas + '" style="width:52px;min-width:0;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);color:inherit;font-family:inherit"><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
     html += '</div><div class="rodape-fixo"><button class="btn" data-a="conferir">Conferir e imprimir</button></div>';
 
     const pickerHtml = (busca) => {
@@ -1766,16 +1766,19 @@ const BtPrinter = (() => {
         padrao: () => { R.dias = padrao; atualizar(); },
         agora: () => { const n = new Date(); R.manipulacao = n.toISOString(); atualizar(); },
         un: (b) => { R.unidade = b.dataset.v; delete e.qtdProd; atualizar(); },
-        etq: (b) => { R.etqManual = true; R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
+        etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
           if (el.id === 'lote') { R.lote = el.value; delete e.lote; }
           if (el.id === 'resp') { R.responsavel = el.value; delete e.responsavel; }
           if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; atualizarRendimento(); }
+          if (el.id === 'etq-n') {
+            const v = el.value.replace(/\D/g, '').slice(0, 2); if (el.value !== v) el.value = v;
+            if (Number(v) >= 1) { R.etiquetas = Number(v); delete e.etiquetas; }
+            return;
+          }
           if (el.id === 'porcoes') {
             R.porcoes = el.value.replace(/\D/g, ''); if (el.value !== R.porcoes) el.value = R.porcoes;
             delete e.porcoes;
-            const n = Number(R.porcoes);
-            if (!R.etqManual && n >= 1) { R.etiquetas = Math.min(99, n); const v = $('#etq-v'); if (v) v.textContent = R.etiquetas; }
             atualizarRendimento();
           }
         },
