@@ -1375,6 +1375,22 @@ const BtPrinter = (() => {
     return btoa(bin);
   }
 
+  // Diagnóstico: guarda as últimas trocas com a impressora para eu conseguir analisar.
+  let diag = [];
+  const hex = (b) => Array.from(b.length > 24 ? b.subarray(0, 24) : b, (x) => x.toString(16).padStart(2, '0')).join(' ') + (b.length > 24 ? ' …(' + b.length + ' bytes)' : '');
+  function registrar(t) {
+    const linhas = t.startsWith('→ 55 55 8') ? null : t; // não guarda cada linha da imagem
+    if (!linhas) return;
+    diag.push(new Date().toISOString().slice(11, 23) + ' ' + t);
+    if (diag.length > 80) diag = diag.slice(-80);
+    try { localStorage.setItem(KEY + '.diag', JSON.stringify(diag)); } catch (e) { /* ok */ }
+  }
+  function diagnostico() {
+    let d = diag;
+    if (!d.length) { try { d = JSON.parse(localStorage.getItem(KEY + '.diag') || '[]'); } catch (e) { d = []; } }
+    const c = config();
+    return 'Impressora: ' + c.nome + ' ' + c.endereco + ' tipo ' + c.linguagem + ' intensidade ' + c.densNiim + '\n' + d.join('\n');
+  }
   // ---------- NIIMBOT (B1 e modelos de 2024 em diante) ----------
   // Pacote: 55 55 | comando | tamanho | dados | xor(comando..dados) | AA AA. Números de 2 bytes em big-endian.
   const NIIM_LARG_MAX = 384; // cabeça de 48 mm a 203 dpi
@@ -1472,11 +1488,13 @@ const BtPrinter = (() => {
     }
     await canal.pedir(0xe3, [1], [0xe4], 4000);
     const fim = Date.now() + 20000 + n * 4000;
+    let erroSeguido = 0;
     for (;;) {
       const st = await canal.pedir(0xa3, [1], [0xb3], 3000);
       const d = st.dados;
-      if (d.length >= 10 && d[9]) throw new Error('NIIM_ERRO:' + d[9]);
       if (((d[0] << 8) | d[1]) >= n) break;
+      // erro no status: só desiste se ele se repetir (evita parar por engano)
+      if (d.length >= 10 && d[6]) { erroSeguido++; if (erroSeguido >= 6) throw new Error('NIIM_ERRO:' + d[6]); } else erroSeguido = 0;
       if (Date.now() > fim) throw new Error('NIIM_DEMOROU');
       await new Promise((r) => setTimeout(r, 300));
     }
@@ -1498,12 +1516,15 @@ const BtPrinter = (() => {
   }
   async function imprimirNiim(canvas, n, c) {
     const img = rasterizar(caberNaCabeca(canvas));
-    await chamar('abrir', { endereco: c.endereco });
+    const via = await chamar('abrir', { endereco: c.endereco, nome: c.nome, modo: 'auto' });
+    registrar('conectou via ' + ((via && via.via) || '?') + ((via && via.log) ? ' (' + via.log + ')' : ''));
     const canal = canalNiim(
-      (bytes) => chamar('enviar', { dados: base64(bytes), pausa: 10 }),
-      async (ms) => deBase64(((await chamar('receber', { ms })) || {}).dados)
+      (bytes) => { registrar('→ ' + hex(bytes)); return chamar('enviar', { dados: base64(bytes), pausa: 10 }); },
+      async (ms) => { const b = deBase64(((await chamar('receber', { ms })) || {}).dados); if (b.length) registrar('← ' + hex(b)); return b; }
     );
-    try { await trabalhoNiim(canal, img, n, c); } finally { try { await chamar('fechar'); } catch (e) { /* ok */ } }
+    try { await trabalhoNiim(canal, img, n, c); registrar('ok: ' + n + ' etiqueta(s)'); }
+    catch (e) { registrar('erro: ' + ((e && e.message) || e)); throw e; }
+    finally { try { await chamar('fechar'); } catch (e) { /* ok */ } }
   }
 
   function erroAmigavel(e) {
@@ -1516,7 +1537,7 @@ const BtPrinter = (() => {
     if (/PERMISSAO/.test(m)) return 'O app precisa de permissão para usar o Bluetooth. Toque em Permitir quando o celular perguntar.';
     if (/NIIM_ERRO:(\d+)/.test(m)) {
       const cod = Number(m.match(/NIIM_ERRO:(\d+)/)[1]);
-      const txt = { 1: 'a tampa está aberta', 2: 'acabaram as etiquetas', 3: 'a bateria está fraca', 4: 'a bateria está fraca', 6: 'a cabeça está quente demais', 8: 'a etiqueta não foi reconhecida (use o rolo original NIIMBOT)', 9: 'a etiqueta não foi reconhecida (use o rolo original NIIMBOT)' }[cod];
+      const txt = { 1: 'a tampa está aberta', 2: 'acabaram as etiquetas', 3: 'a bateria está fraca', 4: 'problema na bateria', 5: 'a impressão foi cancelada na impressora', 6: 'os dados chegaram com erro', 7: 'a cabeça está quente demais, espere esfriar', 8: 'problema na saída da etiqueta', 9: 'a impressora está ocupada', 11: 'temperatura baixa', 16: 'o rolo de etiqueta não é o esperado', 17: 'não conseguiu ajustar o tipo de etiqueta', 19: 'não conseguiu ajustar a intensidade', 20: 'falha ao ler o chip do rolo de etiquetas (use o rolo original NIIMBOT ou recoloque o rolo)', 22: 'falha de comunicação', 23: 'desconectou' }[cod];
       return 'A impressora parou: ' + (txt || 'erro ' + cod) + '. Confira e tente de novo.';
     }
     if (/NIIM_SEM_RESPOSTA|NIIM_RECUSOU/.test(m)) return 'A NIIMBOT não respondeu. Desligue e ligue a impressora, confira se o app oficial NIIMBOT está fechado e tente de novo.';
@@ -1554,7 +1575,7 @@ const BtPrinter = (() => {
     const bytes = typeof dados === 'string' ? new TextEncoder().encode(dados) : (dados instanceof Uint8Array ? dados : new Uint8Array(dados));
     await chamar('compartilhar', { nome, mime, dados: base64(bytes) });
   }
-  return { disponivel: nativo, config, salvar, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
+  return { disponivel: nativo, config, salvar, diagnostico, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
 })();
 
 // Interface: roteador, telas e ações.
@@ -2091,7 +2112,8 @@ const BtPrinter = (() => {
       confirmarImpressao(n, tam, false);
     } catch (e) {
       if (botao) atualizar();
-      modal('<h3>Não imprimiu</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><button class="btn" data-m="denovo">Tentar de novo</button><button class="btn sec2" data-m="trocar">Escolher outra impressora</button><button class="btn sec2" data-m="pdf">Usar PDF</button><button class="lnk" data-m="nao">Voltar</button>', {
+      modal('<h3>Não imprimiu</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><button class="btn" data-m="denovo">Tentar de novo</button><button class="btn sec2" data-m="trocar">Escolher outra impressora</button><button class="btn sec2" data-m="pdf">Usar PDF</button>' + (BtPrinter.config().linguagem === 'niimbot' ? '<button class="lnk" data-m="diag">Copiar diagnóstico</button>' : '') + '<button class="lnk" data-m="nao">Voltar</button>', {
+        diag: () => copiarDiagnostico(),
         nao: fecharModal,
         denovo: () => { fecharModal(); imprimirBluetooth(dados, tam, n, null); },
         trocar: () => escolherImpressora(() => imprimirBluetooth(dados, tam, n, null)),
@@ -2184,7 +2206,13 @@ const BtPrinter = (() => {
           (larga ? '<div class="aviso warn">A B1 imprime até 50 mm de largura. Etiquetas de ' + esc(tamPad.replace('x', '×')) + ' mm saem reduzidas: em Impressão, escolha 40×30 ou 50×30 (o rolo da B1).</div>' : '')
         : '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Espaço entre etiquetas</span><span class="t2">medida do vão no rolo (TSPL)</span></span><div class="step"><button data-a="gap" data-d="-1" aria-label="Diminuir espaço">−</button><span class="v">' + c.gap + ' mm</span><button data-a="gap" data-d="1" aria-label="Aumentar espaço">+</button></div></div>' +
           '<label class="card linha"><span class="tx"><span class="t1">Inverter preto e branco</span><span class="t2">Use se o teste sair com o fundo preto</span></span><input type="checkbox" data-a="inverter" style="width:24px;height:24px;accent-color:var(--green)"' + (c.inverter ? ' checked' : '') + '></label>') +
+      (niim ? '<button class="lnk" data-a="diagImp" style="align-self:center">Copiar diagnóstico da impressora</button>' : '') +
       '<button class="btn peq" data-a="testeImp">' + I.impressora + 'Imprimir teste (' + esc(S.config().ajustes.tamanhoPadrao.replace('x', '×')) + ' mm)</button>';
+  }
+  async function copiarDiagnostico() {
+    const t = BtPrinter.diagnostico();
+    try { await navigator.clipboard.writeText(t); toast('Diagnóstico copiado. Cole na conversa com o Claude.'); }
+    catch (e) { modal('<h3>Diagnóstico</h3><p>Copie o texto abaixo e cole na conversa com o Claude:</p><textarea class="inp" style="height:220px;font-size:11px;font-family:monospace" readonly>' + esc(t) + '</textarea><button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal }); }
   }
   async function imprimirTeste(b) {
     const tam = S.config().ajustes.tamanhoPadrao, agora = new Date();
@@ -2202,7 +2230,8 @@ const BtPrinter = (() => {
     gap: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ gap: Math.max(0, Math.min(10, c.gap + Number(b.dataset.d))) }); atualizar(); },
     densN: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ densNiim: Math.max(1, Math.min(5, c.densNiim + Number(b.dataset.d))) }); atualizar(); },
     inverter: (el) => { BtPrinter.salvar({ inverter: !BtPrinter.config().inverter }); atualizar(); },
-    testeImp: (b) => imprimirTeste(b)
+    testeImp: (b) => imprimirTeste(b),
+    diagImp: () => copiarDiagnostico()
   };
   function prepararImpressao(conteudo, pageCss) {
     $('#area-impressao').innerHTML = conteudo;

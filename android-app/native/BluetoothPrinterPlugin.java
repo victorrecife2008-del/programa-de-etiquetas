@@ -5,6 +5,18 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothSocket;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCallback;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothGattService;
+import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanResult;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.LinkedBlockingQueue;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
@@ -290,17 +302,134 @@ public class BluetoothPrinterPlugin extends Plugin {
     }
 
     // ---------- sessão de mão dupla (impressoras que respondem, como NIIMBOT) ----------
+    // Dois caminhos: BLE (o que o app oficial da NIIMBOT usa) e serial clássico (SPP).
+    private static final UUID NIIM_SERVICO = UUID.fromString("e7810a71-73ae-499d-8c15-faa9aef0c3f2");
+    private static final UUID NIIM_CARACT = UUID.fromString("bef8d6c9-9c21-4c9e-b632-bd58c1009f9f");
+    private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+
     private BluetoothSocket sessao = null;
+    private BluetoothGatt gatt = null;
+    private BluetoothGattCharacteristic caract = null;
+    private final LinkedBlockingQueue<byte[]> chegadas = new LinkedBlockingQueue<>();
+    private volatile CountDownLatch escrita = null;
+    private volatile CountDownLatch pronto = null;
+    private volatile boolean gattConectado = false;
+    private volatile String motivoGatt = "";
+    private int mtu = 20;
 
     private void fecharSessao() {
         if (sessao != null) { try { sessao.close(); } catch (Exception ignorado) { } }
         sessao = null;
+        if (gatt != null) {
+            try { gatt.disconnect(); } catch (Exception ignorado) { }
+            try { gatt.close(); } catch (Exception ignorado) { }
+        }
+        gatt = null; caract = null; gattConectado = false;
+        chegadas.clear();
+    }
+
+    private final BluetoothGattCallback retornoGatt = new BluetoothGattCallback() {
+        @Override
+        public void onConnectionStateChange(BluetoothGatt g, int status, int novo) {
+            if (novo == BluetoothProfile.STATE_CONNECTED) {
+                gattConectado = true;
+                try { g.requestMtu(247); } catch (SecurityException e) { motivoGatt = "permissão"; liberar(); }
+            } else if (novo == BluetoothProfile.STATE_DISCONNECTED) {
+                gattConectado = false;
+                motivoGatt = "desconectou (status " + status + ")";
+                liberar();
+                CountDownLatch w = escrita; if (w != null) w.countDown();
+            }
+        }
+        @Override
+        public void onMtuChanged(BluetoothGatt g, int m, int status) {
+            if (status == BluetoothGatt.GATT_SUCCESS) mtu = Math.max(20, m - 3);
+            try { g.discoverServices(); } catch (SecurityException e) { motivoGatt = "permissão"; liberar(); }
+        }
+        @Override
+        public void onServicesDiscovered(BluetoothGatt g, int status) {
+            BluetoothGattService sv = g.getService(NIIM_SERVICO);
+            BluetoothGattCharacteristic c = null;
+            if (sv != null) c = sv.getCharacteristic(NIIM_CARACT);
+            if (c == null) { // procura qualquer característica que escreva e notifique
+                for (BluetoothGattService x : g.getServices()) {
+                    for (BluetoothGattCharacteristic y : x.getCharacteristics()) {
+                        int p = y.getProperties();
+                        if ((p & BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 && (p & (BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE | BluetoothGattCharacteristic.PROPERTY_WRITE)) != 0
+                            && !x.getUuid().toString().startsWith("0000180")) { c = y; break; }
+                    }
+                    if (c != null) break;
+                }
+            }
+            if (c == null) { motivoGatt = "serviço da impressora não encontrado"; liberar(); return; }
+            caract = c;
+            try {
+                g.setCharacteristicNotification(c, true);
+                BluetoothGattDescriptor d = c.getDescriptor(CCCD);
+                if (d != null) {
+                    d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                    g.writeDescriptor(d);
+                } else liberar();
+            } catch (SecurityException e) { motivoGatt = "permissão"; liberar(); }
+        }
+        @Override
+        public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) { liberar(); }
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
+            byte[] v = c.getValue();
+            if (v != null && v.length > 0) chegadas.offer(v.clone());
+        }
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] v) {
+            if (v != null && v.length > 0) chegadas.offer(v.clone());
+        }
+        @Override
+        public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            CountDownLatch w = escrita; if (w != null) w.countDown();
+        }
+        private void liberar() { CountDownLatch p = pronto; if (p != null) p.countDown(); }
+    };
+
+    private boolean tentarBle(BluetoothDevice d, int ms) throws Exception {
+        pronto = new CountDownLatch(1);
+        motivoGatt = "";
+        gatt = d.connectGatt(getContext(), false, retornoGatt, BluetoothDevice.TRANSPORT_LE);
+        boolean ok = pronto.await(ms, TimeUnit.MILLISECONDS) && caract != null && gattConectado;
+        if (!ok) {
+            if (motivoGatt.isEmpty()) motivoGatt = "sem resposta";
+            if (gatt != null) { try { gatt.disconnect(); gatt.close(); } catch (Exception ignorado) { } }
+            gatt = null; caract = null;
+        }
+        return ok;
+    }
+
+    /** Procura por BLE um aparelho com o mesmo nome (a B1 usa um endereço diferente no BLE). */
+    private BluetoothDevice acharBlePorNome(BluetoothAdapter a, final String nome, int ms) throws Exception {
+        if (nome == null || nome.isEmpty()) return null;
+        final BluetoothLeScanner sc = a.getBluetoothLeScanner();
+        if (sc == null) return null;
+        final BluetoothDevice[] achou = { null };
+        final CountDownLatch fim = new CountDownLatch(1);
+        final ScanCallback cb = new ScanCallback() {
+            @Override
+            public void onScanResult(int tipo, ScanResult r) {
+                String n = r.getScanRecord() != null ? r.getScanRecord().getDeviceName() : null;
+                try { if (n == null) n = r.getDevice().getName(); } catch (SecurityException ignorado) { }
+                if (n != null && n.equalsIgnoreCase(nome)) { achou[0] = r.getDevice(); fim.countDown(); }
+            }
+        };
+        sc.startScan(cb);
+        fim.await(ms, TimeUnit.MILLISECONDS);
+        try { sc.stopScan(cb); } catch (Exception ignorado) { }
+        return achou[0];
     }
 
     @PluginMethod
     public void abrir(final PluginCall call) {
         if (precisaPermissao()) { requestPermissionForAlias("bluetooth", call, "aposPermissao"); return; }
         final String endereco = call.getString("endereco");
+        final String nome = call.getString("nome", "");
+        final String modo = call.getString("modo", "spp"); // "auto": se o serial falhar, tenta BLE
         final BluetoothAdapter a = adaptador();
         if (endereco == null) { call.reject("Falta a impressora"); return; }
         if (a == null) { call.reject("SEM_BLUETOOTH"); return; }
@@ -310,19 +439,67 @@ public class BluetoothPrinterPlugin extends Plugin {
             public void run() {
                 synchronized (BluetoothPrinterPlugin.this) {
                     fecharSessao();
+                    StringBuilder log = new StringBuilder();
                     try {
                         try { a.cancelDiscovery(); } catch (SecurityException ignorado) { }
-                        sessao = conectar(a.getRemoteDevice(endereco));
-                        call.resolve();
+                        BluetoothDevice d = a.getRemoteDevice(endereco);
+                        // 1º serial clássico (SPP); se não der, BLE (endereço salvo e depois procurando pelo nome)
+                        for (int t = 1; t <= 2; t++) {
+                            try { sessao = conectar(d); resolver("spp", d.getAddress(), log); return; }
+                            catch (Exception e) { log.append("SPP tentativa ").append(t).append(": ").append(e.getMessage()).append("; "); Thread.sleep(600); }
+                        }
+                        if ("auto".equals(modo)) {
+                            if (tentarBle(d, 8000)) { resolver("ble", d.getAddress(), log); return; }
+                            log.append("BLE ").append(endereco).append(": ").append(motivoGatt).append("; ");
+                            boolean scan = Build.VERSION.SDK_INT < 31 || getPermissionState("busca") == PermissionState.GRANTED;
+                            if (scan) {
+                                BluetoothDevice outro = acharBlePorNome(a, nome, 6000);
+                                if (outro != null && !outro.getAddress().equalsIgnoreCase(endereco)) {
+                                    if (tentarBle(outro, 8000)) { resolver("ble", outro.getAddress(), log); return; }
+                                    log.append("BLE ").append(outro.getAddress()).append(": ").append(motivoGatt).append("; ");
+                                } else log.append("BLE por nome: não achou; ");
+                            }
+                        }
+                        fecharSessao();
+                        call.reject("CONEXAO: " + log);
                     } catch (SecurityException e) {
                         call.reject("PERMISSAO");
                     } catch (Exception e) {
                         fecharSessao();
-                        call.reject("CONEXAO: " + e.getMessage());
+                        call.reject("CONEXAO: " + log + e.getMessage());
                     }
                 }
             }
+            private void resolver(String via, String end, StringBuilder log) {
+                JSObject r = new JSObject();
+                r.put("via", via); r.put("endereco", end); r.put("log", log.toString());
+                call.resolve(r);
+            }
         }).start();
+    }
+
+    private void escreverBle(byte[] b, int pausa) throws Exception {
+        if (gatt == null || caract == null || !gattConectado) throw new Exception("conexão BLE caiu: " + motivoGatt);
+        boolean semResp = (caract.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0;
+        int pos = 0;
+        while (pos < b.length) {
+            int n = Math.min(mtu, b.length - pos);
+            byte[] parte = new byte[n];
+            System.arraycopy(b, pos, parte, 0, n);
+            boolean foi = false;
+            for (int t = 0; t < 20 && !foi; t++) {
+                escrita = new CountDownLatch(1);
+                caract.setWriteType(semResp ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                caract.setValue(parte);
+                foi = gatt.writeCharacteristic(caract);
+                if (!foi) Thread.sleep(15);
+            }
+            if (!foi) throw new Exception("a impressora não aceitou os dados");
+            escrita.await(2000, TimeUnit.MILLISECONDS);
+            if (!gattConectado) throw new Exception("conexão BLE caiu: " + motivoGatt);
+            pos += n;
+            if (pausa > 0) Thread.sleep(pausa);
+        }
     }
 
     /** Envia bytes pela sessão aberta (em pedaços, com pausa curta para não estourar o buffer da impressora). */
@@ -335,9 +512,10 @@ public class BluetoothPrinterPlugin extends Plugin {
             @Override
             public void run() {
                 synchronized (BluetoothPrinterPlugin.this) {
-                    if (sessao == null) { call.reject("CONEXAO: sessão fechada"); return; }
                     try {
                         byte[] b = Base64.decode(dados, Base64.DEFAULT);
+                        if (gatt != null) { escreverBle(b, pausa > 0 ? 2 : 0); call.resolve(); return; }
+                        if (sessao == null) { call.reject("CONEXAO: sessão fechada"); return; }
                         OutputStream out = sessao.getOutputStream();
                         int pos = 0;
                         while (pos < b.length) {
@@ -365,22 +543,31 @@ public class BluetoothPrinterPlugin extends Plugin {
             @Override
             public void run() {
                 synchronized (BluetoothPrinterPlugin.this) {
-                    if (sessao == null) { call.reject("CONEXAO: sessão fechada"); return; }
                     try {
-                        InputStream in = sessao.getInputStream();
                         ByteArrayOutputStream acc = new ByteArrayOutputStream();
                         long fim = System.currentTimeMillis() + ms;
-                        long ultimo = 0;
-                        byte[] buf = new byte[1024];
-                        while (System.currentTimeMillis() < fim) {
-                            int disp = in.available();
-                            if (disp > 0) {
-                                int n = in.read(buf, 0, Math.min(buf.length, disp));
-                                if (n > 0) { acc.write(buf, 0, n); ultimo = System.currentTimeMillis(); }
-                            } else if (ultimo > 0 && System.currentTimeMillis() - ultimo > 40) {
-                                break;
-                            } else {
-                                Thread.sleep(5);
+                        if (gatt != null) {
+                            byte[] v = chegadas.poll(ms, TimeUnit.MILLISECONDS);
+                            while (v != null) {
+                                acc.write(v, 0, v.length);
+                                v = chegadas.poll(40, TimeUnit.MILLISECONDS);
+                            }
+                            if (acc.size() == 0 && !gattConectado) throw new Exception("conexão BLE caiu: " + motivoGatt);
+                        } else {
+                            if (sessao == null) { call.reject("CONEXAO: sessão fechada"); return; }
+                            InputStream in = sessao.getInputStream();
+                            long ultimo = 0;
+                            byte[] buf = new byte[1024];
+                            while (System.currentTimeMillis() < fim) {
+                                int disp = in.available();
+                                if (disp > 0) {
+                                    int n = in.read(buf, 0, Math.min(buf.length, disp));
+                                    if (n > 0) { acc.write(buf, 0, n); ultimo = System.currentTimeMillis(); }
+                                } else if (ultimo > 0 && System.currentTimeMillis() - ultimo > 40) {
+                                    break;
+                                } else {
+                                    Thread.sleep(5);
+                                }
                             }
                         }
                         JSObject r = new JSObject();
