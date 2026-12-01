@@ -1301,7 +1301,8 @@ const FirebaseSync = (() => {
 
 // Impressão direta em impressora térmica Bluetooth (só no app Android).
 // A etiqueta é desenhada a 203 dpi (8 pontos/mm), vira imagem preto e branco
-// e é enviada em TSPL (impressoras de etiqueta) ou ESC/POS (impressoras de recibo).
+// e é enviada em TSPL (impressoras de etiqueta), ESC/POS (impressoras de recibo)
+// ou no protocolo próprio da NIIMBOT (B1, B21, D110…).
 const BtPrinter = (() => {
   const KEY = 'etiquetas-producao.impressora';
   const PONTOS_MM = 8;
@@ -1319,7 +1320,7 @@ const BtPrinter = (() => {
   function config() {
     let c = {};
     try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { c = {}; }
-    return Object.assign({ endereco: '', nome: '', linguagem: 'tspl', gap: 2, inverter: false, densidade: 8 }, c);
+    return Object.assign({ endereco: '', nome: '', linguagem: 'tspl', gap: 2, inverter: false, densidade: 8, densNiim: 3 }, c);
   }
   function salvar(parcial) {
     const c = Object.assign(config(), parcial);
@@ -1373,11 +1374,149 @@ const BtPrinter = (() => {
     return btoa(bin);
   }
 
+  // ---------- NIIMBOT (B1 e modelos de 2024 em diante) ----------
+  // Pacote: 55 55 | comando | tamanho | dados | xor(comando..dados) | AA AA. Números de 2 bytes em big-endian.
+  const NIIM_LARG_MAX = 384; // cabeça de 48 mm a 203 dpi
+  const ehNiimbot = (nome) => /^(B1|B18|B21|B3S|B203|D11|D110|D101|K3)\b/i.test(String(nome || '').replace(/[-_ ].*$/, ''));
+  function pacoteNiim(cmd, dados) {
+    const d = dados || [];
+    let cs = cmd ^ d.length;
+    d.forEach((b) => { cs ^= b; });
+    return [0x55, 0x55, cmd, d.length].concat(d, [cs & 0xff, 0xaa, 0xaa]);
+  }
+  const u16 = (n) => [(n >> 8) & 0xff, n & 0xff];
+  // Linhas da imagem: linhas iguais seguidas viram uma só com contador de repetição; linhas vazias usam o comando curto.
+  function linhasNiim(img) {
+    const out = [], bpr = img.bpr;
+    const linha = (y) => img.dados.subarray(y * bpr, (y + 1) * bpr);
+    const iguais = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+    const conta = (arr) => { let n = 0; arr.forEach((b) => { while (b) { n += b & 1; b >>= 1; } }); return n; };
+    let y = 0;
+    while (y < img.h) {
+      const l = linha(y);
+      let rep = 1;
+      while (y + rep < img.h && rep < 255 && iguais(l, linha(y + rep))) rep++;
+      const pretos = conta(l);
+      if (!pretos) out.push(pacoteNiim(0x84, u16(y).concat([rep])));
+      else {
+        // contagem de pretos em 3 partes de 16 bytes (como a cabeça de 384 pontos)
+        const partes = [0, 1, 2].map((k) => Math.min(255, conta(l.subarray(k * 16, (k + 1) * 16))));
+        out.push(pacoteNiim(0x85, u16(y).concat(partes, [rep], Array.from(l))));
+      }
+      y += rep;
+    }
+    return out;
+  }
+  function deBase64(b64) {
+    const bin = atob(b64 || ''), out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  // Conversa com a impressora: guarda o que chega e separa os pacotes de resposta.
+  function canalNiim(enviarBytes, receberBytes) {
+    let buf = [];
+    function extrair() {
+      const pac = [];
+      for (;;) {
+        let i = 0;
+        while (i + 1 < buf.length && !(buf[i] === 0x55 && buf[i + 1] === 0x55)) i++;
+        if (i) buf = buf.slice(i);
+        if (buf.length < 7) break;
+        const len = buf[3], tot = len + 7;
+        if (buf.length < tot) break;
+        if (buf[tot - 2] !== 0xaa || buf[tot - 1] !== 0xaa) { buf = buf.slice(2); continue; }
+        pac.push({ cmd: buf[2], dados: buf.slice(4, 4 + len) });
+        buf = buf.slice(tot);
+      }
+      return pac;
+    }
+    let fila = [];
+    async function esperar(cmds, ms) {
+      const fim = Date.now() + ms;
+      for (;;) {
+        const i = fila.findIndex((p) => cmds.includes(p.cmd) || p.cmd === 0xdb);
+        if (i >= 0) {
+          const p = fila.splice(i, 1)[0];
+          if (p.cmd === 0xdb) throw new Error('NIIM_ERRO:' + (p.dados[0] || 0));
+          return p;
+        }
+        const resta = fim - Date.now();
+        if (resta <= 0) return null;
+        const chegou = await receberBytes(Math.min(resta, 400));
+        if (chegou.length) { buf = buf.concat(Array.from(chegou)); fila = fila.concat(extrair()); }
+      }
+    }
+    async function pedir(cmd, dados, resp, ms) {
+      await enviarBytes(new Uint8Array(pacoteNiim(cmd, dados)));
+      const r = await esperar(resp, ms || 2500);
+      if (!r) throw new Error('NIIM_SEM_RESPOSTA');
+      return r;
+    }
+    return { pedir, esperar, enviar: enviarBytes };
+  }
+  // Sequência da B1: densidade, tipo de etiqueta, início, página (tamanho + linhas), fim da página,
+  // acompanha o status até imprimir todas as cópias e encerra.
+  async function trabalhoNiim(canal, img, n, c) {
+    await canal.enviar(new Uint8Array([0x03, 0x55, 0x55, 0xc1, 0x01, 0x01, 0xc1, 0xaa, 0xaa]));
+    await canal.esperar([0xc2], 1500);
+    await canal.pedir(0x21, [Math.max(1, Math.min(5, c.densNiim || 3))], [0x31]);
+    await canal.pedir(0x23, [1], [0x33]); // 1 = etiqueta com vão
+    const ini = await canal.pedir(0x01, u16(n).concat([0, 0, 0, 0, 0]), [0x02]);
+    if (ini.dados[0] === 0) throw new Error('NIIM_RECUSOU');
+    await canal.pedir(0x03, [1], [0x04]);
+    await canal.pedir(0x13, u16(img.h).concat(u16(img.bpr * 8), u16(n)), [0x14]);
+    const linhas = linhasNiim(img);
+    for (let i = 0; i < linhas.length; i += 40) {
+      await canal.enviar(new Uint8Array([].concat.apply([], linhas.slice(i, i + 40))));
+    }
+    await canal.pedir(0xe3, [1], [0xe4], 4000);
+    const fim = Date.now() + 20000 + n * 4000;
+    for (;;) {
+      const st = await canal.pedir(0xa3, [1], [0xb3], 3000);
+      const d = st.dados;
+      if (d.length >= 10 && d[9]) throw new Error('NIIM_ERRO:' + d[9]);
+      if (((d[0] << 8) | d[1]) >= n) break;
+      if (Date.now() > fim) throw new Error('NIIM_DEMOROU');
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    for (let k = 0; k < 10; k++) {
+      const r = await canal.pedir(0xf3, [1], [0xf4], 2000);
+      if (r.dados[0]) break;
+      await new Promise((ok) => setTimeout(ok, 300));
+    }
+  }
+  // A B1 imprime no máximo 48 mm de largura: etiquetas mais largas são reduzidas para caber.
+  function caberNaCabeca(canvas) {
+    if (canvas.width <= NIIM_LARG_MAX) return canvas;
+    const f = NIIM_LARG_MAX / canvas.width, c2 = document.createElement('canvas');
+    c2.width = NIIM_LARG_MAX; c2.height = Math.round(canvas.height * f);
+    const g = c2.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c2.width, c2.height);
+    g.drawImage(canvas, 0, 0, c2.width, c2.height);
+    return c2;
+  }
+  async function imprimirNiim(canvas, n, c) {
+    const img = rasterizar(caberNaCabeca(canvas));
+    await chamar('abrir', { endereco: c.endereco });
+    const canal = canalNiim(
+      (bytes) => chamar('enviar', { dados: base64(bytes), pausa: 10 }),
+      async (ms) => deBase64(((await chamar('receber', { ms })) || {}).dados)
+    );
+    try { await trabalhoNiim(canal, img, n, c); } finally { try { await chamar('fechar'); } catch (e) { /* ok */ } }
+  }
+
   function erroAmigavel(e) {
     const m = String((e && (e.message || e.code)) || e || '');
     if (/DESLIGADO/.test(m)) return 'O Bluetooth do celular está desligado. Ligue e tente de novo.';
     if (/SEM_BLUETOOTH/.test(m)) return 'Este celular não tem Bluetooth.';
     if (/PERMISSAO/.test(m)) return 'O app precisa de permissão para usar o Bluetooth. Toque em Permitir quando o celular perguntar.';
+    if (/NIIM_ERRO:(\d+)/.test(m)) {
+      const cod = Number(m.match(/NIIM_ERRO:(\d+)/)[1]);
+      const txt = { 1: 'a tampa está aberta', 2: 'acabaram as etiquetas', 3: 'a bateria está fraca', 4: 'a bateria está fraca', 6: 'a cabeça está quente demais', 8: 'a etiqueta não foi reconhecida (use o rolo original NIIMBOT)', 9: 'a etiqueta não foi reconhecida (use o rolo original NIIMBOT)' }[cod];
+      return 'A impressora parou: ' + (txt || 'erro ' + cod) + '. Confira e tente de novo.';
+    }
+    if (/NIIM_SEM_RESPOSTA|NIIM_RECUSOU/.test(m)) return 'A NIIMBOT não respondeu. Desligue e ligue a impressora, confira se o app oficial NIIMBOT está fechado e tente de novo.';
+    if (/NIIM_DEMOROU/.test(m)) return 'A impressora demorou demais para terminar. Confira se saiu a etiqueta.';
     if (/CONEXAO/.test(m)) return 'Não consegui conectar na impressora. Confira se ela está ligada e perto do celular.';
     return 'Falha ao imprimir: ' + m;
   }
@@ -1392,6 +1531,7 @@ const BtPrinter = (() => {
     if (!c.endereco) throw new Error('SEM_IMPRESSORA');
     const canvas = document.createElement('canvas');
     desenhar(canvas, PONTOS_MM);
+    if (c.linguagem === 'niimbot') return imprimirNiim(canvas, n, c);
     const img = rasterizar(canvas);
     const bytes = c.linguagem === 'escpos' ? escpos(img, n, c) : tspl(img, t.w, t.h, n, c);
     await chamar('imprimir', { endereco: c.endereco, dados: base64(bytes) });
@@ -1400,7 +1540,7 @@ const BtPrinter = (() => {
     const bytes = typeof dados === 'string' ? new TextEncoder().encode(dados) : (dados instanceof Uint8Array ? dados : new Uint8Array(dados));
     await chamar('compartilhar', { nome, mime, dados: base64(bytes) });
   }
-  return { disponivel: nativo, config, salvar, listar, imprimir, compartilhar, erroAmigavel, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
+  return { disponivel: nativo, config, salvar, listar, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
 })();
 
 // Interface: roteador, telas e ações.
@@ -1958,24 +2098,37 @@ const BtPrinter = (() => {
       : '<p>Nenhum aparelho pareado. Ligue a impressora, abra <b>Configurações › Bluetooth</b> do celular, pareie com ela e volte aqui.</p>') +
       '<button class="btn sec2" data-m="fechar">Fechar</button>', {
       fechar: fecharModal,
-      pick: (b) => { const d = lista[Number(b.dataset.i)]; BtPrinter.salvar({ endereco: d.endereco, nome: d.nome || d.endereco }); fecharModal(); toast('Impressora escolhida: ' + (d.nome || d.endereco)); if (depois) depois(); }
+      pick: (b) => {
+        const d = lista[Number(b.dataset.i)], niim = BtPrinter.ehNiimbot(d.nome);
+        BtPrinter.salvar(Object.assign({ endereco: d.endereco, nome: d.nome || d.endereco }, niim ? { linguagem: 'niimbot' } : {}));
+        if (niim && Number(S.config().ajustes.tamanhoPadrao.split('x')[0]) > 50) { S.config().ajustes.tamanhoPadrao = '50x30'; S.salvarConfig(); }
+        fecharModal(); toast('Impressora escolhida: ' + (d.nome || d.endereco) + (niim ? ' (NIIMBOT)' : '')); if (depois) depois();
+      }
     });
   }
   function impressoraBtHtml() {
     if (!temBt()) return '';
     const c = BtPrinter.config();
+    const niim = c.linguagem === 'niimbot', tamPad = S.config().ajustes.tamanhoPadrao, larga = Number(tamPad.split('x')[0]) > 50;
     return '<h2 style="margin:14px 0 0;font-size:17px">Impressora Bluetooth</h2>' +
       '<div class="card linha"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1">' + esc(c.nome || 'Nenhuma escolhida') + '</span><span class="t2">' + (c.endereco ? 'Pareada · ' + esc(c.endereco) : 'Pareie a impressora no Bluetooth do celular') + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="escolherImp">' + (c.endereco ? 'Trocar' : 'Escolher') + '</button></div>' +
-      '<div class="campo"><span class="lbl">Linguagem da impressora</span><div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Linguagem"><button data-a="lingua" data-v="tspl" aria-pressed="' + (c.linguagem !== 'escpos') + '">TSPL (etiquetas)</button><button data-a="lingua" data-v="escpos" aria-pressed="' + (c.linguagem === 'escpos') + '">ESC/POS (recibo)</button></div>' +
-      '<span class="dica" style="margin-top:6px">A maioria das impressoras de etiqueta usa TSPL. Se o teste sair em branco ou com símbolos estranhos, troque e teste de novo.</span></div>' +
-      '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Espaço entre etiquetas</span><span class="t2">medida do vão no rolo (TSPL)</span></span><div class="step"><button data-a="gap" data-d="-1" aria-label="Diminuir espaço">−</button><span class="v">' + c.gap + ' mm</span><button data-a="gap" data-d="1" aria-label="Aumentar espaço">+</button></div></div>' +
-      '<label class="card linha"><span class="tx"><span class="t1">Inverter preto e branco</span><span class="t2">Use se o teste sair com o fundo preto</span></span><input type="checkbox" data-a="inverter" style="width:24px;height:24px;accent-color:var(--green)"' + (c.inverter ? ' checked' : '') + '></label>' +
+      '<div class="campo"><span class="lbl">Tipo da impressora</span><div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="group" aria-label="Tipo da impressora">' +
+      [['niimbot', 'NIIMBOT'], ['tspl', 'TSPL'], ['escpos', 'ESC/POS']].map(([v, t]) => '<button data-a="lingua" data-v="' + v + '" aria-pressed="' + (c.linguagem === v) + '">' + t + '</button>').join('') + '</div>' +
+      '<span class="dica" style="margin-top:6px">' + (niim
+        ? 'Para NIIMBOT B1, B21, D110 e parecidas. Deixe o app oficial da NIIMBOT fechado na hora de imprimir.'
+        : 'A maioria das impressoras de etiqueta usa TSPL. Se o teste sair em branco ou com símbolos estranhos, troque e teste de novo.') + '</span></div>' +
+      (niim
+        ? '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Intensidade</span><span class="t2">1 mais clara · 5 mais escura</span></span><div class="step"><button data-a="densN" data-d="-1" aria-label="Mais clara">−</button><span class="v">' + c.densNiim + '</span><button data-a="densN" data-d="1" aria-label="Mais escura">+</button></div></div>' +
+          (larga ? '<div class="aviso warn">A B1 imprime até 50 mm de largura. Etiquetas de ' + esc(tamPad.replace('x', '×')) + ' mm saem reduzidas: em Impressão, escolha 40×30 ou 50×30 (o rolo da B1).</div>' : '')
+        : '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Espaço entre etiquetas</span><span class="t2">medida do vão no rolo (TSPL)</span></span><div class="step"><button data-a="gap" data-d="-1" aria-label="Diminuir espaço">−</button><span class="v">' + c.gap + ' mm</span><button data-a="gap" data-d="1" aria-label="Aumentar espaço">+</button></div></div>' +
+          '<label class="card linha"><span class="tx"><span class="t1">Inverter preto e branco</span><span class="t2">Use se o teste sair com o fundo preto</span></span><input type="checkbox" data-a="inverter" style="width:24px;height:24px;accent-color:var(--green)"' + (c.inverter ? ' checked' : '') + '></label>') +
       '<button class="btn peq" data-a="testeImp">' + I.impressora + 'Imprimir teste (' + esc(S.config().ajustes.tamanhoPadrao.replace('x', '×')) + ' mm)</button>';
   }
   const acoesImpressora = {
     escolherImp: () => escolherImpressora(() => atualizar()),
     lingua: (b) => { BtPrinter.salvar({ linguagem: b.dataset.v }); atualizar(); },
     gap: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ gap: Math.max(0, Math.min(10, c.gap + Number(b.dataset.d))) }); atualizar(); },
+    densN: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ densNiim: Math.max(1, Math.min(5, c.densNiim + Number(b.dataset.d))) }); atualizar(); },
     inverter: (el) => { BtPrinter.salvar({ inverter: !BtPrinter.config().inverter }); atualizar(); },
     testeImp: async (b) => {
       const tam = S.config().ajustes.tamanhoPadrao, agora = new Date();

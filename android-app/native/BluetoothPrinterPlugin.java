@@ -22,6 +22,8 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.util.Set;
@@ -122,6 +124,118 @@ public class BluetoothPrinterPlugin extends Plugin {
         }).start();
     }
 
+    // ---------- sessão de mão dupla (impressoras que respondem, como NIIMBOT) ----------
+    private BluetoothSocket sessao = null;
+
+    private void fecharSessao() {
+        if (sessao != null) { try { sessao.close(); } catch (Exception ignorado) { } }
+        sessao = null;
+    }
+
+    @PluginMethod
+    public void abrir(final PluginCall call) {
+        if (precisaPermissao()) { requestPermissionForAlias("bluetooth", call, "aposPermissao"); return; }
+        final String endereco = call.getString("endereco");
+        final BluetoothAdapter a = adaptador();
+        if (endereco == null) { call.reject("Falta a impressora"); return; }
+        if (a == null) { call.reject("SEM_BLUETOOTH"); return; }
+        if (!a.isEnabled()) { call.reject("BLUETOOTH_DESLIGADO"); return; }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                synchronized (BluetoothPrinterPlugin.this) {
+                    fecharSessao();
+                    try {
+                        try { a.cancelDiscovery(); } catch (SecurityException ignorado) { }
+                        sessao = conectar(a.getRemoteDevice(endereco));
+                        call.resolve();
+                    } catch (SecurityException e) {
+                        call.reject("PERMISSAO");
+                    } catch (Exception e) {
+                        fecharSessao();
+                        call.reject("CONEXAO: " + e.getMessage());
+                    }
+                }
+            }
+        }).start();
+    }
+
+    /** Envia bytes pela sessão aberta (em pedaços, com pausa curta para não estourar o buffer da impressora). */
+    @PluginMethod
+    public void enviar(final PluginCall call) {
+        final String dados = call.getString("dados");
+        final int pausa = call.getInt("pausa", 0);
+        if (dados == null) { call.reject("Faltam dados"); return; }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                synchronized (BluetoothPrinterPlugin.this) {
+                    if (sessao == null) { call.reject("CONEXAO: sessão fechada"); return; }
+                    try {
+                        byte[] b = Base64.decode(dados, Base64.DEFAULT);
+                        OutputStream out = sessao.getOutputStream();
+                        int pos = 0;
+                        while (pos < b.length) {
+                            int n = Math.min(512, b.length - pos);
+                            out.write(b, pos, n);
+                            out.flush();
+                            pos += n;
+                            if (pausa > 0 && pos < b.length) Thread.sleep(pausa);
+                        }
+                        call.resolve();
+                    } catch (Exception e) {
+                        fecharSessao();
+                        call.reject("CONEXAO: " + e.getMessage());
+                    }
+                }
+            }
+        }).start();
+    }
+
+    /** Lê o que a impressora mandar dentro de "ms" milissegundos (para assim que fica 40 ms em silêncio depois de chegar algo). */
+    @PluginMethod
+    public void receber(final PluginCall call) {
+        final int ms = call.getInt("ms", 1000);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                synchronized (BluetoothPrinterPlugin.this) {
+                    if (sessao == null) { call.reject("CONEXAO: sessão fechada"); return; }
+                    try {
+                        InputStream in = sessao.getInputStream();
+                        ByteArrayOutputStream acc = new ByteArrayOutputStream();
+                        long fim = System.currentTimeMillis() + ms;
+                        long ultimo = 0;
+                        byte[] buf = new byte[1024];
+                        while (System.currentTimeMillis() < fim) {
+                            int disp = in.available();
+                            if (disp > 0) {
+                                int n = in.read(buf, 0, Math.min(buf.length, disp));
+                                if (n > 0) { acc.write(buf, 0, n); ultimo = System.currentTimeMillis(); }
+                            } else if (ultimo > 0 && System.currentTimeMillis() - ultimo > 40) {
+                                break;
+                            } else {
+                                Thread.sleep(5);
+                            }
+                        }
+                        JSObject r = new JSObject();
+                        r.put("dados", Base64.encodeToString(acc.toByteArray(), Base64.NO_WRAP));
+                        call.resolve(r);
+                    } catch (Exception e) {
+                        fecharSessao();
+                        call.reject("CONEXAO: " + e.getMessage());
+                    }
+                }
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void fechar(PluginCall call) {
+        synchronized (this) { fecharSessao(); }
+        call.resolve();
+    }
+
     private BluetoothSocket conectar(BluetoothDevice d) throws Exception {
         try {
             BluetoothSocket s = d.createRfcommSocketToServiceRecord(SPP);
@@ -177,6 +291,7 @@ public class BluetoothPrinterPlugin extends Plugin {
             return;
         }
         if ("imprimir".equals(call.getMethodName())) imprimir(call);
+        else if ("abrir".equals(call.getMethodName())) abrir(call);
         else listar(call);
     }
 }
