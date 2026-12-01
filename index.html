@@ -2066,9 +2066,27 @@ const BtPrinter = (() => {
     return baixar(nome, blob, mime) ? 'ok' : 'erro';
   }
   const ehCelular = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  // ---------- impressora do computador (spooler do Windows/Mac) ----------
+  const KEY_PC = 'etiquetas-producao.pc';
+  function pcConfig() { let c = {}; try { c = JSON.parse(localStorage.getItem(KEY_PC) || '{}') || {}; } catch (e) { c = {}; } return Object.assign({ sempre: false }, c); }
+  function pcSalvar(p) { const c = Object.assign(pcConfig(), p); try { localStorage.setItem(KEY_PC, JSON.stringify(c)); } catch (e) { /* ok */ } return c; }
+  const ehComputador = () => !temBt() && !ehCelular() && !downloads;
+  // Manda as etiquetas para a janela de impressão do navegador, que entrega ao spooler do sistema.
+  function imprimirSpooler(dados, tam, n) {
+    const t = S.TAMANHOS.find((x) => x.k === tam);
+    const url = etiquetaCanvas(dados, tam).toDataURL('image/png');
+    prepararImpressao(new Array(n).fill('<img alt="" src="' + url + '" style="width:' + t.w + 'mm;height:' + t.h + 'mm">').join(''), 'size:' + t.w + 'mm ' + t.h + 'mm;margin:0');
+    let confirmou = false;
+    const depois = () => { if (confirmou) return; confirmou = true; window.removeEventListener('afterprint', depois); confirmarImpressao(n, tam, false); };
+    window.addEventListener('afterprint', depois);
+    try { window.print(); } catch (e) { toast('Não foi possível abrir a impressão neste navegador.'); }
+    setTimeout(depois, 1500);
+  }
+
   async function imprimirEtiquetas(dados, tam, n, botao, semBt) {
     const t = S.TAMANHOS.find((x) => x.k === tam);
     if (temBt() && !semBt) return imprimirBluetooth(dados, tam, n, botao);
+    if (ehComputador() && pcConfig().sempre && !semBt) return imprimirSpooler(dados, tam, n);
     const cv = etiquetaCanvas(dados, tam);
     if (downloads) {
       if (botao) { botao.disabled = true; botao.textContent = 'Gerando PDF…'; }
@@ -2077,6 +2095,25 @@ const BtPrinter = (() => {
       if (botao) atualizar();
       if (r !== 'ok') { if (r === 'recusado') toast('PDF não salvo.'); return; }
       confirmarImpressao(n, tam, true);
+      return;
+    }
+    if (ehComputador()) {
+      modal('<h3>Como imprimir?</h3><p>' + plural(n, 'etiqueta', 'etiquetas') + ' de ' + t.w + '×' + t.h + ' mm.</p>' +
+        '<button class="btn" data-m="pc">' + I.impressora + 'Imprimir na impressora do computador</button>' +
+        '<label class="card linha" style="padding:10px 14px"><span class="tx"><span class="t1">Usar sempre a impressora deste computador</span><span class="t2">Pula esta pergunta da próxima vez</span></span><input type="checkbox" id="pc-sempre" style="width:22px;height:22px;accent-color:var(--green)"></label>' +
+        '<button class="btn sec2" data-m="pdf">' + I.share + 'Baixar PDF</button>' +
+        '<p class="dica">Na janela de impressão, escolha a sua impressora, <b>Margens: Nenhuma</b> e <b>Escala: 100%</b>. Veja o passo a passo em Ajustes › Impressora do computador.</p>' +
+        '<button class="lnk" data-m="nao">Cancelar</button>', {
+        nao: fecharModal,
+        pc: () => { if ($('#pc-sempre') && $('#pc-sempre').checked) pcSalvar({ sempre: true }); fecharModal(); imprimirSpooler(dados, tam, n); },
+        pdf: async (b) => {
+          b.disabled = true; b.textContent = 'Gerando PDF…';
+          const bytes = Pdf.gerar([cv], Array.from({ length: n }, () => ({ img: 0, wMm: t.w, hMm: t.h })), 0.95);
+          const r = await salvarArquivo('etiquetas-' + nomeArquivo(dados.produtoNome) + '-' + nomeArquivo(dados.lote) + '.pdf', bytes);
+          fecharModal();
+          if (r === 'ok') confirmarImpressao(n, tam, true); else if (r === 'recusado') toast('PDF não salvo.'); else toast('Não foi possível gerar o arquivo.');
+        }
+      });
       return;
     }
     modal('<h3>Como imprimir?</h3><p>' + plural(n, 'etiqueta', 'etiquetas') + ' de ' + t.w + '×' + t.h + ' mm.</p>' +
@@ -2190,6 +2227,19 @@ const BtPrinter = (() => {
       pick: (b) => usarImpressora(lista[Number(b.dataset.i)], depois)
     });
   }
+  function impressoraPcHtml() {
+    if (!ehComputador()) return '';
+    const c = pcConfig();
+    return '<h2 style="margin:14px 0 0;font-size:17px">Impressora do computador</h2>' +
+      '<label class="card linha"><span class="tx"><span class="t1">Imprimir direto na impressora deste computador</span><span class="t2">' + (c.sempre ? 'Ligado: Imprimir abre a impressão do Windows/Mac na hora' : 'Desligado: o app pergunta entre impressora e PDF') + '</span></span><input type="checkbox" data-a="pcSempre" style="width:24px;height:24px;accent-color:var(--green)"' + (c.sempre ? ' checked' : '') + '></label>' +
+      '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Passo a passo (NIIMBOT B1 e outras térmicas)</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
+      '<li>Instale o <b>driver da impressora</b> no computador (para a NIIMBOT B1: site da NIIMBOT › Download › driver do Windows/Mac) e ligue a impressora pelo <b>cabo USB</b> ou pareie pelo Bluetooth do computador.</li>' +
+      '<li>Em <b>Impressoras e scanners</b> do Windows, abra a impressora › <b>Preferências de impressão</b> e escolha o papel <b>50 × 30 mm</b> (o mesmo tamanho escolhido no app). Se puder, deixe ela como <b>impressora padrão</b>.</li>' +
+      '<li>No app, toque em <b>Imprimir</b> › <b>Imprimir na impressora do computador</b>.</li>' +
+      '<li>Na janela de impressão: <b>Destino</b> = sua impressora, <b>Margens: Nenhuma</b>, <b>Escala: 100%</b> (ou Padrão), desmarque <b>Cabeçalhos e rodapés</b>. O Chrome lembra dessas escolhas.</li>' +
+      '<li>Confira se saiu uma etiqueta por página e confirme no app.</li></ol>' +
+      '<p class="dica" style="margin:10px 0 0">Quer pular até a janela de impressão? Crie um atalho do Chrome com <code>--kiosk-printing</code> no final do destino: ele imprime direto na impressora padrão.</p></details>';
+  }
   function impressoraBtHtml() {
     if (!temBt()) return '';
     const c = BtPrinter.config();
@@ -2231,6 +2281,7 @@ const BtPrinter = (() => {
     densN: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ densNiim: Math.max(1, Math.min(5, c.densNiim + Number(b.dataset.d))) }); atualizar(); },
     inverter: (el) => { BtPrinter.salvar({ inverter: !BtPrinter.config().inverter }); atualizar(); },
     testeImp: (b) => imprimirTeste(b),
+    pcSempre: () => { pcSalvar({ sempre: !pcConfig().sempre }); atualizar(); },
     diagImp: () => copiarDiagnostico()
   };
   function prepararImpressao(conteudo, pageCss) {
@@ -2626,7 +2677,7 @@ const BtPrinter = (() => {
   };
 
   function ajustesResponsavel() {
-    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() + impressoraBtHtml() +
+    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() + impressoraBtHtml() + impressoraPcHtml() +
       '<p class="dica" style="margin:0">Produtos, ajustes e equipe são cuidados pelos administradores.</p>' +
       '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como imprimir na impressora térmica</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.5;font-size:14px">' +
       '<li>Toque em <b>Imprimir</b> e escolha <b>Enviar PDF para o app da impressora</b>.</li><li>Escolha o app da sua impressora e imprima.</li><li>Volte aqui e confirme quantas etiquetas saíram.</li></ol></details></div>';
@@ -2648,7 +2699,7 @@ const BtPrinter = (() => {
       (S.perfil ? '<h2 style="margin:14px 0 0;font-size:17px">Equipe e acessos</h2><a class="card linha" href="#/equipe" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Cadastrar e gerenciar a equipe</span><span class="t2">' + plural(S.usuarios().filter((u) => u.ativo !== false).length, 'pessoa ativa', 'pessoas ativas') + ' · administradores e responsáveis</span></span>' + I.seta + '</a>' : ('<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
       (a.responsaveis.length ? a.responsaveis.map((r, i) => '<button class="chip" data-a="tirarResp" data-i="' + i + '" aria-label="Remover ' + esc(r) + '">' + esc(r) + ' ✕</button>').join('') : '<span class="dica">Ninguém cadastrado. Os nomes usados nas etiquetas entram aqui sozinhos.</span>') +
       '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>')) +
-      impressoraBtHtml() +
+      impressoraBtHtml() + impressoraPcHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Impressão</h2>' +
       '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho padrão">' +
       S.TAMANHOS.map((x) => '<button data-a="tamPad" data-v="' + x.k + '" aria-pressed="' + (x.k === a.tamanhoPadrao) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
