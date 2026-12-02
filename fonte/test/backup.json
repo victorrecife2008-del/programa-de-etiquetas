@@ -1,0 +1,230 @@
+{
+ "app": "etiquetas-producao",
+ "versao": 2,
+ "exportadoEm": "2026-12-02T16:54:37.386Z",
+ "dados": {
+  "config": {
+   "ajustes": {
+    "nome": "Restaurante Teste",
+    "cnpj": "12.345.678/0001-99",
+    "responsaveis": [
+     "Ana Melo"
+    ],
+    "tamanhoPadrao": "60x40",
+    "impressora": "",
+    "lembreteBackup": "semanal",
+    "temp": {
+     "r": "0 °C a 4 °C",
+     "c": "−18 °C ou menos",
+     "a": "Temperatura ambiente"
+    }
+   },
+   "categorias": [
+    "Carnes",
+    "Guarnições",
+    "Molhos",
+    "Sobremesas"
+   ],
+   "exemplo": true,
+   "ultimoBackup": "2026-12-02T16:54:37.386Z",
+   "relatorioEmail": {
+    "ativo": true,
+    "destinatarios": [],
+    "hora": 22,
+    "pedidoEnvio": null
+   },
+   "unidades": []
+  },
+  "produtos": [
+   {
+    "id": "mx6d8nmhzdv9ob",
+    "nome": "Frango desfiado",
+    "categoria": "Carnes",
+    "dias": {
+     "r": 3,
+     "c": 30,
+     "a": 0
+    },
+    "alergenicos": [],
+    "maisUsados": true,
+    "arquivado": false
+   },
+   {
+    "id": "mx6d8nmiaff5mi",
+    "nome": "Feijão cozido",
+    "categoria": "Guarnições",
+    "dias": {
+     "r": 3,
+     "c": 30,
+     "a": 0
+    },
+    "alergenicos": [],
+    "maisUsados": true,
+    "arquivado": false
+   },
+   {
+    "id": "mx6d8nmi6qcdit",
+    "nome": "Molho de tomate",
+    "categoria": "Molhos",
+    "dias": {
+     "r": 5,
+     "c": 60,
+     "a": 0
+    },
+    "alergenicos": [],
+    "maisUsados": true,
+    "arquivado": false
+   },
+   {
+    "id": "mx6d8nmi7m0zt7",
+    "nome": "Farofa pronta",
+    "categoria": "Guarnições",
+    "dias": {
+     "r": 0,
+     "c": 0,
+     "a": 7
+    },
+    "alergenicos": [
+     "Glúten"
+    ],
+    "maisUsados": true,
+    "arquivado": false
+   },
+   {
+    "id": "mx6d8nmiftl51y",
+    "nome": "Arroz branco",
+    "categoria": "Guarnições",
+    "dias": {
+     "r": 3,
+     "c": 30,
+     "a": 0
+    },
+    "alergenicos": [],
+    "maisUsados": false,
+    "arquivado": false
+   },
+   {
+    "id": "mx6d8nmi26adfm",
+    "nome": "Molho branco",
+    "categoria": "Molhos",
+    "dias": {
+     "r": 3,
+     "c": 0,
+     "a": 0
+    },
+    "alergenicos": [
+     "Leite",
+     "Glúten"
+    ],
+    "maisUsados": false,
+    "arquivado": false
+   },
+   {
+    "id": "mx6d8nmi97my8r",
+    "nome": "Carne moída refogada",
+    "categoria": "Carnes",
+    "dias": {
+     "r": 3,
+     "c": 30,
+     "a": 0
+    },
+    "alergenicos": [],
+    "maisUsados": false,
+    "arquivado": false
+   },
+   {
+    "id": "mx6d8nmi6o97cy",
+    "nome": "Pudim",
+    "categoria": "Sobremesas",
+    "dias": {
+     "r": 3,
+     "c": 0,
+     "a": 0
+    },
+    "alergenicos": [
+     "Leite",
+     "Ovo"
+    ],
+    "maisUsados": false,
+    "arquivado": false
+   },
+   {
+    "id": "mx6d8p1tj5cecn",
+    "nome": "Lasanha bolonhesa",
+    "categoria": "Carnes",
+    "dias": {
+     "r": 2,
+     "c": 0,
+     "a": 0
+    },
+    "alergenicos": [
+     "Glúten",
+     "Leite"
+    ],
+    "maisUsados": false,
+    "arquivado": false,
+    "codigos": []
+   }
+  ],
+  "lancamentos": [
+   {
+    "reimpressoes": [
+     {
+      "em": "2026-12-02T16:54:36.978Z",
+      "n": 1
+     }
+    ],
+    "alergenicos": [],
+    "status": "ok",
+    "id": "mx6d8piy6crzpv",
+    "criadoEm": "2026-12-02T16:54:28.079Z",
+    "produtoId": "mx6d8nmhzdv9ob",
+    "produtoNome": "Frango desfiado",
+    "cons": "r",
+    "dias": 3,
+    "padrao": true,
+    "manipulacao": "2026-12-02T16:54:25.061Z",
+    "validade": "2026-12-05T16:54:25.061Z",
+    "dia": "2026-12-02",
+    "validadeDia": "2026-12-05",
+    "lote": "L021226-01",
+    "responsavel": "Ana Melo",
+    "qtdProd": 1.5,
+    "unidade": "kg",
+    "porcoes": 3,
+    "porcoesPorEtq": 1,
+    "etiquetas": 4,
+    "tamanho": "60x40",
+    "registradoPor": ""
+   },
+   {
+    "reimpressoes": [],
+    "alergenicos": [],
+    "status": "cancelado",
+    "id": "mx6d8rl4grocmf",
+    "criadoEm": "2026-12-02T16:54:31.516Z",
+    "produtoId": "mx6d8nmiaff5mi",
+    "produtoNome": "Feijão cozido",
+    "cons": "c",
+    "dias": 30,
+    "padrao": true,
+    "manipulacao": "2026-12-02T16:54:28.129Z",
+    "validade": "2027-01-01T16:54:28.129Z",
+    "dia": "2026-12-02",
+    "validadeDia": "2027-01-01",
+    "lote": "L021226-02",
+    "responsavel": "Ana Melo",
+    "qtdProd": 2.5,
+    "unidade": "kg",
+    "porcoes": 40,
+    "porcoesPorEtq": 1,
+    "etiquetas": 1,
+    "tamanho": "60x40",
+    "registradoPor": "",
+    "motivo": "quantidade digitada errada",
+    "canceladoEm": "2026-12-02T16:54:34.995Z",
+    "canceladoPor": "Ana Melo"
+   }
+  ]
+ }
+}

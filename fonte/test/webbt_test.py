@@ -1,0 +1,63 @@
+import asyncio, pathlib, sys
+from playwright.async_api import async_playwright
+URL='http://localhost:8765/'
+falhas=[]
+def check(c,m):
+    print(('OK   ' if c else 'FALHA')+' '+m)
+    if not c: falhas.append(m)
+async def main():
+    async with async_playwright() as p:
+        b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+        ctx=await b.new_context(viewport={'width':1280,'height':800})
+        await ctx.add_init_script('window.__SEED = ' + pathlib.Path('test/seed.json').read_text(encoding='utf-8') + ';')
+        await ctx.add_init_script(path='test/firebase_mock.js')
+        await ctx.add_init_script(path='test/webbt_mock.js')
+        await ctx.add_init_script('window.__prints = 0; window.print = () => { window.__prints++; window.dispatchEvent(new Event("afterprint")); };')
+        await ctx.route('**/fonts.g*/**', lambda r: r.abort())
+        pg=await ctx.new_page(); erros=[]; pg.on('pageerror', lambda e: erros.append(str(e)))
+        await pg.goto(URL); await pg.wait_for_selector('#l-email')
+        await pg.fill('#l-email','victorrecife2008@gmail.com'); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
+        await pg.get_by_text('Olá, Victor').first.wait_for()
+        # Ajustes: duas abas
+        await pg.click('.nav a:has-text("Ajustes")'); await pg.get_by_text('Impressora do computador').first.wait_for()
+        check(await pg.locator('[data-a=abaPc]').count()==2, 'Ajustes tem as abas Spooler do Windows e Bluetooth NIIMBOT')
+        await pg.click('[data-a=abaPc][data-v=bt]'); await pg.click('[data-a=webConectar]')
+        await pg.get_by_text('Conectada pelo Bluetooth do computador').first.wait_for()
+        check(await pg.evaluate("window.__store.get('config/app').ajustes.tamanhoPadrao")=='50x30', 'ao conectar a B1, tamanho vira 50x30')
+        await pg.click('[data-a=webDens][data-d="1"]')
+        await pg.click('[data-a=pcSempre][data-v=bt]')
+        await pg.screenshot(path='test/shots/ajustes-pc-bt.png', full_page=True)
+        await pg.click('[data-a=webTeste]'); await pg.get_by_text('Teste enviado').first.wait_for()
+        cmds = await pg.evaluate("window.__web.pacotes.filter(x=>x.cmd!==0x84&&x.cmd!==0x85).map(x=>x.cmd)")
+        check(cmds[:7]==[0x21,0x23,0x01,0x03,0x13,0xe3,0xa3] and cmds[-1]==0xf3, 'teste pelo Bluetooth do computador com a sequência da B1')
+        check(await pg.evaluate("window.__web.pacotes.find(x=>x.cmd===0x21).d[0]")==4, 'intensidade 4')
+        linhas = await pg.evaluate("window.__web.pacotes.filter(x=>x.cmd===0x85).length")
+        check(linhas > 20, f'{linhas} linhas de imagem enviadas, cada uma num pacote inteiro')
+        # produção com "sempre bluetooth"
+        await pg.evaluate('window.__web.pacotes = []')
+        await pg.click('.nav a:has-text("Início")'); await pg.click('.lst-item:has-text("Frango desfiado")')
+        await pg.fill('#qtd','2'); await pg.fill('#porcoes', '8'); await pg.fill('#por-etq', '1'); await pg.fill('#etq-n','3'); await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa')
+        await pg.click('[data-a=imprimir]'); await pg.get_by_text('As etiquetas saíram certas?').first.wait_for()
+        st = await pg.evaluate("window.__web.pacotes.find(x=>x.cmd===0x01).d")
+        check(((st[0]<<8)|st[1])==3 and await pg.evaluate('window.__prints')==0, 'Imprimir vai direto pelo Bluetooth (3 cópias), sem spooler')
+        await pg.click('[data-m=sim]'); await pg.get_by_text('registrados no relatório').first.wait_for()
+        # troca para spooler pela aba
+        await pg.click('.nav a:has-text("Ajustes")'); await pg.click('[data-a=abaPc][data-v=spooler]'); await pg.click('[data-a=pcSempre][data-v=spooler]')
+        await pg.click('.nav a:has-text("Início")'); await pg.click('.lst-item:has-text("Frango desfiado")')
+        await pg.fill('#qtd','1'); await pg.fill('#porcoes', '4'); await pg.fill('#por-etq', '1'); await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa')
+        await pg.click('[data-a=imprimir]'); await pg.get_by_text('As etiquetas saíram certas?').first.wait_for()
+        check(await pg.evaluate('window.__prints')==1, 'aba Spooler: Imprimir vai para o spooler do Windows')
+        await pg.click('[data-m=sim]')
+        # sem lembrar: pergunta com as duas opções
+        await pg.click('.nav a:has-text("Ajustes")'); await pg.click('[data-a=pcSempre][data-v=spooler]')
+        await pg.click('.nav a:has-text("Início")'); await pg.click('.lst-item:has-text("Frango desfiado")')
+        await pg.fill('#qtd','1'); await pg.fill('#porcoes', '4'); await pg.fill('#por-etq', '1'); await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa')
+        await pg.click('[data-a=imprimir]'); await pg.get_by_text('Bluetooth direto na NIIMBOT').first.wait_for()
+        check(await pg.get_by_text('Spooler do Windows (impressora do computador)').count()==1, 'pergunta mostra Spooler e Bluetooth')
+        await pg.screenshot(path='test/shots/imprimir-pc-opcoes.png')
+        await pg.evaluate('window.__web.erro = 2'); await pg.click('[data-m=bt]')
+        await pg.get_by_text('acabaram as etiquetas').first.wait_for(); check(True, 'erro da B1 explicado no computador')
+        check(await pg.locator('[data-m=spool]').count()==1, 'no erro, oferece usar o spooler')
+        check(not erros, f'sem erros: {erros}')
+        await b.close()
+asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

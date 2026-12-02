@@ -1,0 +1,46 @@
+import asyncio, pathlib, sys
+from playwright.async_api import async_playwright
+URL='http://localhost:8765/'
+falhas=[]
+def check(c,m):
+    print(('OK   ' if c else 'FALHA')+' '+m)
+    if not c: falhas.append(m)
+async def main():
+    async with async_playwright() as p:
+        b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+        ctx=await b.new_context(viewport={'width':1280,'height':800})
+        await ctx.add_init_script('window.__SEED = ' + pathlib.Path('test/seed.json').read_text(encoding='utf-8') + ';')
+        await ctx.add_init_script(path='test/firebase_mock.js')
+        await ctx.add_init_script('window.__prints = 0; window.print = () => { window.__prints++; window.dispatchEvent(new Event("afterprint")); };')
+        await ctx.route('**/fonts.g*/**', lambda r: r.abort())
+        pg=await ctx.new_page(); erros=[]; pg.on('pageerror', lambda e: erros.append(str(e)))
+        await pg.goto(URL); await pg.wait_for_selector('#l-email')
+        await pg.fill('#l-email','victorrecife2008@gmail.com'); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
+        await pg.get_by_text('Olá, Victor').first.wait_for()
+        async def produzir():
+            await pg.click('.lst-item:has-text("Frango desfiado")'); await pg.fill('#qtd','2'); await pg.fill('#porcoes', '8'); await pg.fill('#por-etq', '1'); await pg.fill('#etq-n','3')
+            await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa'); await pg.click('[data-a=tam][data-v="50x30"]'); await pg.click('[data-a=imprimir]')
+        await produzir()
+        await pg.get_by_text('Spooler do Windows (impressora do computador)').first.wait_for()
+        check(True, 'no computador, a 1ª opção é a impressora do computador')
+        await pg.check('#pc-sempre'); await pg.click('[data-m=pc]')
+        await pg.get_by_text('As etiquetas saíram certas?').first.wait_for()
+        check(await pg.evaluate('window.__prints')==1, 'abriu a impressão do sistema')
+        imgs = await pg.evaluate("[...document.querySelectorAll('#area-impressao img')].map(i=>i.style.width+'x'+i.style.height)")
+        css = await pg.evaluate("document.getElementById('estilo-pagina').textContent")
+        check(imgs==['50mmx30mm']*3 and 'size:50mm 30mm;margin:0' in css, f'3 páginas de 50x30 mm sem margem ({css})')
+        await pg.emulate_media(media='print'); await pg.pdf(path='/tmp/spooler.pdf', prefer_css_page_size=True); await pg.emulate_media(media='screen')
+        await pg.click('[data-m=sim]'); await pg.get_by_text('registrados no relatório').first.wait_for()
+        await produzir()
+        await pg.get_by_text('As etiquetas saíram certas?').first.wait_for()
+        check(await pg.evaluate('window.__prints')==2, 'com "usar sempre", vai direto para a impressão sem perguntar')
+        await pg.click('[data-m=sim]')
+        await pg.click('.nav a:has-text("Ajustes")'); await pg.get_by_text('Impressora do computador').first.wait_for()
+        check(await pg.locator('[data-a=pcSempre][data-v=spooler]').is_checked(), 'Ajustes mostra a opção ligada')
+        await pg.click('[data-a=pcSempre][data-v=spooler]'); await pg.click('summary:has-text("Passo a passo")')
+        await pg.screenshot(path='test/shots/ajustes-pc.png', full_page=True)
+        await pg.click('.nav a:has-text("Início")'); await produzir()
+        await pg.get_by_text('Spooler do Windows (impressora do computador)').first.wait_for(); check(True, 'desligando, volta a perguntar')
+        check(not erros, f'sem erros: {erros}')
+        await b.close()
+asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

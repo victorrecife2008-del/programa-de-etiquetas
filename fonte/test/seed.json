@@ -1,0 +1,9 @@
+{"config/app":{"exemplo":true,"categorias":["Carnes","Guarnições","Molhos","Sobremesas"],"ajustes":{"nome":"","cnpj":"","responsaveis":[],"tamanhoPadrao":"60x40","impressora":"","temp":{"r":"0 °C a 4 °C","c":"−18 °C ou menos","a":"Temperatura ambiente"}},"ultimoBackup":null},
+"produtos/p-frango":{"nome":"Frango desfiado","categoria":"Carnes","dias":{"r":3,"c":30,"a":0},"alergenicos":[],"maisUsados":true,"arquivado":false},
+"produtos/p-feijao":{"nome":"Feijão cozido","categoria":"Guarnições","dias":{"r":3,"c":30,"a":0},"alergenicos":[],"maisUsados":true,"arquivado":false},
+"produtos/p-molho":{"nome":"Molho de tomate","categoria":"Molhos","dias":{"r":5,"c":60,"a":0},"alergenicos":[],"maisUsados":true,"arquivado":false},
+"produtos/p-farofa":{"nome":"Farofa pronta","categoria":"Guarnições","dias":{"r":0,"c":0,"a":7},"alergenicos":["Glúten"],"maisUsados":true,"arquivado":false},
+"produtos/p-arroz":{"nome":"Arroz branco","categoria":"Guarnições","dias":{"r":3,"c":30,"a":0},"alergenicos":[],"maisUsados":false,"arquivado":false},
+"produtos/p-mbranco":{"nome":"Molho branco","categoria":"Molhos","dias":{"r":3,"c":0,"a":0},"alergenicos":["Leite","Glúten"],"maisUsados":false,"arquivado":false},
+"produtos/p-carne":{"nome":"Carne moída refogada","categoria":"Carnes","dias":{"r":3,"c":30,"a":0},"alergenicos":[],"maisUsados":false,"arquivado":false},
+"produtos/p-pudim":{"nome":"Pudim","categoria":"Sobremesas","dias":{"r":3,"c":0,"a":0},"alergenicos":["Leite","Ovo"],"maisUsados":false,"arquivado":false}}
