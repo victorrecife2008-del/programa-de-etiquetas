@@ -59,7 +59,7 @@ async def main():
         qr = await pg.evaluate("(l) => Label.qrTexto(Object.assign({}, l, {validade: new Date(l.validade)}))", ids[0])
         check(qr.endswith('#' + ids[0]['id']), 'QR das etiquetas grandes termina com o código do lançamento')
         # separação
-        await pg.click('.nav a:has-text("Transferir")'); await pg.click('[data-a=novaT]'); await pg.click('[data-m=pick]:has-text("Casa Forte")')
+        await pg.click('.nav a:has-text("Transferir")'); await pg.click('[data-a=novaT]'); await pg.click('[data-m=bipar]'); await pg.click('[data-m=pick]:has-text("Casa Forte")')
         await pg.wait_for_selector('[data-a=camera]')
         await pg.click('[data-a=camera]'); await pg.wait_for_selector('#lt-video')
         for c in ['#' + ids[0]['id'], '#' + ids[0]['id'], '#' + ids[0]['id'], '7891234567895', '7891234567895', 'Frango desfiado\nLote ' + ids[1]['lote'] + '\nVal 01/01/30 10:00']:

@@ -310,9 +310,10 @@
   function descrItem(i) {
     if (i.tipo === 'etiqueta') return 'Lote ' + i.lote + ' · val. ' + S.fmtData(new Date(i.validade), true) + (i.porcoesPorEtq ? ' · ' + plural(i.porcoesPorEtq, 'porção', 'porções') + '/etiq.' : '');
     if (i.tipo === 'insumo') return 'Insumo · código ' + i.codigo;
+    if (i.tipo === 'lista') return 'Da lista' + (i.codigo ? ' · código ' + i.codigo : '');
     return 'Item avulso' + (i.codigo ? ' · código ' + i.codigo : '');
   }
-  const unItem = (i, n) => i.tipo === 'etiqueta' ? plural(n, 'etiqueta', 'etiquetas') : i.tipo === 'insumo' ? n + ' un' : n + ' un';
+  const unItem = (i, n) => i.tipo === 'etiqueta' ? plural(n, 'etiqueta', 'etiquetas') : i.tipo === 'lista' ? S.fmtNum(n) + ' ' + String(i.unidade || 'un').toLowerCase() : n + ' un';
   // Soma uma leitura na transferência (separação). Devolve mensagem para o leitor.
   // A mesma leitura serve para transferências e para requisições/retiradas (modo 'leitura').
   const obterAlvo = (t) => (t.modo === 'leitura' ? S.requisicao(t.id) : S.transferencia(t.id)) || t;
@@ -384,13 +385,13 @@
   function planilhaTransf(t) {
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const conferida = t.status === 'recebida' || t.status === 'divergente' || Object.keys(t.recebidos || {}).length > 0;
-    const cab = ['Transferência', 'Data', 'Origem', 'CNPJ origem', 'Destino', 'CNPJ destino', 'Separado por', 'Situação', 'Tipo', 'Produto', 'Lote', 'Validade', 'Conservação', 'Porções por etiqueta', 'Quantidade enviada', 'Unidade', 'Porções enviadas', 'Código']
+    const cab = ['Transferência', 'Nota fiscal', 'Data', 'Origem', 'CNPJ origem', 'Destino', 'CNPJ destino', 'Separado por', 'Situação', 'Tipo', 'Produto', 'Lote', 'Validade', 'Conservação', 'Porções por etiqueta', 'Quantidade enviada', 'Unidade', 'Porções enviadas', 'Código']
       .concat(conferida ? ['Quantidade recebida', 'Diferença'] : []);
     const d = new Date(t.criadoEm);
     const linha = (i, env, rec) => {
-      const base = [t.numero, S.fmtData(d) + ' ' + S.fmtHora(d), t.origem, t.origemCnpj || '', t.destino, t.destinoCnpj || '', t.criadoPor, STATUS_T[t.status][0],
-        { etiqueta: 'Etiqueta de produção', insumo: 'Insumo', avulso: 'Avulso' }[i.tipo] || i.tipo, i.produtoNome, i.lote || '', i.validade ? S.fmtData(new Date(i.validade)) : '',
-        i.cons ? S.CONS[i.cons].nome : '', i.porcoesPorEtq || '', env, i.tipo === 'etiqueta' ? 'etiqueta' : 'un', i.tipo === 'etiqueta' && i.porcoesPorEtq ? env * i.porcoesPorEtq : '', i.codigo || ''];
+      const base = [t.numero, t.nf ? t.nf.numero + (t.nf.serie ? '/' + t.nf.serie : '') : '', S.fmtData(d) + ' ' + S.fmtHora(d), t.origem, t.origemCnpj || '', t.destino, t.destinoCnpj || '', t.criadoPor, STATUS_T[t.status][0],
+        { etiqueta: 'Etiqueta de produção', insumo: 'Insumo', avulso: 'Avulso', lista: 'Da lista/nota' }[i.tipo] || i.tipo, i.produtoNome, i.lote || '', i.validade ? S.fmtData(new Date(i.validade)) : '',
+        i.cons ? S.CONS[i.cons].nome : '', i.porcoesPorEtq || '', env, i.tipo === 'etiqueta' ? 'etiqueta' : (i.unidade || 'un'), i.tipo === 'etiqueta' && i.porcoesPorEtq ? env * i.porcoesPorEtq : '', i.codigo || ''];
       return conferida ? base.concat([rec, rec - env]) : base;
     };
     const rows = t.itens.map((i) => linha(i, qtdItem(i), (t.recebidos || {})[i.chave] || 0))
@@ -401,7 +402,8 @@
     const d = new Date(t.criadoEm), rc = t.recebidos || {};
     const conf = t.status === 'recebida' || t.status === 'divergente';
     let x = 'Transferência ' + t.numero + ' — ' + (t.origem ? t.origem + ' → ' : '') + t.destino + '\n' +
-      (t.origemCnpj || t.destinoCnpj ? 'CNPJ ' + (t.origemCnpj || '—') + ' → ' + (t.destinoCnpj || '—') + '\n' : '') + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · ' + (STATUS_T[t.status] || [''])[0] +
+      (t.origemCnpj || t.destinoCnpj ? 'CNPJ ' + (t.origemCnpj || '—') + ' → ' + (t.destinoCnpj || '—') + '\n' : '') +
+      (t.nf ? 'Nota fiscal ' + t.nf.numero + (t.nf.serie ? '/' + t.nf.serie : '') + '\n' : '') + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · ' + (STATUS_T[t.status] || [''])[0] +
       (t.criadoPor ? ' · separado por ' + t.criadoPor : '') + (t.recebidoPor ? ' · recebido por ' + t.recebidoPor : '') + '\n\n';
     t.itens.forEach((i) => {
       x += '• ' + i.produtoNome + ': ' + unItem(i, qtdItem(i)) + (i.tipo === 'etiqueta' ? ' (lote ' + i.lote + (i.porcoesPorEtq ? ', ' + qtdItem(i) * i.porcoesPorEtq + ' porções' : '') + ')' : '') +
@@ -431,6 +433,139 @@
   }
 
   function reqAtendida(t) { const r = t.requisicaoId && S.requisicao(t.requisicaoId); if (r && r.status !== 'atendida') { r.status = 'atendida'; S.salvarReq(r); } }
+
+  // ---------- montar transferência por lista colada ou nota fiscal (XML) ----------
+  // Vincula cada linha a um produto: código de barras, apelido aprendido, nome igual ou parecido.
+  const palavras = (t) => S.norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !/^\d+(g|kg|ml|l|un)?$/.test(w));
+  function acharProduto(nome, codigo) {
+    if (codigo) { const p = S.produtoPorCodigo(codigo); if (p) return { p, como: 'código de barras' }; }
+    const aps = S.config().apelidos || {};
+    const apel = aps[S.norm(nome)];
+    if (apel && S.produto(apel)) return { p: S.produto(apel), como: 'nome guardado' };
+    const wt = palavras(nome);
+    const chave = Object.keys(aps).find((k) => { const wk = palavras(k); return wk.length && wk.every((w) => wt.includes(w)) && S.produto(aps[k]); });
+    if (chave) return { p: S.produto(aps[chave]), como: 'nome guardado' };
+    const ps = S.produtos();
+    const igual = ps.find((p) => S.norm(p.nome) === S.norm(nome));
+    if (igual) return { p: igual, como: 'nome' };
+    const wn = palavras(nome); if (!wn.length) return null;
+    let melhor = null, nota = 0;
+    ps.forEach((p) => {
+      const wp = palavras(p.nome); if (!wp.length) return;
+      const comuns = wn.filter((w) => wp.some((x) => x === w || (w.length > 3 && (x.startsWith(w) || w.startsWith(x))))).length;
+      const sc = comuns / Math.max(wp.length, Math.min(wn.length, wp.length + 1));
+      if (sc > nota) { nota = sc; melhor = p; }
+    });
+    return nota >= 0.5 ? { p: melhor, como: 'nome parecido' } : null;
+  }
+  // "Frango desfiado 3", "3x Frango", "Arroz branco - 2 kg", "Molho;5;un"
+  function lerLinhaLista(l) {
+    let t = l.replace(/^[\s•*\-–]+/, '').trim();
+    if (!t) return null;
+    const UN = '(kg|g|l|lt|ml|un|und|unid|cx|pct|pc|fd|bd|sc|etiq|porç|porc|porções|porcoes)';
+    let qtd = null, un = '';
+    let m = t.match(new RegExp('^(\\d+(?:[.,]\\d+)?)\\s*' + UN + '?\\.?\\s*(?:x|de)?\\s+(.+)$', 'i'));
+    if (m) { qtd = m[1]; un = m[2] || ''; t = m[3]; }
+    else {
+      m = t.match(new RegExp('^(.+?)[\\s;:\\t,=–-]+(\\d+(?:[.,]\\d+)?)\\s*' + UN + '?\\.?$', 'i'));
+      if (m) { t = m[1]; qtd = m[2]; un = m[3] || ''; }
+    }
+    t = t.replace(/[;:\t,–-]+$/, '').trim();
+    const n = qtd != null ? Number(String(qtd).replace(',', '.')) : 1;
+    return { texto: t, qtd: n > 0 ? n : 1, unidade: (un || 'un').toLowerCase() };
+  }
+  // Tela de conferência comum (lista e nota): cada linha com o produto achado e a quantidade.
+  function conferirVinculos(titulo, linhas, info, aoCriar) {
+    const ps = S.produtos();
+    const html = () => '<h3>' + esc(titulo) + '</h3>' + (info ? '<p class="dica" style="margin:0">' + info + '</p>' : '') +
+      '<div style="display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto">' + linhas.map((l, i) =>
+        '<div class="card" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px' + (l.produtoId ? '' : ';border-left:4px solid #B3261E') + '"><span style="font-size:13px"><b>' + esc(l.texto) + '</b>' + (l.codigo ? ' <span class="dica">· ' + esc(l.codigo) + '</span>' : '') + (l.como ? ' <span class="dica">· por ' + esc(l.como) + '</span>' : '') + '</span>' +
+        '<div style="display:flex;gap:6px"><select class="inp" data-vp="' + i + '" style="flex:1;min-width:0;height:40px;font-size:14px"><option value="">' + (l.produtoId ? '—' : 'Escolha o produto…') + '</option><option value="_avulso"' + (l.produtoId === '_avulso' ? ' selected' : '') + '>Sem produto (usar o nome da lista)</option>' +
+        ps.map((p) => '<option value="' + p.id + '"' + (l.produtoId === p.id ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select>' +
+        '<input class="inp" data-vq="' + i + '" inputmode="decimal" value="' + esc(String(l.qtd).replace('.', ',')) + '" style="width:70px;height:40px;text-align:right" aria-label="Quantidade"><span class="dica" style="align-self:center;min-width:22px">' + esc(l.unidade) + '</span></div></div>').join('') + '</div>' +
+      '<p class="dica" style="margin:0">' + linhas.filter((l) => l.produtoId && l.produtoId !== '_avulso').length + ' de ' + linhas.length + ' vinculados. As escolhas feitas aqui ficam guardadas para as próximas listas.</p>' +
+      '<button class="btn" data-m="criar">Criar transferência</button><button class="lnk" data-m="nao">Cancelar</button>';
+    const abrir = () => modal(html(), {
+      nao: fecharModal,
+      change: (el) => {
+        if (el.dataset.vp != null) { const l = linhas[Number(el.dataset.vp)]; l.produtoId = el.value; l.como = el.value ? 'escolha' : ''; l.escolhido = !!el.value && el.value !== '_avulso'; abrir(); }
+        if (el.dataset.vq != null) { const v = Number(el.value.replace(',', '.')); if (v > 0) linhas[Number(el.dataset.vq)].qtd = v; }
+      },
+      criar: () => {
+        const falta = linhas.filter((l) => !l.produtoId).length;
+        if (falta) { toast(plural(falta, 'linha está', 'linhas estão') + ' sem produto. Escolha um ou "Sem produto".'); return; }
+        // aprende os nomes escolhidos à mão (só administrador grava os ajustes)
+        if (S.ehAdmin) {
+          const ap = S.config().apelidos = S.config().apelidos || {};
+          let mudou = false;
+          linhas.forEach((l) => { if (l.escolhido) { ap[S.norm(l.texto)] = l.produtoId; mudou = true; } });
+          if (mudou) S.salvarConfig();
+        }
+        fecharModal();
+        aoCriar(linhas.map((l) => {
+          const p = l.produtoId && l.produtoId !== '_avulso' ? S.produto(l.produtoId) : null;
+          return { nome: p ? p.nome : l.texto, produtoId: p ? p.id : '', qtd: l.qtd, unidade: l.unidade, codigo: l.codigo || '', textoOriginal: l.texto };
+        }));
+      }
+    });
+    abrir();
+  }
+  function colarLista(txt, erro) {
+    modal('<h3>Colar uma lista</h3><p class="dica" style="margin:0">Uma linha por item, com a quantidade no começo ou no fim. Ex.: <i>Frango desfiado 3</i> · <i>2 kg Arroz branco</i>.</p>' +
+      '<textarea id="ls-txt" class="inp" style="height:200px;padding:10px;font-size:14px" placeholder="Frango desfiado 3\nArroz branco 2 kg\nMolho de tomate 5">' + esc(txt || '') + '</textarea>' +
+      (erro ? '<div class="msg-erro" role="alert">' + esc(erro) + '</div>' : '') +
+      '<button class="btn" data-m="ok">Vincular aos produtos</button><button class="lnk" data-m="nao">Cancelar</button>', {
+      nao: fecharModal,
+      ok: (b, m) => {
+        const bruto = $('#ls-txt', m).value;
+        const linhas = bruto.split(/\r?\n/).map(lerLinhaLista).filter(Boolean);
+        if (!linhas.length) { colarLista(bruto, 'Cole pelo menos uma linha.'); return; }
+        linhas.forEach((l) => { const r = acharProduto(l.texto, ''); if (r) { l.produtoId = r.p.id; l.como = r.como; } });
+        escolherDestino((destino) => conferirVinculos('Conferir a lista → ' + destino, linhas, '', (pedido) => {
+          const t = S.novaTransf(destino);
+          t.pedido = pedido; t.origemLista = true; S.salvarTransf(t);
+          ir('#/transf/' + t.id); toast('Transferência criada com ' + plural(pedido.length, 'item', 'itens') + '.');
+        }));
+      }
+    });
+  }
+  // NF-e: lê o XML (emitente, destinatário, número, itens com código de barras, nome, quantidade e unidade)
+  function lerNfe(xml) {
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    if (doc.getElementsByTagName('parsererror').length) return null;
+    const tag = (el, n) => { const x = el && el.getElementsByTagName(n)[0]; return x ? x.textContent.trim() : ''; };
+    const inf = doc.getElementsByTagName('infNFe')[0];
+    if (!inf) return null;
+    const emit = inf.getElementsByTagName('emit')[0], dest = inf.getElementsByTagName('dest')[0], ide = inf.getElementsByTagName('ide')[0];
+    const itens = Array.from(inf.getElementsByTagName('det')).map((d) => {
+      const pr = d.getElementsByTagName('prod')[0];
+      const ean = [tag(pr, 'cEAN'), tag(pr, 'cEANTrib')].find((c) => c && /^\d{8,14}$/.test(c)) || '';
+      return { texto: tag(pr, 'xProd'), codigo: ean, cProd: tag(pr, 'cProd'), qtd: Number(tag(pr, 'qCom')) || 1, unidade: (tag(pr, 'uCom') || 'un').toLowerCase() };
+    });
+    return { numero: tag(ide, 'nNF'), serie: tag(ide, 'serie'), chave: (inf.getAttribute('Id') || '').replace(/^NFe/, ''),
+      emitCnpj: tag(emit, 'CNPJ'), emitNome: tag(emit, 'xFant') || tag(emit, 'xNome'), destCnpj: tag(dest, 'CNPJ'), destNome: tag(dest, 'xFant') || tag(dest, 'xNome'),
+      data: tag(ide, 'dhEmi') || tag(ide, 'dEmi'), itens };
+  }
+  function importarNfe(xml, nomeArq) {
+    const nf = lerNfe(xml);
+    if (!nf || !nf.itens.length) { modal('<h3>Nota fiscal</h3><p>Não consegui ler esse arquivo. Use o <b>XML da NF-e</b> (o arquivo .xml que o emissor gera ou que chega por e-mail), não o PDF.</p><button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal }); return; }
+    const dig = (c) => String(c || '').replace(/\D/g, '');
+    const porCnpj = (c) => S.lojas().find((l) => dig(l.cnpj) && dig(l.cnpj) === dig(c)) || null;
+    const orig = porCnpj(nf.emitCnpj), dest = porCnpj(nf.destCnpj);
+    const linhas = nf.itens.map((i) => { const r = acharProduto(i.texto, i.codigo); return Object.assign({}, i, r ? { produtoId: r.p.id, como: r.como } : {}); });
+    const seguir = (destino) => conferirVinculos('NF ' + nf.numero + ' → ' + destino, linhas,
+      'Emitente: ' + esc(nf.emitNome || nf.emitCnpj) + (orig ? ' (' + esc(orig.nome) + ')' : '') + '<br>Destinatário: ' + esc(nf.destNome || nf.destCnpj) + (dest ? ' (' + esc(dest.nome) + ')' : ''),
+      (pedido) => {
+        const t = S.novaTransf(destino);
+        if (orig) { t.origem = orig.nome; t.origemCnpj = orig.cnpj; }
+        t.pedido = pedido;
+        t.nf = { numero: nf.numero, serie: nf.serie, chave: nf.chave, emitCnpj: nf.emitCnpj, destCnpj: nf.destCnpj, data: nf.data, arquivo: nomeArq || '' };
+        S.salvarTransf(t); ir('#/transf/' + t.id); toast('Transferência criada pela NF ' + nf.numero + '.');
+      });
+    if (dest) seguir(dest.nome);
+    else escolherDestino(seguir);
+  }
+
   VIEWS.transf = (r) => (r.arg ? viewTransf(r.arg) : viewListaTransf());
   function viewListaTransf() {
     const todas = S.transferencias();
@@ -457,7 +592,21 @@
     if (!lista.length) html += '<div class="sec"><div class="vazio">' + (ui.transfLoja ? 'Nenhuma transferência de ' + esc(ui.transfLoja) + '.' : 'Nenhuma transferência ainda.') + '</div></div>';
     return { html, aba: 'transf', acoes: {
       lojaT: (b) => { ui.transfLoja = b.dataset.v; atualizar(); },
-      novaT: () => escolherDestino((destino) => { const t = S.novaTransf(destino); ir('#/transf/' + t.id); })
+      novaT: () => modal('<h3>Nova transferência</h3><p class="dica" style="margin:0">Como você quer montar a lista do que vai?</p>' +
+        '<button class="btn" data-m="bipar">' + I.camera + 'Bipar os itens</button>' +
+        '<button class="btn sec2" data-m="lista">Colar uma lista (bloco de notas)</button>' +
+        '<label class="btn sec2" style="cursor:pointer">Importar nota fiscal (XML)<input id="nf-arq" type="file" accept=".xml,text/xml,application/xml" style="display:none"></label>' +
+        '<button class="lnk" data-m="nao">Cancelar</button>', {
+        nao: fecharModal,
+        bipar: () => escolherDestino((destino) => { const t = S.novaTransf(destino); ir('#/transf/' + t.id); }),
+        lista: () => colarLista(''),
+        change: async (el) => {
+          if (el.id !== 'nf-arq' || !el.files || !el.files[0]) return;
+          let txt = '';
+          try { txt = await el.files[0].text(); } catch (e) { toast('Não consegui ler o arquivo.'); return; }
+          importarNfe(txt, el.files[0].name);
+        }
+      })
     } };
   }
   let conferindo = null; // id da transferência em conferência neste aparelho
@@ -475,8 +624,11 @@
       '<div class="grid3"><div class="stat"><b>' + t.itens.length + '</b><span>itens</span></div><div class="stat"><b>' + total + '</b><span>volumes</span></div><div class="stat"><b>' + porcoes + '</b><span>porções</span></div></div>';
     const podeLer = t.status === 'separando' || emConf;
     if (t.pedido && t.pedido.length) {
-      html += '<details class="card" style="padding:10px 14px"' + (t.status === 'separando' ? ' open' : '') + '><summary style="font-weight:600;cursor:pointer;min-height:28px">Pedido da loja (' + plural(t.pedido.length, 'item', 'itens') + ')</summary><ul style="margin:8px 0 0;padding-left:18px;line-height:1.6">' +
-        t.pedido.map((p) => '<li>' + esc(p.nome) + ': <b>' + fmtQ(p.qtd, p.unidade) + '</b></li>').join('') + '</ul></details>';
+      const bip = (p) => p.produtoId ? t.itens.filter((i) => i.produtoId === p.produtoId).reduce((s2, i) => s2 + qtdItem(i), 0) : null;
+      const titulo = t.nf ? 'Nota fiscal ' + esc(t.nf.numero) + (t.nf.serie ? '/' + esc(t.nf.serie) : '') : t.origemLista ? 'Lista colada' : 'Pedido da loja';
+      html += '<details class="card" style="padding:10px 14px"' + (t.status === 'separando' ? ' open' : '') + '><summary style="font-weight:600;cursor:pointer;min-height:28px">' + titulo + ' (' + plural(t.pedido.length, 'item', 'itens') + ')</summary><ul style="margin:8px 0 0;padding-left:18px;line-height:1.6">' +
+        t.pedido.map((p) => { const b = bip(p); return '<li>' + esc(p.nome) + ': <b>' + fmtQ(p.qtd, p.unidade) + '</b>' + (t.status === 'separando' && b != null ? ' <span class="dica">· bipado ' + b + '</span>' + (b > 0 ? ' ✓' : '') : '') + (p.produtoId ? '' : ' <span class="dica">(sem produto vinculado)</span>') + '</li>'; }).join('') + '</ul>' +
+        (t.status === 'separando' ? '<button class="btn sec2 peq" data-a="usarLista" style="margin-top:8px">Usar esta lista como enviado (sem bipar)</button>' : '') + '</details>';
     }
     if (podeLer) {
       html += '<div class="aviso ' + (emConf ? 'info' : 'ok') + '">' + (emConf ? '<b>Conferindo o recebimento.</b> Leia cada etiqueta e cada insumo que chegou.' : '<b>Separando.</b> Leia cada etiqueta e cada insumo que vai na transferência.') + '</div>' +
@@ -538,6 +690,15 @@
         plan: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); baixarPlanilhaTransf(t); atualizar(); },
         nao: fecharModal }),
       planilha: () => baixarPlanilhaTransf(t),
+      usarLista: () => modal('<h3>Usar a lista como enviado?</h3><p>Os ' + plural(t.pedido.length, 'item', 'itens') + ' da lista entram como enviados, com as quantidades dela. Itens já bipados continuam.</p><button class="btn" data-m="sim">Usar a lista</button><button class="lnk" data-m="nao">Cancelar</button>', {
+        sim: () => {
+          t.pedido.forEach((p, k) => {
+            const chave = 'Q:' + (p.produtoId || S.norm(p.nome)) + ':' + k;
+            if (t.itens.some((i) => i.chave === chave)) return;
+            t.itens.push({ chave, tipo: 'lista', produtoId: p.produtoId || '', produtoNome: p.nome, qtd: Number(p.qtd) || 0, unidade: p.unidade || 'un', codigo: p.codigo || '', lidoEm: new Date().toISOString() });
+          });
+          S.salvarTransf(t); fecharModal(); atualizar(); toast('Lista usada como enviado.');
+        }, nao: fecharModal }),
       wpp: () => enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)),
       excluir: () => modal('<h3>Excluir ' + esc(t.numero) + '?</h3><p>A lista de itens desta transferência será apagada.</p><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
         sim: () => { S.excluirTransf(t.id); fecharModal(); toast('Transferência excluída.'); ir('#/transf'); }, nao: fecharModal }),
@@ -826,15 +987,101 @@
         '<span style="display:flex;gap:6px;flex-wrap:wrap">' + consPill('r', p.dias.r) + consPill('c', p.dias.c) + consPill('a', p.dias.a) +
         (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + '</span>' + (S.ehAdmin ? '</a>' : '</div>');
     });
-    html += '</div><p class="dica" style="text-align:center">Confira os prazos com o manual de boas práticas do seu estabelecimento.</p></div>';
+    html += '</div>' + (S.ehAdmin ? '<button class="btn sec2" data-a="importar">' + I.share + 'Importar planilha (nome e código de barras)</button>' : '') +
+      '<p class="dica" style="text-align:center">Confira os prazos com o manual de boas práticas do seu estabelecimento.</p></div>';
     return {
       html,
       acoes: {
+        importar: () => importarProdutos(),
         input: (el) => { if (el.id === 'busca') { ui.prodBusca = el.value; atualizar(); } },
         cat: (b) => { ui.prodCat = b.dataset.v; atualizar(); }
       }
     };
   };
+
+  // ---------- importar produtos/códigos de barras de uma planilha ----------
+  // Aceita colunas coladas do Excel (tab), CSV (; ou ,) ou um arquivo .csv/.txt.
+  // Colunas: Nome | Código(s) de barras | Categoria | Dias resfriado | Dias congelado | Dias ambiente (só as duas primeiras são obrigatórias)
+  function lerPlanilhaProdutos(txt) {
+    const linhas = String(txt || '').replace(/^﻿/, '').split(/\r?\n/).map((l) => l.replace(/[ \r]+$/, '')).filter((l) => l.trim());
+    if (!linhas.length) return [];
+    const sep = linhas[0].includes('\t') ? '\t' : (linhas[0].split(';').length >= linhas[0].split(',').length ? ';' : ',');
+    const cel = (l) => l.split(sep).map((c) => c.trim().replace(/^"(.*)"$/, '$1').trim());
+    let rows = linhas.map(cel);
+    if (/nome|produto|item|descri/i.test(rows[0][0] || '') && !/\d{6,}/.test(rows[0].join(' '))) rows = rows.slice(1);
+    const dia = (v, pad) => { const n = parseInt(String(v || '').replace(/\D/g, ''), 10); return Number.isInteger(n) && n >= 0 && n <= 365 ? n : pad; };
+    return rows.map((c) => ({
+      nome: (c[0] || '').trim(),
+      codigos: String(c[1] || '').split(/[\s/|]+/).map((x) => x.replace(/[^\dA-Za-z-]/g, '')).filter((x) => x.length >= 4),
+      categoria: (c[2] || '').trim() || 'Insumos',
+      dias: c.length > 3 ? { r: dia(c[3], 3), c: dia(c[4], 30), a: dia(c[5], 0) } : null
+    })).filter((r) => r.nome || r.codigos.length);
+  }
+  function previaImportacao(rows) {
+    const novos = [], atualizar_ = [], problemas = [];
+    const vistos = {};
+    rows.forEach((r, i) => {
+      const n = i + 1;
+      if (!r.nome) { problemas.push('Linha ' + n + ': falta o nome.'); return; }
+      if (!r.codigos.length) { problemas.push('Linha ' + n + ' (' + r.nome + '): falta o código de barras.'); return; }
+      const dup = r.codigos.find((c) => vistos[c] && vistos[c] !== S.norm(r.nome));
+      if (dup) { problemas.push('Linha ' + n + ' (' + r.nome + '): o código ' + dup + ' aparece em outro item da planilha.'); return; }
+      r.codigos.forEach((c) => { vistos[c] = S.norm(r.nome); });
+      const existe = S.produtos().find((p) => S.norm(p.nome) === S.norm(r.nome));
+      const emOutro = r.codigos.map((c) => S.produtoPorCodigo(c)).find((p) => p && (!existe || p.id !== existe.id));
+      if (emOutro) { problemas.push('Linha ' + n + ' (' + r.nome + '): o código já está no produto ' + emOutro.nome + '.'); return; }
+      (existe ? atualizar_ : novos).push(Object.assign({}, r, { existe }));
+    });
+    return { novos, atualizar: atualizar_, problemas };
+  }
+  function importarProdutos() {
+    const passo1 = (txt, erro) => modal('<h3>Importar planilha</h3><p class="dica" style="margin:0">Copie do Excel as colunas <b>Nome</b> e <b>Código de barras</b> (e, se quiser, <b>Categoria</b> e os dias de <b>resfriado</b>, <b>congelado</b> e <b>ambiente</b>) e cole aqui. Ou escolha um arquivo .csv.</p>' +
+      '<textarea id="imp-txt" class="inp" style="height:170px;padding:10px;font-size:13px;font-family:monospace" placeholder="Óleo de soja 900ml\t7891107101621\nFarinha de trigo 1kg\t7896005800027">' + esc(txt || '') + '</textarea>' +
+      '<label class="btn sec2 peq" style="cursor:pointer">Escolher arquivo .csv<input id="imp-arq" type="file" accept=".csv,.txt,text/csv,text/plain" style="display:none"></label>' +
+      (erro ? '<div class="msg-erro" role="alert">' + esc(erro) + '</div>' : '') +
+      '<button class="btn" data-m="ver">Conferir</button><button class="lnk" data-m="nao">Cancelar</button>', {
+      nao: fecharModal,
+      change: async (el) => {
+        if (el.id !== 'imp-arq' || !el.files || !el.files[0]) return;
+        const f = el.files[0]; let t = '';
+        try { t = await f.text(); } catch (e) { toast('Não consegui ler o arquivo.'); return; }
+        if (/\.xlsx?$/i.test(f.name)) { passo1('', 'Arquivo do Excel (.xlsx) não é lido direto. No Excel, salve como CSV ou copie as colunas e cole aqui.'); return; }
+        passo1(t);
+      },
+      ver: (b, m) => {
+        const rows = lerPlanilhaProdutos($('#imp-txt', m).value);
+        if (!rows.length) { passo1($('#imp-txt', m).value, 'Cole pelo menos uma linha com nome e código.'); return; }
+        passo2($('#imp-txt', m).value, previaImportacao(rows));
+      }
+    });
+    const passo2 = (txt, pv) => {
+      const lista = (arr, f) => arr.slice(0, 8).map(f).join('<br>') + (arr.length > 8 ? '<br>… e mais ' + (arr.length - 8) : '');
+      modal('<h3>Conferir importação</h3>' +
+        (pv.novos.length ? '<p><b>' + plural(pv.novos.length, 'produto novo', 'produtos novos') + '</b><br><span class="dica">' + lista(pv.novos, (r) => esc(r.nome) + ' · ' + esc(r.codigos.join(', '))) + '</span></p>' : '') +
+        (pv.atualizar.length ? '<p><b>' + plural(pv.atualizar.length, 'produto que já existe', 'produtos que já existem') + '</b> (só ganha o código)<br><span class="dica">' + lista(pv.atualizar, (r) => esc(r.nome) + ' · ' + esc(r.codigos.join(', '))) + '</span></p>' : '') +
+        (pv.problemas.length ? '<div class="aviso warn"><b>' + plural(pv.problemas.length, 'linha ficou de fora', 'linhas ficaram de fora') + ':</b><br>' + lista(pv.problemas, esc) + '</div>' : '') +
+        (pv.novos.length ? '<p class="dica">Produtos novos entram na categoria da planilha (ou "Insumos"), com 3 dias resfriado e 30 congelado se a planilha não disser.</p>' : '') +
+        '<button class="btn" data-m="ok"' + (pv.novos.length + pv.atualizar.length ? '' : ' disabled') + '>Importar ' + plural(pv.novos.length + pv.atualizar.length, 'produto', 'produtos') + '</button><button class="btn sec2" data-m="voltar">Voltar e corrigir</button>', {
+        voltar: () => passo1(txt),
+        ok: () => {
+          let ok = 0; const falhas = [];
+          pv.novos.forEach((r) => {
+            const res = S.salvarProduto({ nome: r.nome, categoria: r.categoria, dias: r.dias || { r: 3, c: 30, a: 0 }, alergenicos: [], maisUsados: false, codigos: r.codigos });
+            if (res.ok) ok++; else falhas.push(r.nome + ': ' + Object.values(res.erros)[0]);
+          });
+          pv.atualizar.forEach((r) => {
+            const p = r.existe;
+            const res = S.salvarProduto(Object.assign({}, p, { codigos: (p.codigos || []).concat(r.codigos.filter((c) => !(p.codigos || []).includes(c))) }));
+            if (res.ok) ok++; else falhas.push(r.nome + ': ' + Object.values(res.erros)[0]);
+          });
+          fecharModal(); atualizar();
+          if (falhas.length) modal('<h3>Importado em parte</h3><p>' + plural(ok, 'produto salvo', 'produtos salvos') + '. Não entraram:</p><p class="dica">' + falhas.map(esc).join('<br>') + '</p><button class="btn" data-m="f">Fechar</button>', { f: fecharModal });
+          else toast(plural(ok, 'produto importado', 'produtos importados') + ' com código de barras.');
+        }
+      });
+    };
+    passo1('');
+  }
 
   // ================= EDITAR PRODUTO =================
   VIEWS.produto = (r) => {
