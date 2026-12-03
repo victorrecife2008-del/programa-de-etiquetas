@@ -2702,12 +2702,12 @@ const BtPrinter = (() => {
       }
     }
     const n = faltas.filter((i) => !(rasc[i.id] || {}).fora).length;
-    html += '</div>' + (faltas.length ? '<div class="rodape-fixo"><button class="btn" data-a="gerar"' + (n ? '' : ' disabled') + '>Gerar requisição (' + plural(n, 'item', 'itens') + ')</button></div>' : '');
+    html += '</div>' + (faltas.length ? '<div class="rodape-fixo"><button class="btn wpp" data-a="gerar" data-w="1"' + (n ? '' : ' disabled') + '>' + I.wpp + 'Gerar e enviar pelo WhatsApp</button><button class="btn sec2" data-a="gerar"' + (n ? '' : ' disabled') + '>Gerar requisição (' + plural(n, 'item', 'itens') + ')</button></div>' : '');
     return { html, semNav: true, acoes: {
       loja: (b) => { ui.reqLoja = b.dataset.v; atualizar(); },
       fora: (el) => { const r = rasc[el.dataset.v] = rasc[el.dataset.v] || {}; r.fora = !r.fora; atualizar(); },
       input: (el) => { if (el.dataset.q) { const v = el.value.replace(/[^\d,.]/g, ''); if (v !== el.value) el.value = v; (rasc[el.dataset.q] = rasc[el.dataset.q] || {}).qtd = v; } },
-      gerar: () => {
+      gerar: (b) => {
         const itens = faltas.filter((i) => !(rasc[i.id] || {}).fora).map((i) => {
           const r = rasc[i.id] || {}, q = r.qtd != null ? Number(String(r.qtd).replace(',', '.')) : i.sugerido;
           return { id: i.id, nome: i.nome, grupo: i.grupo || '', unidade: i.unidade, atual: i.atual, minimo: i.minimo, sugerido: i.sugerido, qtd: q };
@@ -2717,6 +2717,7 @@ const BtPrinter = (() => {
         r.lojaNome = nomeLoja(ui.reqLoja); S.salvarReq(r);
         delete rascReq[ui.reqLoja];
         toast('Requisição ' + r.numero + ' criada.'); ir('#/req/' + r.id);
+        if (b && b.dataset.w) enviarWhatsApp('requisicao-' + r.numero + '-' + nomeArquivo(r.lojaNome) + '.csv', planilhaReq(r), textoReq(r));
       }
     } };
   }
@@ -2805,7 +2806,7 @@ const BtPrinter = (() => {
         (aberta ? '<div class="step"><button data-a="qtd" data-k="' + esc(i.chave) + '" data-d="-1" aria-label="Menos um">−</button><span class="v" style="min-width:34px">' + n + '</span><button data-a="qtd" data-k="' + esc(i.chave) + '" data-d="1" aria-label="Mais um">+</button></div>' : '<b style="white-space:nowrap">' + unItem(i, n) + '</b>') + '</div>';
     }).join('') + '</div>' +
       '<div class="campo"><label class="lbl" for="rq-obs">Observação</label><input id="rq-obs" class="inp" maxlength="120" value="' + esc(r.obs || '') + '"' + (aberta ? '' : ' disabled') + '></div>';
-    if (aberta) html += '</div><div class="rodape-fixo"><button class="btn" data-a="finalizar"' + (r.itens.length ? '' : ' disabled') + '>Finalizar e enviar</button><button class="lnk perigo" data-a="excluir">Excluir</button></div>';
+    if (aberta) html += '</div><div class="rodape-fixo"><button class="btn wpp" data-a="wppAgora"' + (r.itens.length ? '' : ' disabled') + '>' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="finalizar"' + (r.itens.length ? '' : ' disabled') + '>Finalizar (e-mail ou só salvar)</button><button class="lnk perigo" data-a="excluir">Excluir</button></div>';
     else html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="email">Enviar por e-mail</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
       (S.ehAdmin ? '<button class="lnk" data-a="reabrir">Reabrir para ler mais itens</button><button class="lnk perigo" data-a="excluir">Excluir</button>' : '') + '</div>';
     const arq = () => (r.tipo === 'retirada' ? 'retirada-' : 'requisicao-') + r.numero + '-' + nomeArquivo(r.lojaNome) + '.csv';
@@ -2840,6 +2841,10 @@ const BtPrinter = (() => {
         });
       },
       wpp: () => enviarWhatsApp(arq(), planilhaLeitura(r), textoLeitura(r)),
+      wppAgora: () => {
+        const p = $('#rq-para'), o = $('#rq-obs'); if (p) r.para = p.value.trim(); if (o) r.obs = o.value.trim();
+        fechar(); atualizar(); enviarWhatsApp(arq(), planilhaLeitura(r), textoLeitura(r));
+      },
       email: () => enviarEmail(assunto(), textoLeitura(r)),
       planilha: async () => { const x = await salvarArquivo(arq(), planilhaLeitura(r)); if (x === 'ok') toast('Planilha salva.'); },
       reabrir: () => { r.status = 'aberta'; S.salvarReq(r); atualizar(); },
