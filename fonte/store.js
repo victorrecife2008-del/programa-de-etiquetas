@@ -1,0 +1,617 @@
+// Dados + regras de negócio. Dois modos:
+//  - nuvem: banco da página (compartilhado entre os celulares da equipe)
+//  - local: navegador deste aparelho (quando o banco não está disponível)
+const Store = (() => {
+  const KEY = 'etiquetas-producao.v1';
+  const KEY_PREF = 'etiquetas-producao.pref';
+  const CONS = {
+    r: { nome: 'Resfriado', curto: 'RESFRIADO' },
+    c: { nome: 'Congelado', curto: 'CONGELADO' },
+    a: { nome: 'Ambiente', curto: 'AMBIENTE' }
+  };
+  const UNIDADES = ['kg', 'L', 'un', 'porç.'];   // 'un' e 'porç.' só em lançamentos antigos
+  const UNIDADES_PESO = ['kg', 'L'];
+  const ALERGENICOS = ['Glúten', 'Leite', 'Ovo', 'Soja', 'Amendoim', 'Castanhas', 'Peixe', 'Crustáceos'];
+  const TAMANHOS = [
+    { k: '40x30', w: 40, h: 30 }, { k: '50x30', w: 50, h: 30 },
+    { k: '60x40', w: 60, h: 40 }, { k: '100x50', w: 100, h: 50 }
+  ];
+
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const p2 = (n) => String(n).padStart(2, '0');
+  const LOJAS_PADRAO = [
+    { nome: 'Boa Viagem', cnpj: '26.135.660/0001-73', matriz: true },
+    { nome: 'Casa Forte', cnpj: '26.135.660/0004-16', matriz: false },
+    { nome: 'Caxangá', cnpj: '26.135.660/0003-35', matriz: false },
+    { nome: 'Olinda', cnpj: '26.135.660/0005-05', matriz: false },
+    { nome: 'Piedade', cnpj: '26.135.660/0002-54', matriz: false }
+  ];
+  const diaKey = (d) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+  const fmtData = (d, curta) => p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + (curta ? String(d.getFullYear()).slice(2) : d.getFullYear());
+  const fmtHora = (d) => p2(d.getHours()) + ':' + p2(d.getMinutes());
+  const addDias = (d, n) => { const x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; };
+  const deKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const num = (v) => {
+    if (typeof v === 'number') return v;
+    let s = String(v || '').trim();
+    s = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
+    const n = Number(s);
+    return s !== '' && Number.isFinite(n) ? n : NaN;
+  };
+  const fmtNum = (n) => (Math.round(n * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+
+  function configPadrao() {
+    return {
+      ajustes: {
+        nome: '', cnpj: '', responsaveis: [], tamanhoPadrao: '60x40', impressora: '', lembreteBackup: 'semanal',
+        temp: { r: '0 °C a 4 °C', c: '−18 °C ou menos', a: 'Temperatura ambiente' }
+      },
+      categorias: ['Carnes', 'Guarnições', 'Molhos', 'Sobremesas'],
+      exemplo: false,
+      ultimoBackup: null,
+      relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null },
+      unidades: LOJAS_PADRAO.map((l) => l.nome),
+      lojas: LOJAS_PADRAO.map((l) => Object.assign({}, l)),
+      saipos: { lojas: {}, fator: 1 }
+    };
+  }
+  function normConfig(c) {
+    const base = configPadrao();
+    const out = Object.assign(base, c || {});
+    out.ajustes = Object.assign(configPadrao().ajustes, (c || {}).ajustes || {});
+    out.ajustes.temp = Object.assign(configPadrao().ajustes.temp, ((c || {}).ajustes || {}).temp || {});
+    if (!Array.isArray(out.ajustes.responsaveis)) out.ajustes.responsaveis = [];
+    if (!Array.isArray(out.categorias)) out.categorias = configPadrao().categorias;
+    out.relatorioEmail = Object.assign(configPadrao().relatorioEmail, (c || {}).relatorioEmail || {});
+    if (!Array.isArray(out.relatorioEmail.destinatarios)) out.relatorioEmail.destinatarios = [];
+    if (!Array.isArray(out.unidades)) out.unidades = [];
+    // classificações que NÃO aparecem para fazer etiqueta (o administrador escolhe)
+    if (!Array.isArray(out.semEtiqueta)) out.semEtiqueta = ['A classificar', 'Descartáveis', 'Limpeza'];
+    // Lojas (nome, CNPJ, matriz). As antigas "unidades" viram lojas; sem nada cadastrado, começa com as lojas da empresa.
+    if (!Array.isArray(out.lojas)) {
+      out.lojas = LOJAS_PADRAO.map((l) => Object.assign({}, l));
+      out.unidades.forEach((n) => { if (!out.lojas.some((l) => norm(l.nome) === norm(n))) out.lojas.push({ nome: n, cnpj: '', matriz: false }); });
+    }
+    out.lojas = out.lojas.filter((l) => l && l.nome);
+    if (out.lojas.length && !out.lojas.some((l) => l.matriz)) out.lojas[0].matriz = true;
+    out.unidades = out.lojas.map((l) => l.nome);
+    out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
+    if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
+    return out;
+  }
+  function produtosExemplo() {
+    const p = (nome, categoria, r, c, a, alerg, mais) => ({ id: uid(), nome, categoria, dias: { r, c, a }, alergenicos: alerg || [], maisUsados: !!mais, arquivado: false });
+    return [
+      p('Frango desfiado', 'Carnes', 3, 30, 0, [], true), p('Feijão cozido', 'Guarnições', 3, 30, 0, [], true),
+      p('Molho de tomate', 'Molhos', 5, 60, 0, [], true), p('Farofa pronta', 'Guarnições', 0, 0, 7, ['Glúten'], true),
+      p('Arroz branco', 'Guarnições', 3, 30, 0, []), p('Molho branco', 'Molhos', 3, 0, 0, ['Leite', 'Glúten']),
+      p('Carne moída refogada', 'Carnes', 3, 30, 0, []), p('Pudim', 'Sobremesas', 3, 0, 0, ['Leite', 'Ovo'])
+    ];
+  }
+
+  // ---------- estado em memória ----------
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), diasCarregados: new Set(), usuarios: [] };
+  let perfil = null; // usuário logado (versão sincronizada): { uid, nome, papel, dono }
+  let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
+  let podeSalvarLocal = true;
+  let rdb = null;                  // banco da página
+  const fila = {};                 // uma escrita por documento por vez
+  const ouvintes = new Set();
+  let avisoNuvem = '';             // texto de problema com o banco
+  let pref = {};
+  try { pref = JSON.parse(localStorage.getItem(KEY_PREF) || '{}') || {}; } catch (e) { pref = {}; }
+
+  const emitir = (motivo) => ouvintes.forEach((f) => { try { f(motivo); } catch (e) { /* ignora */ } });
+  const aoMudar = (f) => { ouvintes.add(f); return () => ouvintes.delete(f); };
+  const salvarPref = () => { try { localStorage.setItem(KEY_PREF, JSON.stringify(pref)); } catch (e) { /* sem armazenamento */ } };
+
+  // ---------- modo local ----------
+  function salvarLocal() {
+    if (modo !== 'local') return;
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()), transferencias: Array.from(mem.transf.values()) }));
+      podeSalvarLocal = true;
+    } catch (e) { podeSalvarLocal = false; }
+    if (typeof AutoBackup !== 'undefined') AutoBackup.agendar();
+  }
+  const jsonLocal = () => JSON.stringify({ app: 'etiquetas-producao', versao: 2, exportadoEm: new Date().toISOString(),
+    dados: { config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()) } });
+  const resumoLocal = () => ({ produtos: mem.produtos.filter((p) => !p.arquivado).length, lancamentos: mem.lanc.size });
+  function substituirLocal(texto) {
+    let j;
+    try { j = JSON.parse(texto); } catch (e) { return { ok: false, erro: 'Cópia inválida.' }; }
+    const d = j && j.dados;
+    if (!d || !Array.isArray(d.produtos)) return { ok: false, erro: 'Cópia inválida.' };
+    const backupAtual = mem.config.ultimoBackup;
+    mem.config = normConfig(d.config);
+    mem.config.ultimoBackup = backupAtual;
+    mem.produtos = d.produtos;
+    mem.lanc.clear();
+    (d.lancamentos || []).forEach((l) => mem.lanc.set(l.id, completar(l)));
+    salvarLocal();
+    emitir('dados');
+    return { ok: true, produtos: d.produtos.length, lancamentos: mem.lanc.size };
+  }
+  function iniciarLocal() {
+    modo = 'local';
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) {
+        const j = JSON.parse(raw);
+        mem.config = normConfig(j.config || { ajustes: j.ajustes, categorias: j.categorias, exemplo: j.exemplo, ultimoBackup: j.ultimoBackup });
+        mem.produtos = j.produtos || [];
+        (j.lancamentos || []).forEach((l) => mem.lanc.set(l.id, completar(l)));
+        (j.transferencias || []).forEach((t) => mem.transf.set(t.id, t));
+      } else {
+        mem.config = configPadrao(); mem.config.exemplo = true;
+        mem.produtos = produtosExemplo();
+        salvarLocal();
+      }
+    } catch (e) {
+      podeSalvarLocal = false;
+      mem.config = configPadrao(); mem.config.exemplo = true; mem.produtos = produtosExemplo();
+    }
+    emitir('carregado');
+  }
+
+  // ---------- modo nuvem ----------
+  function escrever(path, data) {
+    if (modo !== 'nuvem') { salvarLocal(); return Promise.resolve(); }
+    const ant = fila[path] || Promise.resolve();
+    const p = ant.then(() => (data === null ? rdb.doc(path).delete() : rdb.doc(path).set(clone(data))))
+      .catch((e) => {
+        if (e && e.code === 'unavailable') {
+          return new Promise((r) => setTimeout(r, 800 + Math.random() * 800))
+            .then(() => (data === null ? rdb.doc(path).delete() : rdb.doc(path).set(clone(data))));
+        }
+        throw e;
+      })
+      .catch((e) => {
+        avisoNuvem = e && e.code === 'invalid_argument' ? 'Você só tem permissão para ver. Peça acesso de Colaborador a quem compartilhou o app.'
+          : e && e.code === 'quota_exceeded' ? 'O banco do app está cheio. Faça um backup e apague dados antigos.'
+            : 'Não foi possível salvar agora. Confira a internet.';
+        emitir('erro');
+      });
+    fila[path] = p;
+    return p;
+  }
+  const pendentes = () => Promise.all(Object.values(fila));
+
+  function completar(l) {
+    const out = Object.assign({ reimpressoes: [], alergenicos: [], status: 'ok' }, l);
+    if (!out.dia) out.dia = diaKey(new Date(out.manipulacao));
+    if (!out.validadeDia) out.validadeDia = diaKey(new Date(out.validade));
+    return out;
+  }
+
+  let aceitaCache = false;
+  async function iniciar(dbExterno, opcoes) {
+    let db = dbExterno || null;
+    aceitaCache = !!(opcoes && opcoes.aceitaCache);
+    if (!db) {
+      try {
+        if (window.claude && typeof window.claude.use === 'function') db = await window.claude.use('db');
+      } catch (e) { db = null; }
+    }
+    if (!db) { iniciarLocal(); return; }
+    rdb = db; modo = 'nuvem';
+    let chegou = { config: false, produtos: false, recentes: false };
+    const pronto = () => { if (chegou.config && chegou.produtos && chegou.recentes && !mem.pronto) { mem.pronto = true; clearTimeout(timer); emitir('carregado'); } };
+    const timer = setTimeout(() => { if (!mem.pronto) { avisoNuvem = 'Os dados ainda não chegaram. Confira a internet.'; mem.pronto = true; emitir('carregado'); } }, 10000);
+    const erroSub = (e) => {
+      avisoNuvem = e && e.code === 'revoked' ? 'O acesso a este app mudou.' : 'Conexão com os dados interrompida. Recarregue a página.';
+      if (!mem.pronto) { mem.pronto = true; clearTimeout(timer); }
+      emitir('erro');
+    };
+    rdb.doc('config/app').onSnapshot((s) => {
+      mem.config = normConfig(s.exists ? s.data() : null);
+      if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
+      pronto(); if (mem.pronto) emitir('dados');
+    }, erroSub);
+    if (opcoes && opcoes.usuarios) {
+      rdb.doc('config/emailStatus').onSnapshot((s) => { mem.emailStatus = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
+      rdb.collection('usuarios').onSnapshot((s) => {
+        mem.usuarios = s.docs.map((d) => Object.assign({}, clone(d.data()), { uid: d.id }));
+        if (perfil) { const eu = mem.usuarios.find((u) => u.uid === perfil.uid); if (eu && !perfil.dono) perfil = Object.assign({}, perfil, { papel: eu.papel, nome: eu.nome, ativo: eu.ativo }); }
+        if (mem.pronto) emitir('dados');
+      }, erroSub);
+    }
+    rdb.collection('produtos').onSnapshot((s) => {
+      mem.produtos = s.docs.map((d) => Object.assign({ alergenicos: [], arquivado: false, maisUsados: false }, clone(d.data()), { id: d.id }));
+      if (!s.metadata.fromCache || aceitaCache) chegou.produtos = true;
+      pronto(); if (mem.pronto) emitir('dados');
+    }, erroSub);
+    const desde = diaKey(addDias(new Date(), -35));
+    const aplicar = (s) => {
+      s.docChanges().forEach((ch) => {
+        if (ch.type === 'removed' && !ch.doc.exists) return;
+        if (ch.type === 'removed') return; // saiu da janela de datas: mantém em memória
+        mem.lanc.set(ch.doc.id, completar(Object.assign(clone(ch.doc.data()), { id: ch.doc.id })));
+      });
+    };
+    rdb.collection('lancamentos').where('dia', '>=', desde).onSnapshot((s) => {
+      aplicar(s);
+      for (let i = 0; i <= 35; i++) mem.diasCarregados.add(diaKey(addDias(new Date(), -i)));
+      if (!s.metadata.fromCache || aceitaCache) chegou.recentes = true;
+      pronto(); if (mem.pronto) emitir('dados');
+    }, erroSub);
+    rdb.collection('lancamentos').where('validadeDia', '==', diaKey(new Date())).onSnapshot((s) => {
+      aplicar(s); if (mem.pronto) emitir('dados');
+    }, erroSub);
+    rdb.collection('transferencias').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
+      s.docChanges().forEach((ch) => {
+        if (ch.type === 'removed') { mem.transf.delete(ch.doc.id); return; }
+        mem.transf.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id }));
+      });
+      if (mem.pronto) emitir('dados');
+      mem.transfBloq = false;
+    }, (e) => { mem.transfBloq = !!(e && /permission/i.test(e.code || e.message || '')); if (mem.pronto) emitir('dados'); });
+    // Estoque das lojas (vem da Saipos pelo robô do Google) e requisições
+    rdb.collection('estoqueSaipos').onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
+    rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.req.delete(ch.doc.id); else mem.req.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
+  }
+
+  async function carregarDia(k) {
+    if (modo !== 'nuvem' || mem.diasCarregados.has(k)) return;
+    mem.diasCarregados.add(k);
+    try {
+      const s = await rdb.collection('lancamentos').where('dia', '==', k).get();
+      s.docs.forEach((d) => mem.lanc.set(d.id, completar(Object.assign(clone(d.data()), { id: d.id }))));
+      emitir('dados');
+    } catch (e) { mem.diasCarregados.delete(k); avisoNuvem = 'Não foi possível carregar esse dia.'; emitir('erro'); }
+  }
+
+  // ---------- produtos ----------
+  const config = () => mem.config;
+  const salvarConfig = () => escrever('config/app', mem.config);
+  function produtos(incluirArquivados) {
+    return mem.produtos.filter((p) => incluirArquivados || !p.arquivado).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+  const produto = (id) => mem.produtos.find((p) => p.id === id) || null;
+  function salvarProduto(p) {
+    const erros = {};
+    const nome = (p.nome || '').trim();
+    if (!nome) erros.nome = 'Informe o nome.';
+    else if (mem.produtos.some((x) => !x.arquivado && x.id !== p.id && norm(x.nome) === norm(nome))) erros.nome = 'Já existe um produto com esse nome.';
+    if (!(p.categoria || '').trim()) erros.categoria = 'Escolha a categoria.';
+    const d = p.dias || {};
+    ['r', 'c', 'a'].forEach((k) => { if (!Number.isInteger(d[k]) || d[k] < 0 || d[k] > 365) erros['dias_' + k] = 'Use de 0 a 365 dias.'; });
+    if (!erros.dias_r && !erros.dias_c && !erros.dias_a && d.r + d.c + d.a === 0) erros.dias = 'Pelo menos uma conservação precisa ter dias.';
+    (p.codigos || []).forEach((c) => {
+      const outro = mem.produtos.find((x) => !x.arquivado && x.id !== p.id && (x.codigos || []).includes(String(c).trim()));
+      if (outro) erros.codigos = 'O código ' + c + ' já está no produto ' + outro.nome + '.';
+    });
+    if (Object.keys(erros).length) return { ok: false, erros };
+    const novo = { id: p.id || uid(), nome, categoria: p.categoria.trim(), dias: { r: d.r, c: d.c, a: d.a },
+      alergenicos: (p.alergenicos || []).slice(), maisUsados: !!p.maisUsados, arquivado: false,
+      codigos: (p.codigos || []).map((c) => String(c).trim()).filter(Boolean) };
+    if (p.unidadeEstoque) novo.unidadeEstoque = p.unidadeEstoque;
+    if (p.grupoSaipos) novo.grupoSaipos = p.grupoSaipos;
+    if (p.aClassificar) novo.aClassificar = true;
+    const i = mem.produtos.findIndex((x) => x.id === novo.id);
+    if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
+    const { id, ...corpo } = novo;
+    escrever('produtos/' + id, corpo);
+    if (!mem.config.categorias.includes(novo.categoria)) { mem.config.categorias.push(novo.categoria); salvarConfig(); }
+    return { ok: true, produto: novo };
+  }
+  function excluirProduto(id) {
+    const usado = Array.from(mem.lanc.values()).some((l) => l.produtoId === id) || modo === 'nuvem';
+    // Na nuvem nem todo o histórico está em memória: arquivar é sempre seguro.
+    const p = produto(id);
+    if (usado && p) {
+      p.arquivado = true; const { id: _i, ...corpo } = p; escrever('produtos/' + id, corpo);
+    } else {
+      mem.produtos = mem.produtos.filter((x) => x.id !== id); escrever('produtos/' + id, null);
+    }
+    return usado ? 'arquivado' : 'excluido';
+  }
+  // ---------- leitura de códigos e transferências ----------
+  const produtoPorCodigo = (c) => mem.produtos.find((x) => !x.arquivado && (x.codigos || []).includes(String(c).trim())) || null;
+  async function buscarLanc(id) {
+    if (mem.lanc.has(id)) return mem.lanc.get(id);
+    if (modo !== 'nuvem') return null;
+    try { const d = await rdb.doc('lancamentos/' + id).get(); if (d.exists) { const l = completar(Object.assign(clone(d.data()), { id })); mem.lanc.set(id, l); return l; } } catch (e) { /* sem rede */ }
+    return null;
+  }
+  const lancPorLote = (lote) => Array.from(mem.lanc.values()).find((l) => norm(l.lote) === norm(lote) && l.status !== 'cancelado') || null;
+  // Lê o texto de um código: etiqueta do app (QR com #id ou "Lote X") ou código de barras de insumo.
+  async function interpretarCodigo(txt) {
+    const t = String(txt || '').trim();
+    if (!t) return { tipo: 'vazio' };
+    const mId = t.match(/(?:^|\n)#([a-z0-9]{8,20})\s*$/i);
+    let l = mId ? await buscarLanc(mId[1]) : null;
+    if (!l) { const mL = t.match(/Lote\s+(\S+)/i); if (mL) l = lancPorLote(mL[1]); }
+    if (!l && !/\s/.test(t)) l = lancPorLote(t);
+    if (l) {
+      if (l.status === 'cancelado') return { tipo: 'erro', msg: 'Esta etiqueta foi cancelada (lote ' + l.lote + ').' };
+      return { tipo: 'etiqueta', chave: 'L:' + l.id, item: { tipo: 'etiqueta', lancId: l.id, produtoId: l.produtoId, produtoNome: l.produtoNome, lote: l.lote,
+        validade: l.validade, cons: l.cons, porcoesPorEtq: l.porcoesPorEtq || 0, unidade: 'etiqueta', codigo: '#' + l.id } };
+    }
+    if (mId) return { tipo: 'erro', msg: 'Etiqueta não encontrada. Ela pode ter sido apagada.' };
+    const p = produtoPorCodigo(t);
+    if (p) return { tipo: 'insumo', chave: 'P:' + p.id + ':' + t, item: { tipo: 'insumo', produtoId: p.id, produtoNome: p.nome, codigo: t, unidade: 'un' } };
+    return { tipo: 'desconhecido', codigo: t };
+  }
+  const transferencias = () => Array.from(mem.transf.values()).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const transferencia = (id) => mem.transf.get(id) || null;
+  function salvarTransf(t) {
+    t.atualizadoEm = new Date().toISOString();
+    mem.transf.set(t.id, t);
+    const { id, ...corpo } = t;
+    return escrever('transferencias/' + id, corpo);
+  }
+  function novaTransf(destino) {
+    const agora = new Date();
+    const n = transferencias().filter((x) => x.dia === diaKey(agora)).length + 1;
+    const t = { id: uid(), numero: 'T' + p2(agora.getDate()) + p2(agora.getMonth() + 1) + String(agora.getFullYear()).slice(2) + '-' + p2(n),
+      criadoEm: agora.toISOString(), dia: diaKey(agora), origem: minhaLoja(), destino,
+      origemCnpj: (lojaPorNome(minhaLoja()) || {}).cnpj || '', destinoCnpj: (lojaPorNome(destino) || {}).cnpj || '',
+      criadoPor: perfil ? perfil.nome : '', status: 'separando', itens: [], recebidos: {}, extras: [] };
+    salvarTransf(t);
+    return t;
+  }
+  // ---------- requisição de estoque (Saipos) ----------
+  const estoqueStatus = () => mem.estoque.get('_status') || null;
+  const estoqueLojas = () => Array.from(mem.estoque.values()).filter((d) => d.id !== '_status').sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const requisicoes = () => Array.from(mem.req.values()).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const requisicao = (id) => mem.req.get(id) || null;
+  function salvarReq(r) {
+    r.atualizadoEm = new Date().toISOString();
+    mem.req.set(r.id, r);
+    const { id, ...corpo } = r;
+    return escrever('requisicoes/' + id, corpo);
+  }
+  function novaReq(loja, itens) {
+    const agora = new Date();
+    const n = requisicoes().filter((x) => x.dia === diaKey(agora)).length + 1;
+    const r = { id: uid(), numero: 'R' + p2(agora.getDate()) + p2(agora.getMonth() + 1) + String(agora.getFullYear()).slice(2) + '-' + p2(n),
+      criadoEm: agora.toISOString(), dia: diaKey(agora), loja, itens, status: 'aberta', criadoPor: perfil ? perfil.nome : '' };
+    salvarReq(r);
+    return r;
+  }
+  // ---------- lojas ----------
+  const lojas = () => mem.config.lojas.slice();
+  const lojaPorNome = (n) => mem.config.lojas.find((l) => norm(l.nome) === norm(n)) || null;
+  const matriz = () => mem.config.lojas.find((l) => l.matriz) || mem.config.lojas[0] || null;
+  function minhaLoja() {
+    const eu = perfil && mem.usuarios.find((u) => u.uid === perfil.uid);
+    const n = (eu && eu.loja) || (perfil && perfil.loja);
+    return (n && lojaPorNome(n) ? lojaPorNome(n).nome : (matriz() || {}).nome) || mem.config.ajustes.nome || '';
+  }
+  function salvarLoja(i, dados) {
+    const ls = mem.config.lojas, nome = String(dados.nome || '').trim();
+    if (!nome) return { ok: false, erro: 'Informe o nome da loja.' };
+    if (ls.some((l, j) => j !== i && norm(l.nome) === norm(nome))) return { ok: false, erro: 'Já existe uma loja com esse nome.' };
+    const cnpj = String(dados.cnpj || '').replace(/\D/g, '');
+    if (cnpj && cnpj.length !== 14) return { ok: false, erro: 'O CNPJ precisa ter 14 números.' };
+    const fmt = cnpj ? cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : '';
+    const antigo = i >= 0 ? ls[i].nome : null;
+    const l = { nome, cnpj: fmt, matriz: i >= 0 ? !!ls[i].matriz : !ls.length };
+    if (i >= 0) ls[i] = l; else ls.push(l);
+    // renomeou: leva junto as pessoas e o nome nas lojas da Saipos
+    if (antigo && norm(antigo) !== norm(nome)) {
+      mem.usuarios.filter((u) => norm(u.loja) === norm(antigo)).forEach((u) => { u.loja = nome; const { uid, ...c } = u; escrever('usuarios/' + uid, c); });
+      Object.keys(mem.config.saipos.lojas).forEach((k) => { if (norm(mem.config.saipos.lojas[k]) === norm(antigo)) mem.config.saipos.lojas[k] = nome; });
+    }
+    mem.config.unidades = ls.map((x) => x.nome);
+    salvarConfig();
+    return { ok: true };
+  }
+  function tornarMatriz(i) { mem.config.lojas.forEach((l, j) => { l.matriz = j === i; }); salvarConfig(); }
+  function excluirLoja(i) { mem.config.lojas.splice(i, 1); if (mem.config.lojas.length && !mem.config.lojas.some((l) => l.matriz)) mem.config.lojas[0].matriz = true; mem.config.unidades = mem.config.lojas.map((x) => x.nome); salvarConfig(); }
+  function excluirReq(id) { mem.req.delete(id); escrever('requisicoes/' + id, null); }
+  function excluirTransf(id) { mem.transf.delete(id); escrever('transferencias/' + id, null); }
+
+  const categorias = () => mem.config.categorias.slice().sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  function addCategoria(nome) {
+    nome = (nome || '').trim();
+    if (!nome) return false;
+    if (!mem.config.categorias.some((c) => norm(c) === norm(nome))) { mem.config.categorias.push(nome); salvarConfig(); }
+    return true;
+  }
+
+  // ---------- etiqueta / validade ----------
+  const calcValidade = (manip, dias) => addDias(manip, dias);
+  const lancs = () => Array.from(mem.lanc.values());
+  function proximoLote(data) {
+    const k = diaKey(data);
+    let max = 0;
+    lancs().forEach((l) => { if (l.dia === k) { const m = /-(\d+)$/.exec(l.lote); if (m) max = Math.max(max, Number(m[1])); } });
+    return 'L' + p2(data.getDate()) + p2(data.getMonth() + 1) + String(data.getFullYear()).slice(2) + '-' + p2(max + 1);
+  }
+  function loteUsado(lote, data) {
+    const k = diaKey(data);
+    return lancs().some((l) => l.lote === lote && l.dia === k && l.status !== 'cancelado');
+  }
+  function validarRascunho(r) {
+    const erros = {};
+    const p = produto(r.produtoId);
+    if (!p) erros.produto = 'Escolha o produto.';
+    else if (!p.dias[r.cons]) erros.cons = 'Esta conservação não é permitida para o produto.';
+    if (!(r.dias >= 1)) erros.dias = 'Mínimo de 1 dia.';
+    if (!(r.lote || '').trim()) erros.lote = 'Informe o lote.';
+    else if (loteUsado(r.lote.trim(), new Date(r.manipulacao))) erros.lote = 'Esse lote já foi usado hoje.';
+    if (!(r.responsavel || '').trim()) erros.responsavel = 'Informe o responsável.';
+    const q = num(r.qtdProd);
+    if (!(q > 0)) erros.qtdProd = 'Informe o peso transformado.';
+    else if (q > 1000) erros.qtdProd = 'Confira o peso: mais de 1.000 ' + r.unidade + '?';
+    const por = num(r.porcoes), pe = num(r.porcoesPorEtq);
+    if (!(pe >= 1)) erros.porcoesPorEtq = 'Informe quantas porções vão em cada etiqueta.';
+    else if (!Number.isInteger(pe)) erros.porcoesPorEtq = 'Use um número inteiro.';
+    else if (por >= 1 && pe > por) erros.porcoesPorEtq = 'Não pode ser mais que o total de porções (' + por + ').';
+    if (!(por >= 1)) erros.porcoes = 'Informe quantas porções foram produzidas.';
+    else if (!Number.isInteger(por)) erros.porcoes = 'Use um número inteiro de porções.';
+    if (!(r.etiquetas >= 1 && r.etiquetas <= 99)) erros.etiquetas = 'De 1 a 99 etiquetas.';
+    return erros;
+  }
+
+  // ---------- lançamentos ----------
+  const gravarLanc = (l) => { const { id, ...corpo } = l; return escrever('lancamentos/' + id, corpo); };
+  function registrar(r, etiquetasImpressas, tamanho) {
+    const manip = new Date(r.manipulacao), p = produto(r.produtoId), val = calcValidade(manip, r.dias);
+    const l = completar({
+      id: r.id || uid(), criadoEm: new Date().toISOString(),
+      produtoId: p.id, produtoNome: p.nome, alergenicos: p.alergenicos.slice(),
+      cons: r.cons, dias: r.dias, padrao: r.dias === p.dias[r.cons],
+      manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
+      lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade, porcoes: num(r.porcoes), porcoesPorEtq: num(r.porcoesPorEtq),
+      etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
+      registradoPor: perfil ? perfil.nome : ''
+    });
+    mem.lanc.set(l.id, l);
+    gravarLanc(l);
+    pref.ultimoResp = l.responsavel; salvarPref();
+    if (!perfil && l.responsavel && !mem.config.ajustes.responsaveis.includes(l.responsavel)) { mem.config.ajustes.responsaveis.push(l.responsavel); salvarConfig(); }
+    return l;
+  }
+  const lancamento = (id) => mem.lanc.get(id) || null;
+  function reimpressao(id, n) { const l = lancamento(id); if (!l) return; l.reimpressoes = l.reimpressoes.concat({ em: new Date().toISOString(), n }); gravarLanc(l); }
+  function cancelar(id, motivo, quem) {
+    const l = lancamento(id); if (!l) return false;
+    Object.assign(l, { status: 'cancelado', motivo, canceladoEm: new Date().toISOString(), canceladoPor: quem || '' });
+    gravarLanc(l);
+    return true;
+  }
+  const doDia = (k) => lancs().filter((l) => l.dia === k).sort((a, b) => b.manipulacao.localeCompare(a.manipulacao));
+  const diaCarregado = (k) => modo !== 'nuvem' || mem.diasCarregados.has(k);
+  function totais(lista) {
+    const v = lista.filter((l) => l.status !== 'cancelado');
+    const porUn = {};
+    v.forEach((l) => { porUn[l.unidade] = (porUn[l.unidade] || 0) + l.qtdProd; });
+    const etiquetas = v.reduce((s, l) => s + l.etiquetas + l.reimpressoes.reduce((a, r) => a + r.n, 0), 0);
+    const porcoes = v.reduce((s, l) => s + (l.porcoes || 0), 0);
+    return { producoes: v.length, porUn, etiquetas, porcoes };
+  }
+  function porProduto(lista) {
+    const g = {};
+    lista.filter((l) => l.status !== 'cancelado').forEach((l) => {
+      const k = l.produtoId + '|' + l.unidade;
+      if (!g[k]) g[k] = { produto: l.produtoNome, unidade: l.unidade, qtd: 0, producoes: 0, etiquetas: 0, cons: {}, porcoes: 0, qtdPorcionada: 0 };
+      g[k].qtd += l.qtdProd; g[k].producoes++; g[k].etiquetas += l.etiquetas;
+      if (l.porcoes > 0) { g[k].porcoes += l.porcoes; g[k].qtdPorcionada += l.qtdProd; }
+      g[k].cons[l.cons] = (g[k].cons[l.cons] || 0) + l.qtdProd;
+    });
+    return Object.values(g);
+  }
+  // Rendimento: gramas (ou ml) por porção
+  function rendimento(qtd, unidade, porcoes) {
+    if (!(qtd > 0) || !(porcoes > 0) || (unidade !== 'kg' && unidade !== 'L')) return '';
+    const v = Math.round(qtd * 1000 / porcoes);
+    return v + (unidade === 'kg' ? ' g' : ' ml') + ' por porção';
+  }
+  const vencemHoje = () => { const k = diaKey(new Date()); return lancs().filter((l) => l.status !== 'cancelado' && l.validadeDia === k); };
+  const fazEtiqueta = (p) => !!p && !(mem.config.semEtiqueta || []).some((c) => norm(c) === norm(p.categoria));
+  const produtosEtiqueta = () => produtos().filter(fazEtiqueta);
+  function maisUsados() {
+    const desde = diaKey(addDias(new Date(), -30));
+    const cont = {};
+    lancs().filter((l) => l.status !== 'cancelado' && l.dia >= desde).forEach((l) => { cont[l.produtoId] = (cont[l.produtoId] || 0) + 1; });
+    const ativos = produtosEtiqueta();
+    const out = [];
+    ativos.filter((p) => p.maisUsados).concat(ativos.filter((p) => cont[p.id]).sort((a, b) => cont[b.id] - cont[a.id]))
+      .forEach((p) => { if (!out.includes(p) && out.length < 5) out.push(p); });
+    return out;
+  }
+
+  // ---------- backup ----------
+  async function exportar() {
+    let lista = lancs(), prods = mem.produtos;
+    if (modo === 'nuvem') {
+      const [sp, sl] = await Promise.all([rdb.collection('produtos').get(), rdb.collection('lancamentos').get()]);
+      prods = sp.docs.map((d) => Object.assign(clone(d.data()), { id: d.id }));
+      lista = sl.docs.map((d) => completar(Object.assign(clone(d.data()), { id: d.id })));
+    }
+    mem.config.ultimoBackup = new Date().toISOString();
+    salvarConfig();
+    return JSON.stringify({ app: 'etiquetas-producao', versao: 2, exportadoEm: mem.config.ultimoBackup,
+      dados: { config: mem.config, produtos: prods, lancamentos: lista } }, null, 1);
+  }
+  async function importar(texto, progresso) {
+    let j;
+    try { j = JSON.parse(texto); } catch (e) { return { ok: false, erro: 'Arquivo inválido.' }; }
+    const d = j && j.dados;
+    if (!j || j.app !== 'etiquetas-producao' || !d || !Array.isArray(d.produtos)) return { ok: false, erro: 'Esse arquivo não é um backup deste app.' };
+    mem.config = normConfig(d.config || { ajustes: d.ajustes, categorias: d.categorias, ultimoBackup: d.ultimoBackup });
+    mem.config.exemplo = false;
+    const ls = (d.lancamentos || []).map(completar);
+    d.produtos.forEach((p) => { const i = mem.produtos.findIndex((x) => x.id === p.id); if (i >= 0) mem.produtos[i] = p; else mem.produtos.push(p); });
+    ls.forEach((l) => mem.lanc.set(l.id, l));
+    if (modo === 'nuvem') {
+      const total = d.produtos.length + ls.length + 1; let feito = 0;
+      await salvarConfig(); feito++;
+      for (const p of d.produtos) { const { id, ...c } = p; await escrever('produtos/' + id, c); feito++; if (progresso) progresso(feito, total); }
+      for (const l of ls) { await gravarLanc(l); feito++; if (progresso) progresso(feito, total); }
+    } else salvarLocal();
+    emitir('dados');
+    return { ok: true, produtos: d.produtos.length, lancamentos: ls.length };
+  }
+  async function carregarExemplos() {
+    const novos = produtosExemplo();
+    mem.produtos = mem.produtos.concat(novos);
+    mem.config.exemplo = true;
+    emitir('dados');
+    for (const p of novos) { const { id, ...c } = p; await escrever('produtos/' + id, c); }
+    await salvarConfig();
+  }
+  // Dados que este celular guardou antes de entrar na sincronização
+  function dadosLocaisAntigos() {
+    try {
+      if (localStorage.getItem(KEY_PREF + '.migrado') === '1') return null;
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return null;
+      const j = JSON.parse(raw);
+      const ls = j.lancamentos || [], ps = (j.produtos || []).filter((p) => !p.arquivado);
+      const soExemplo = (j.config || {}).exemplo && !ls.length;
+      if (soExemplo || (!ls.length && !ps.length)) return null;
+      return { produtos: ps.length, lancamentos: ls.length,
+        json: JSON.stringify({ app: 'etiquetas-producao', versao: 2, dados: { config: j.config, produtos: j.produtos || [], lancamentos: ls } }) };
+    } catch (e) { return null; }
+  }
+  const marcarMigrado = () => { try { localStorage.setItem(KEY_PREF + '.migrado', '1'); } catch (e) { /* ok */ } };
+
+  async function limparExemplo() {
+    const ids = mem.produtos.map((p) => p.id);
+    const lids = Array.from(mem.lanc.keys());
+    mem.produtos = []; mem.lanc.clear(); mem.config.exemplo = false;
+    if (modo === 'nuvem') {
+      for (const id of ids) await escrever('produtos/' + id, null);
+      for (const id of lids) await escrever('lancamentos/' + id, null);
+      await salvarConfig();
+    } else salvarLocal();
+    emitir('dados');
+  }
+
+  return {
+    get transfBloqueada() { return !!mem.transfBloq; },
+    lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja,
+    estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    fazEtiqueta, produtosEtiqueta,
+    produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
+    CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
+    iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
+    config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
+    calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,
+    doDia, totais, porProduto, vencemHoje, maisUsados, exportar, importar, limparExemplo,
+    carregarExemplos, dadosLocaisAntigos, marcarMigrado,
+    definirPerfil(p) { perfil = p ? Object.assign({}, p) : null; },
+    get perfil() { return perfil; },
+    get emailStatus() { return mem.emailStatus || null; },
+    get ehAdmin() { return !perfil || perfil.papel === 'admin'; },
+    usuarios: () => mem.usuarios.slice().sort((a, b) => (b.dono ? 1 : 0) - (a.dono ? 1 : 0) || (a.nome || '').localeCompare(b.nome || '', 'pt-BR')),
+    salvarUsuario(uid, dados) { const i = mem.usuarios.findIndex((u) => u.uid === uid); const { uid: _u, ...corpo } = dados; if (i >= 0) mem.usuarios[i] = Object.assign({}, dados, { uid }); emitir('dados'); return escrever('usuarios/' + uid, corpo); },
+    get modo() { return modo; }, get podeSalvar() { return modo === 'nuvem' || podeSalvarLocal; },
+    get aviso() { return avisoNuvem; }, limparAviso() { avisoNuvem = ''; },
+    get ultimoResp() { return pref.ultimoResp || ''; },
+    get totalLancamentos() { return mem.lanc.size; }
+  };
+})();
+if (typeof module !== 'undefined') module.exports = Store;

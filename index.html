@@ -2416,12 +2416,28 @@ const BtPrinter = (() => {
   }
 
   VIEWS.transf = (r) => (r.arg ? viewTransf(r.arg) : viewListaTransf());
+  // Filtro por data (transferências e requisições): hoje, 7 dias, 30 dias, todas ou um dia escolhido
+  function filtroData(valor) {
+    const hoje = S.diaKey(new Date());
+    if (!valor || valor === 'todas') return () => true;
+    if (valor === 'hoje') return (x) => x.dia === hoje;
+    if (valor === '7' || valor === '30') { const desde = S.diaKey(S.addDias(new Date(), -(Number(valor) - 1))); return (x) => x.dia >= desde; }
+    return (x) => x.dia === valor;
+  }
+  function filtroDataHtml(valor, acao) {
+    const v = valor || 'todas', dia = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+    return '<div class="chips" role="group" aria-label="Período" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
+      [['todas', 'Todas as datas'], ['hoje', 'Hoje'], ['7', '7 dias'], ['30', '30 dias']].map(([k, t]) => '<button class="chip" data-a="' + acao + '" data-v="' + k + '" aria-pressed="' + (v === k) + '" style="white-space:nowrap">' + t + '</button>').join('') +
+      (dia ? '<button class="chip" data-a="' + acao + '" data-v="' + dia + '" aria-pressed="true" style="white-space:nowrap">' + S.fmtData(S.deKey(dia), true) + '</button>' : '') + '</div>' +
+      '<label style="display:flex;align-items:center;gap:10px;font-size:14px;color:var(--quiet)">Ou escolha o dia:<input type="date" class="inp" data-dia="' + acao + '" value="' + dia + '" max="' + S.diaKey(new Date()) + '" aria-label="Escolher o dia" style="flex:1;height:42px;max-width:200px"></label>';
+  }
   function viewListaTransf() {
     const todas = S.transferencias();
     const ls = S.lojas(), minha = S.minhaLoja();
     if (ui.transfLoja == null) ui.transfLoja = (S.matriz() && S.norm(minha) === S.norm(S.matriz().nome)) ? '' : minha;
     const daLoja = (t, n) => S.norm(t.destino) === S.norm(n) || S.norm(t.origem) === S.norm(n);
-    const lista = ui.transfLoja ? todas.filter((t) => daLoja(t, ui.transfLoja)) : todas;
+    const porData = filtroData(ui.transfData);
+    const lista = (ui.transfLoja ? todas.filter((t) => daLoja(t, ui.transfLoja)) : todas).filter(porData);
     const ativas = (n) => todas.filter((t) => (t.status === 'separando' || t.status === 'enviada') && (!n || daLoja(t, n))).length;
     const abas = '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
       [['', 'Todas']].concat(ls.map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = ativas(v);
@@ -2436,10 +2452,12 @@ const BtPrinter = (() => {
       (S.transfBloqueada ? '<div class="aviso warn" role="alert">As transferências ainda não foram liberadas no banco de dados (Firebase). Até isso ser feito, elas não ficam salvas. Peça ao administrador para atualizar as regras.</div>' : '') +
       '<button class="btn" data-a="novaT">' + I.mais + 'Nova transferência</button>' +
       '<a class="btn sec2" href="#/req/saipos">Requisição pelo estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
-      '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos. No destino, quem recebe confere lendo de novo.</p>' + abas + '</div>';
+      '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos. No destino, quem recebe confere lendo de novo.</p>' + abas + filtroDataHtml(ui.transfData, 'dataT') + '</div>';
     html += grupo('Em separação', sep) + grupo('A caminho (conferir no destino)', env) + grupo('Recebidas (últimos 60 dias)', rec.slice(0, 40));
-    if (!lista.length) html += '<div class="sec"><div class="vazio">' + (ui.transfLoja ? 'Nenhuma transferência de ' + esc(ui.transfLoja) + '.' : 'Nenhuma transferência ainda.') + '</div></div>';
+    if (!lista.length) html += '<div class="sec"><div class="vazio">' + (ui.transfData && ui.transfData !== 'todas' ? 'Nenhuma transferência nesse período' + (ui.transfLoja ? ' para ' + esc(ui.transfLoja) : '') + '.' : ui.transfLoja ? 'Nenhuma transferência de ' + esc(ui.transfLoja) + '.' : 'Nenhuma transferência ainda.') + '</div></div>';
     return { html, aba: 'transf', acoes: {
+      dataT: (b) => { ui.transfData = b.dataset.v; atualizar(); },
+      change: (el) => { if (el.dataset.dia === 'dataT') { ui.transfData = el.value || 'todas'; atualizar(); } },
       lojaT: (b) => { ui.transfLoja = b.dataset.v; atualizar(); },
       novaT: () => modal('<h3>Nova transferência</h3><p class="dica" style="margin:0">Como você quer montar a lista do que vai?</p>' +
         '<button class="btn" data-m="bipar">' + I.camera + 'Bipar os itens</button>' +
@@ -2754,7 +2772,7 @@ const BtPrinter = (() => {
   function viewHubReq() {
     const todas = S.requisicoes();
     if (ui.reqFiltro == null) ui.reqFiltro = '';
-    const lista = ui.reqFiltro ? todas.filter((r) => S.norm(r.lojaNome) === S.norm(ui.reqFiltro)) : todas;
+    const lista = (ui.reqFiltro ? todas.filter((r) => S.norm(r.lojaNome) === S.norm(ui.reqFiltro)) : todas).filter(filtroData(ui.reqData));
     const abertas = (n) => todas.filter((r) => (r.status === 'aberta' || r.status === 'separando') && (!n || S.norm(r.lojaNome) === S.norm(n))).length;
     const abas = '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
       [['', 'Todas']].concat(S.lojas().map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = abertas(v);
@@ -2771,11 +2789,13 @@ const BtPrinter = (() => {
     let html = '<header class="hdr"><h1><span class="sup">Bipe o QR ou o código de barras</span>Requisições</h1></header><div class="sec">' +
       '<div class="grid2"><button class="btn" data-a="nova" data-v="requisicao">' + I.camera + 'Requisição</button><button class="btn" data-a="nova" data-v="retirada">' + I.camera + 'Retirada</button></div>' +
       '<a class="btn sec2" href="#/req/saipos">Sugestão pelo estoque (Saipos)</a>' +
-      '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos que estão saindo. No fim, envie a lista por WhatsApp ou e-mail.</p>' + abas + '</div>';
+      '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos que estão saindo. No fim, envie a lista por WhatsApp ou e-mail.</p>' + abas + filtroDataHtml(ui.reqData, 'dataR') + '</div>';
     if (abertasL.length) html += '<div class="sec-t"><h2>Em andamento</h2></div><div class="sec"><div class="lst">' + abertasL.map(item).join('') + '</div></div>';
     if (feitas.length) html += '<div class="sec-t"><h2>Enviadas (60 dias)</h2></div><div class="sec"><div class="lst">' + feitas.slice(0, 50).map(item).join('') + '</div></div>';
-    if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhuma requisição ainda.</div></div>';
+    if (!lista.length) html += '<div class="sec"><div class="vazio">' + (ui.reqData && ui.reqData !== 'todas' ? 'Nenhuma requisição nesse período.' : 'Nenhuma requisição ainda.') + '</div></div>';
     return { html, aba: 'req', acoes: {
+      dataR: (b) => { ui.reqData = b.dataset.v; atualizar(); },
+      change: (el) => { if (el.dataset.dia === 'dataR') { ui.reqData = el.value || 'todas'; atualizar(); } },
       filtro: (b) => { ui.reqFiltro = b.dataset.v; atualizar(); },
       nova: (b) => {
         const r = S.novaReq(S.minhaLoja(), []);
