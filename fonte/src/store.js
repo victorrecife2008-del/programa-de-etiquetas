@@ -291,6 +291,9 @@ const Store = (() => {
     const novo = { id: p.id || uid(), nome, categoria: p.categoria.trim(), dias: { r: d.r, c: d.c, a: d.a },
       alergenicos: (p.alergenicos || []).slice(), maisUsados: !!p.maisUsados, arquivado: false,
       codigos: (p.codigos || []).map((c) => String(c).trim()).filter(Boolean) };
+    if (p.unidadeEstoque) novo.unidadeEstoque = p.unidadeEstoque;
+    if (p.grupoSaipos) novo.grupoSaipos = p.grupoSaipos;
+    if (p.aClassificar) novo.aClassificar = true;
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;

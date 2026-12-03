@@ -980,6 +980,11 @@
       '<input id="busca" type="search" placeholder="Buscar entre ' + plural(todos.length, 'produto', 'produtos') + '" value="' + esc(ui.prodBusca) + '" style="border:none;outline:none;flex:1;font-size:16px;background:transparent;min-width:0"></label>' +
       '<div class="chips" role="group" aria-label="Categorias"><button class="chip" data-a="cat" data-v="" aria-pressed="' + (!ui.prodCat) + '">Todos</button>' +
       cats.map((c) => '<button class="chip" data-a="cat" data-v="' + esc(c) + '" aria-pressed="' + (ui.prodCat === c) + '">' + esc(c) + '</button>').join('') + '</div><div class="lst" id="lista-prod">';
+    if (S.ehAdmin) {
+      const falta = faltaCadastrarSaipos().length, cls = paraClassificar().length;
+      if (falta) html += '<div class="aviso info" style="display:flex;flex-direction:column;gap:8px"><span><b>' + plural(falta, 'ingrediente da Saipos ainda não está', 'ingredientes da Saipos ainda não estão') + '</b> nos produtos.</span><button class="btn peq" data-a="cadSaipos">Cadastrar todos</button></div>';
+      if (cls) html += '<a class="aviso warn" href="#/classificar" style="display:flex;justify-content:space-between;align-items:center;text-decoration:none;color:inherit"><span><b>' + plural(cls, 'produto', 'produtos') + ' para classificar</b><br><span class="dica">Escolha a classificação de cada um</span></span>' + I.seta + '</a>';
+    }
     if (!todos.length) html += '<div class="vazio">Nenhum produto ainda.<br><a href="#/produto/novo">Cadastrar o primeiro</a></div>';
     else if (!lista.length) html += '<div class="vazio">Nada encontrado.<br><a href="#/produto/novo">Novo produto</a></div>';
     lista.forEach((p) => {
@@ -993,6 +998,7 @@
       html,
       acoes: {
         importar: () => importarProdutos(),
+        cadSaipos: (b) => { b.disabled = true; b.textContent = 'Cadastrando…'; const n = cadastrarSaipos(); toast(plural(n, 'produto cadastrado', 'produtos cadastrados') + '. Agora escolha a classificação.'); ir('#/classificar'); },
         input: (el) => { if (el.id === 'busca') { ui.prodBusca = el.value; atualizar(); } },
         cat: (b) => { ui.prodCat = b.dataset.v; atualizar(); }
       }
@@ -1082,6 +1088,74 @@
     };
     passo1('');
   }
+
+
+  // ================= PRODUTOS DA SAIPOS (cadastro em lote + classificação) =================
+  // Lista tirada da tela "Ingredientes e Insumos" da Saipos: [nome, unidade, grupo]
+  const SAIPOS_INGREDIENTES = [["AGUA COM GÁS", "UN", "BEBIDAS"], ["AGUA SEM GAS", "UN", "BEBIDAS"], ["ALCOOL", "UN", "MATERIAS DE LIMPEZA"], ["AZEITE EXTRA VIRGEM", "UN", "INSUMOS SECOS"], ["AÇUCAR CRISTAL", "UN", "INSUMOS SECOS"], ["BACON EM CUBOS", "KG", "INSUMOS BRUTOS"], ["BACON PORÇÃO", "UN", "PORÇÕES"], ["BANDEJAS DE OVOS", "UN", "INSUMOS SECOS"], ["BARBECUE", "UN", "INSUMOS SECOS"], ["BISNAGA DE CATUPIRY", "KG", "INSUMOS BRUTOS"], ["BISNAGA DE CHEDDAR", "KG", "INSUMOS BRUTOS"], ["BISNAGA DE CHOCOLATE FORNEAVEL", "KG", "INSUMOS SECOS"], ["BISNAGA DE CREAM CHEESE", "KG", "INSUMOS BRUTOS"], ["BOBINA G", "UN", "DESCARTAVEIS"], ["BOBINA M", "UN", "DESCARTAVEIS"], ["BOBINA P", "UN", "DESCARTAVEIS"], ["BOBINA TERMICA", "UN", "DESCARTAVEIS"], ["BOLSA DE MOLHO DE TOMATE", "UN", "INSUMOS BRUTOS"], ["BOMEBRIL", "UN", "MATERIAS DE LIMPEZA"], ["BRIGADEIRO BISNAGA", "KG", "INSUMOS BRUTOS"], ["BRIGADEIRO PORÇÃO", "UN", "PORÇÕES"], ["CAIXA DA MATUTA", "UN", "DESCARTAVEIS"], ["CAIXA DE CIDADE DAS PIZZAS", "UN", "DESCARTAVEIS"], ["CAIXA DE LEITE", "UN", "INSUMOS SECOS"], ["CAIXA DE MAIONESE", "UN", "INSUMOS SECOS"], ["CALABRESA FATIADA", "KG", "INSUMOS BRUTOS"], ["CALABRESA PORÇÃO", "UN", "PORÇÕES"], ["CALDO DE CAMARÃO", "UN", "INSUMOS SECOS"], ["CALDO DE GALINHA", "UN", "INSUMOS SECOS"], ["CAMARÃO CONGELADO", "KG", "INSUMOS BRUTOS"], ["CAMARÃO PORÇÃO", "UN", "PORÇÕES"], ["CANELA EM PÓ", "UN", "INSUMOS SECOS"], ["CARNE DE SOL MANTA", "KG", "INSUMOS BRUTOS"], ["CARNE DE SOL PORÇÃO", "UN", "PORÇÕES"], ["CEREJA LATA", "KG", "INSUMOS BRUTOS"], ["CEREJA POTE", "UN", "PORÇÕES"], ["CHOCOLATE GRANULADO CROCANTE", "UN", "INSUMOS SECOS"], ["COCA COLA 1L", "UN", "BEBIDAS"], ["COCA COLA 1L ZERO", "UN", "BEBIDAS"], ["COCA COLA LATA", "UN", "BEBIDAS"], ["COCA COLA LATA ZERO", "UN", "BEBIDAS"], ["COPO DESCARTAVEL", "UN", "DESCARTAVEIS"], ["CORONA LONG NECK", "UN", "BEBIDAS"], ["CREME DE GOIABA", "KG", "INSUMOS BRUTOS"], ["DETETRGENTE DE PRATO", "UN", "MATERIAS DE LIMPEZA"], ["DOCE DE GOIABA PORÇÃO", "UN", "PORÇÕES"], ["DOCE DE LEITE BISNAGA", "KG", "INSUMOS BRUTOS"], ["DOCE DE LEITE PORÇÃO", "UN", "PORÇÕES"], ["EMBUTIDO DE FRANGO DEFUMADO PEÇA", "KG", "INSUMOS BRUTOS"], ["ERVILHA COMGELADA", "KG", "INSUMOS BRUTOS"], ["ESPONJA", "UN", "MATERIAS DE LIMPEZA"], ["ETIQUETA DE IDENTIFICAÇÃO", "UN", "DESCARTAVEIS"], ["FACA DESCATAVEL", "UN", "DESCARTAVEIS"], ["FARINHA DE TRIGO", "UN", "INSUMOS SECOS"], ["FERMENTO SAF", "UN", "INSUMOS SECOS"], ["FILÉ DE PEITO DE FRANGO", "KG", "INSUMOS BRUTOS"], ["FILÉ MIGNON PEÇA", "KG", "INSUMOS BRUTOS"], ["FILÉ MIGNON PORÇÃO", "UN", "PORÇÕES"], ["FRANGO DEFUMADO PORÇÃO", "UN", "PORÇÕES"], ["FRANGO DESFIADO PORÇÃO", "UN", "PORÇÕES"], ["FUBA MIMOSO", "UN", "INSUMOS SECOS"], ["GARFO DESCARVATEL", "UN", "DESCARTAVEIS"], ["GERGELIM BRANCO", "UN", "INSUMOS SECOS"], ["GORDURA VEGETAL", "UN", "INSUMOS SECOS"], ["GORGONZOLA PEÇA", "KG", "INSUMOS BRUTOS"], ["GORGONZOLA PORÇÃO", "UN", "PORÇÕES"], ["GUARANA 1L", "UN", "BEBIDAS"], ["GUARANA LATA", "UN", "BEBIDAS"], ["GUARANA LATA ZERO", "UN", "BEBIDAS"], ["GUARDANAPO", "UN", "DESCARTAVEIS"], ["H20", "UN", "BEBIDAS"], ["HEINEKEN LONG NECK", "UN", "BEBIDAS"], ["KETCHUP", "UN", "INSUMOS SECOS"], ["LACRE DE PIZZA", "UN", "DESCARTAVEIS"], ["LIMPA ALUMINIO", "UN", "MATERIAS DE LIMPEZA"], ["LOMBINHO DEFUMADO PEÇA", "KG", "INSUMOS BRUTOS"], ["LOMBINHO PORÇÃO", "UN", "PORÇÕES"], ["LUVA DE PLASTICO", "UN", "DESCARTAVEIS"], ["MANTEIGA DE GARRAFA", "UN", "INSUMOS SECOS"], ["MARGARINA BALDE", "UN", "INSUMOS SECOS"], ["MILHO VERDE", "UN", "INSUMOS SECOS"], ["MUSSARELA GRANDE PORÇÃO", "UN", "PORÇÕES"], ["MUSSARELA MEDIA PORÇÃO", "UN", "PORÇÕES"], ["MUSSARELA PEÇA", "KG", "INSUMOS BRUTOS"], ["OLEO COMPOSTO", "UN", "INSUMOS SECOS"], ["OREGANO PACOTE", "UN", "INSUMOS SECOS"], ["PALMITO BALDE", "KG", "INSUMOS BRUTOS"], ["PALMITO PORÇÃO", "UN", "PORÇÕES"], ["PARMESÃO CURADO PEÇA", "KG", "INSUMOS BRUTOS"], ["PARMESÃO PORÇÃO", "UN", "PORÇÕES"], ["PEPERONE FATIADO", "KG", "INSUMOS BRUTOS"], ["PEPERONE PORÇÃO", "UN", "PORÇÕES"], ["PERFEX ROLO", "UN", "DESCARTAVEIS"], ["POTE DESCARTAVEL DE 140ML", "UN", "DESCARTAVEIS"], ["PRATO DESCARTAVEL 21CM RASO", "UN", "DESCARTAVEIS"], ["PRESUNTO COZIDO PEÇA", "KG", "INSUMOS BRUTOS"], ["PRESUNTO PORÇÃO", "UN", "PORÇÕES"], ["PROVOLONE PEÇA", "KG", "INSUMOS BRUTOS"], ["ÁGUA SANITARIA", "UN", "MATERIAS DE LIMPEZA"], ["PROVOLONE PORÇÃO", "UN", "PORÇÕES"], ["SABÃO EM PÓ", "UN", "MATERIAS DE LIMPEZA"], ["SACO DE PORCIONAMENTO", "UN", "DESCARTAVEIS"], ["SAL REFINADO", "UN", "INSUMOS SECOS"], ["SUCO DE UVA 330ML", "UN", "BEBIDAS"], ["TEMPERO FONDOR", "UN", "INSUMOS SECOS"], ["TOMATE SECO BALDE", "KG", "INSUMOS BRUTOS"], ["TOMATE SECO PORÇÃO", "UN", "PORÇÕES"], ["TOUCA DESCARTAVEL", "UN", "DESCARTAVEIS"]];
+  const GRUPOS_SAIPOS = { 'PORÇÕES': 'Porções', 'INSUMOS BRUTOS': 'Insumos brutos', 'INSUMOS SECOS': 'Insumos secos', 'BEBIDAS': 'Bebidas', 'DESCARTAVEIS': 'Descartáveis', 'MATERIAS DE LIMPEZA': 'Limpeza' };
+  const DIAS_GRUPO = { 'PORÇÕES': { r: 3, c: 30, a: 0 }, 'INSUMOS BRUTOS': { r: 3, c: 30, a: 0 }, 'INSUMOS SECOS': { r: 0, c: 0, a: 30 }, 'BEBIDAS': { r: 0, c: 0, a: 30 }, 'DESCARTAVEIS': { r: 0, c: 0, a: 365 }, 'MATERIAS DE LIMPEZA': { r: 0, c: 0, a: 365 } };
+  const A_CLASSIFICAR = 'A classificar';
+  // "PROVOLONE PORÇÃO" → "Provolone porção" (mantém 1L, 330ML, H20…)
+  const nomeBonito = (n) => n.split(/\s+/).map((w, i) => /\d/.test(w) ? w : (i === 0 ? w.charAt(0) + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ');
+  function faltaCadastrarSaipos() {
+    return SAIPOS_INGREDIENTES.filter(([n]) => !S.produtos().some((p) => S.norm(p.nome) === S.norm(nomeBonito(n)) || S.norm(p.nome) === S.norm(n)));
+  }
+  function cadastrarSaipos() {
+    const falta = faltaCadastrarSaipos();
+    let ok = 0;
+    falta.forEach(([n, un, g]) => {
+      const r = S.salvarProduto({ nome: nomeBonito(n), categoria: A_CLASSIFICAR, dias: DIAS_GRUPO[g] || { r: 3, c: 30, a: 0 }, alergenicos: [], maisUsados: false,
+        codigos: [], unidadeEstoque: un.toLowerCase(), grupoSaipos: g, aClassificar: true });
+      if (r.ok) ok++;
+    });
+    return ok;
+  }
+  const paraClassificar = () => S.produtos().filter((p) => p.aClassificar || p.categoria === A_CLASSIFICAR);
+  function opcoesClassificacao() {
+    const base = S.categorias().filter((c) => c !== A_CLASSIFICAR);
+    Object.values(GRUPOS_SAIPOS).forEach((g) => { if (!base.some((c) => S.norm(c) === S.norm(g))) base.push(g); });
+    return base;
+  }
+  function classificar(p, cat) {
+    const r = S.salvarProduto(Object.assign({}, p, { categoria: cat, aClassificar: false }));
+    if (!r.ok) toast(Object.values(r.erros)[0]);
+    return r.ok;
+  }
+  VIEWS.classificar = () => {
+    if (!S.ehAdmin) { setTimeout(() => ir('#/produtos'), 0); return { html: '', semNav: true }; }
+    const lista = paraClassificar();
+    const ops = opcoesClassificacao();
+    const grupos = {};
+    lista.forEach((p) => { const g = p.grupoSaipos || ''; (grupos[g] = grupos[g] || []).push(p); });
+    let html = '<header class="hdr sub"><a class="voltar" href="#/produtos" aria-label="Voltar">' + I.voltar + '</a><h1>Classificar produtos</h1></header><div class="sec">';
+    if (!lista.length) html += '<div class="aviso ok">Tudo classificado.</div><a class="btn" href="#/produtos">Ver produtos</a>';
+    else {
+      html += '<p class="dica" style="margin:0">Toque na classificação de cada produto. ' + plural(lista.length, 'produto falta', 'produtos faltam') + '. Para adiantar, dá para classificar um grupo inteiro da Saipos de uma vez.</p>';
+      Object.keys(grupos).sort().forEach((g) => {
+        const nomeG = GRUPOS_SAIPOS[g] || 'Sem grupo';
+        html += '<div class="sec-t" style="padding:10px 0 0"><h2>' + esc(nomeG) + ' <span class="dica" style="font-weight:400">(grupo da Saipos · ' + grupos[g].length + ')</span></h2></div>' +
+          '<details class="card" style="padding:8px 12px"><summary style="cursor:pointer;font-size:14px;font-weight:600;min-height:28px">Classificar todos deste grupo como…</summary><div class="chips" style="margin-top:8px">' +
+          ops.map((c) => '<button class="chip" data-a="grupo" data-g="' + esc(g) + '" data-v="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div></details>';
+        grupos[g].forEach((p) => {
+          html += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600">' + esc(p.nome) + ' <span class="dica" style="font-weight:400">· ' + esc(p.unidadeEstoque || 'un') + '</span></span><div class="chips">' +
+            ops.map((c) => '<button class="chip" data-a="cls" data-id="' + p.id + '" data-v="' + esc(c) + '"' + (S.norm(c) === S.norm(GRUPOS_SAIPOS[g] || '') ? ' style="border-style:dashed"' : '') + '>' + esc(c) + '</button>').join('') +
+            '<button class="chip" data-a="outra" data-id="' + p.id + '">+ Outra</button></div></div>';
+        });
+      });
+    }
+    html += '</div>';
+    return { html, semNav: true, acoes: {
+      cls: (b) => { const p = S.produto(b.dataset.id); if (p && classificar(p, b.dataset.v)) { toast(p.nome + ' → ' + b.dataset.v); atualizar(); } },
+      grupo: (b) => {
+        const alvo = paraClassificar().filter((p) => (p.grupoSaipos || '') === b.dataset.g);
+        modal('<h3>Classificar ' + plural(alvo.length, 'produto', 'produtos') + ' como ' + esc(b.dataset.v) + '?</h3><p class="dica">' + alvo.slice(0, 12).map((p) => esc(p.nome)).join(', ') + (alvo.length > 12 ? '…' : '') + '</p><button class="btn" data-m="sim">Classificar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          sim: () => { let n = 0; alvo.forEach((p) => { if (classificar(p, b.dataset.v)) n++; }); fecharModal(); toast(plural(n, 'produto classificado', 'produtos classificados') + '.'); atualizar(); }, nao: fecharModal });
+      },
+      outra: (b) => modal('<h3>Nova classificação</h3><input id="cl-nova" class="inp" maxlength="30" placeholder="Ex.: Laticínios"><button class="btn" data-m="ok">Usar</button><button class="lnk" data-m="nao">Cancelar</button>', {
+        ok: (bb, m) => { const v = $('#cl-nova', m).value.trim(); if (!v) return; const p = S.produto(b.dataset.id); fecharModal(); if (p && classificar(p, v)) { toast(p.nome + ' → ' + v); atualizar(); } }, nao: fecharModal })
+    } };
+  };
 
   // ================= EDITAR PRODUTO =================
   VIEWS.produto = (r) => {
