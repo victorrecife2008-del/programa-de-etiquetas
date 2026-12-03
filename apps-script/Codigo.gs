@@ -34,6 +34,7 @@ function testarEnvio() {
 
 /** Chamado a cada 15 minutos pelo gatilho. */
 function verificar() {
+  try { estoqueSeVencido_(); } catch (e) { Logger.log('Saipos: ' + e); }
   const agora = new Date();
   const hoje = Utilities.formatDate(agora, FUSO, 'yyyy-MM-dd');
   const hora = Number(Utilities.formatDate(agora, FUSO, 'H'));
@@ -263,3 +264,88 @@ function lancamentosDoDia_(dia) {
   }) || [];
   return r.filter(function (x) { return x.document; }).map(function (x) { return campos_(x.document.fields); });
 }
+
+
+// ---------------------------------------------------------------- Saipos (estoque das lojas)
+// Lê a posição de estoque e o estoque mínimo de cada loja pela API de Dados da Saipos e grava em
+// estoqueSaipos/<id_store> (um documento por loja) e estoqueSaipos/_status.
+// O token fica em Propriedades do script › SAIPOS_TOKEN (nunca no app).
+const SAIPOS_API = 'https://data.saipos.io/v1';
+
+/** Para testar: lê o estoque agora. */
+function sincronizarEstoque() {
+  const r = lerEstoqueSaipos_();
+  Logger.log('Saipos: ' + r.lojas + ' loja(s), ' + r.itens + ' item(ns).');
+}
+
+/** Guarda o token (opcional: dá para colocar direto em Propriedades do script). */
+function configurarSaipos(token) {
+  PropertiesService.getScriptProperties().setProperty('SAIPOS_TOKEN', String(token || '').trim());
+}
+
+function estoqueSeVencido_() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('SAIPOS_TOKEN')) return;
+  const ultimo = Number(props.getProperty('SAIPOS_ULTIMA') || 0);
+  if (Date.now() - ultimo < 55 * 60 * 1000) return; // de hora em hora
+  props.setProperty('SAIPOS_ULTIMA', String(Date.now()));
+  lerEstoqueSaipos_();
+}
+
+function lerEstoqueSaipos_() {
+  const token = PropertiesService.getScriptProperties().getProperty('SAIPOS_TOKEN');
+  if (!token) throw new Error('Falta o SAIPOS_TOKEN nas Propriedades do script.');
+  const agora = new Date();
+  let erro = null;
+  const ingred = {}; // chave loja|ingrediente -> {dados mais recentes}
+  try {
+    // a API aceita no máximo 15 dias por consulta: lê 6 janelas (90 dias), da mais recente para a mais antiga
+    for (let j = 0; j < 6; j++) {
+      const fim = new Date(agora.getTime() - j * 15 * 864e5);
+      const ini = new Date(fim.getTime() - 15 * 864e5 + 1000);
+      let offset = 0;
+      for (let pag = 0; pag < 50; pag++) {
+        const url = SAIPOS_API + '/search_ingredient_movement?p_date_column_filter=date_movement' +
+          '&p_filter_date_start=' + encodeURIComponent(dataSaipos_(ini)) + '&p_filter_date_end=' + encodeURIComponent(dataSaipos_(fim)) +
+          '&p_limit=1000&p_offset=' + offset;
+        const r = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+        const cod = r.getResponseCode();
+        if (cod === 429) { Utilities.sleep(20000); pag--; continue; }
+        if (cod >= 300) throw new Error('Saipos ' + cod + ': ' + r.getContentText().slice(0, 200));
+        const lista = JSON.parse(r.getContentText() || '[]');
+        const regs = Array.isArray(lista) ? lista : (lista.data || lista.items || []);
+        regs.forEach(function (m) {
+          const ing = m.ingredient || {};
+          if (ing.id_store == null || ing.id_store_ingredient == null) return;
+          const k = ing.id_store + '|' + ing.id_store_ingredient;
+          const quando = String(m.date_movement || m.created_at || '');
+          if (ingred[k] && ingred[k].quando >= quando) return;
+          ingred[k] = {
+            quando: quando, loja: String(ing.id_store), id: String(ing.id_store_ingredient),
+            nome: ing.desc_store_ingredient || '', grupo: (m.group && m.group.desc_store_group_ingredient) || '',
+            unidade: ing.short_desc_unit_measure || '', atual: Number(ing.current_inventory) || 0,
+            minimo: Number(ing.minimium_stock != null ? ing.minimium_stock : ing.minimum_stock) || 0,
+            custo: Number(ing.average_cost) || 0, controla: ing.control_inventory !== false
+          };
+        });
+        if (regs.length < 1000) break;
+        offset += 1000;
+      }
+    }
+  } catch (e) { erro = String((e && e.message) || e).slice(0, 200); }
+  const porLoja = {};
+  Object.keys(ingred).forEach(function (k) {
+    const i = ingred[k];
+    (porLoja[i.loja] = porLoja[i.loja] || []).push({ id: i.id, nome: i.nome, grupo: i.grupo, unidade: i.unidade, atual: i.atual, minimo: i.minimo, custo: i.custo, controla: i.controla });
+  });
+  let total = 0;
+  Object.keys(porLoja).forEach(function (loja) {
+    total += porLoja[loja].length;
+    gravarDoc_('estoqueSaipos/' + loja, { loja: loja, atualizadoEm: agora.toISOString(), itens: porLoja[loja] });
+  });
+  gravarDoc_('estoqueSaipos/_status', { atualizadoEm: agora.toISOString(), erro: erro, lojas: Object.keys(porLoja), itens: total });
+  if (erro && !total) throw new Error(erro);
+  return { lojas: Object.keys(porLoja).length, itens: total };
+}
+
+function dataSaipos_(d) { return Utilities.formatDate(d, FUSO, 'yyyy-MM-dd HH:mm:ss'); }

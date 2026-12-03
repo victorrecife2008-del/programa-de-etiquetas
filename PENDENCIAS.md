@@ -1,0 +1,12 @@
+# Pendências
+
+## Feito (3/12/2026)
+- Transferências com leitura de código: publicado. Regras do Firebase atualizadas (`firestore.rules`).
+- Botão **Enviar pelo WhatsApp** no relatório do dia, nas transferências e nas requisições.
+- Tela de **Requisição de estoque** (Transferir › Requisição de estoque) e leitura do estoque da Saipos no robô do Google.
+
+## Falta
+- **Token da API de Dados da Saipos**: pedir à Saipos (R$ 59,90/mês por loja) e colocar em script.google.com › projeto do relatório › Configurações do projeto › Propriedades do script › `SAIPOS_TOKEN`. O robô lê o estoque de hora em hora.
+- Depois do token: em Ajustes › Saipos, dar o nome de cada loja.
+- Atenção: na documentação da Saipos, a movimentação de estoque aparece "em manutenção". A posição vem do último registro de cada ingrediente nos últimos 90 dias; itens sem movimento nesse período não aparecem.
+- WhatsApp automático (sem tocar): só pela API oficial (Conta Comercial Oficial, grupos de até 8 pessoas, pago) — não feito.

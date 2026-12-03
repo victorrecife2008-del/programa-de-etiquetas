@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function logado() { return request.auth != null; }
+    function dono() { return logado() && request.auth.token.email == 'victorrecife2008@gmail.com'; }
+    function perfil() { return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data; }
+    function ativo() { return dono() || (logado() && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) && perfil().ativo == true); }
+    function admin() { return dono() || (ativo() && perfil().papel == 'admin'); }
+
+    match /usuarios/{uid} {
+      allow read: if ativo() || (logado() && request.auth.uid == uid);
+      allow write: if admin();
+    }
+    match /produtos/{id} {
+      allow read: if ativo();
+      allow write: if admin();
+    }
+    match /config/{id} {
+      allow read: if ativo();
+      allow write: if admin();
+    }
+    match /lancamentos/{id} {
+      allow read, create: if ativo();
+      allow update: if admin() || (ativo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimpressoes']));
+      allow delete: if admin();
+    }
+    // Transferências entre unidades: quem tem acesso separa, envia e confere; só administrador apaga.
+    match /transferencias/{id} {
+      allow read, create, update: if ativo();
+      allow delete: if admin();
+    }
+    // Estoque das lojas vindo da Saipos (gravado pelo robô do Google): só leitura no app
+    match /estoqueSaipos/{id} {
+      allow read: if ativo();
+      allow write: if admin();
+    }
+    // Requisições de estoque: quem tem acesso cria e ajusta; só administrador apaga
+    match /requisicoes/{id} {
+      allow read, create, update: if ativo();
+      allow delete: if admin();
+    }
+  }
+}

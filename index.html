@@ -151,6 +151,13 @@ a{color:var(--green)}
   .rel .tot{display:flex;gap:8mm;font-size:11pt;margin-bottom:2mm}
 }
 .tag{font-size:11px;font-weight:700;color:var(--green);background:var(--green-bg,#E3F0E8);border-radius:5px;padding:2px 6px;vertical-align:middle}
+.nav-in{grid-template-columns:repeat(5,1fr)}
+.nav-in a{font-size:11.5px}
+.leitor{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:12px;overflow:hidden}
+.leitor video{width:100%;height:100%;object-fit:cover;display:block}
+.leitor-mira{position:absolute;inset:18% 14%;border:3px solid rgba(255,255,255,.85);border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
+.btn.wpp{background:#1F8A4C;color:#fff}
+.btn.wpp:active{background:#18703D}
 
 </style>
 </head>
@@ -462,7 +469,9 @@ const Store = (() => {
       categorias: ['Carnes', 'Guarnições', 'Molhos', 'Sobremesas'],
       exemplo: false,
       ultimoBackup: null,
-      relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null }
+      relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null },
+      unidades: [],
+      saipos: { lojas: {}, fator: 1 }
     };
   }
   function normConfig(c) {
@@ -474,6 +483,9 @@ const Store = (() => {
     if (!Array.isArray(out.categorias)) out.categorias = configPadrao().categorias;
     out.relatorioEmail = Object.assign(configPadrao().relatorioEmail, (c || {}).relatorioEmail || {});
     if (!Array.isArray(out.relatorioEmail.destinatarios)) out.relatorioEmail.destinatarios = [];
+    if (!Array.isArray(out.unidades)) out.unidades = [];
+    out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
+    if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
     return out;
   }
   function produtosExemplo() {
@@ -487,7 +499,7 @@ const Store = (() => {
   }
 
   // ---------- estado em memória ----------
-  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), diasCarregados: new Set(), usuarios: [] };
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), diasCarregados: new Set(), usuarios: [] };
   let perfil = null; // usuário logado (versão sincronizada): { uid, nome, papel, dono }
   let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
   let podeSalvarLocal = true;
@@ -506,7 +518,7 @@ const Store = (() => {
   function salvarLocal() {
     if (modo !== 'local') return;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()) }));
+      localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()), transferencias: Array.from(mem.transf.values()) }));
       podeSalvarLocal = true;
     } catch (e) { podeSalvarLocal = false; }
     if (typeof AutoBackup !== 'undefined') AutoBackup.agendar();
@@ -538,6 +550,7 @@ const Store = (() => {
         mem.config = normConfig(j.config || { ajustes: j.ajustes, categorias: j.categorias, exemplo: j.exemplo, ultimoBackup: j.ultimoBackup });
         mem.produtos = j.produtos || [];
         (j.lancamentos || []).forEach((l) => mem.lanc.set(l.id, completar(l)));
+        (j.transferencias || []).forEach((t) => mem.transf.set(t.id, t));
       } else {
         mem.config = configPadrao(); mem.config.exemplo = true;
         mem.produtos = produtosExemplo();
@@ -634,6 +647,23 @@ const Store = (() => {
     rdb.collection('lancamentos').where('validadeDia', '==', diaKey(new Date())).onSnapshot((s) => {
       aplicar(s); if (mem.pronto) emitir('dados');
     }, erroSub);
+    rdb.collection('transferencias').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
+      s.docChanges().forEach((ch) => {
+        if (ch.type === 'removed') { mem.transf.delete(ch.doc.id); return; }
+        mem.transf.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id }));
+      });
+      if (mem.pronto) emitir('dados');
+      mem.transfBloq = false;
+    }, (e) => { mem.transfBloq = !!(e && /permission/i.test(e.code || e.message || '')); if (mem.pronto) emitir('dados'); });
+    // Estoque das lojas (vem da Saipos pelo robô do Google) e requisições
+    rdb.collection('estoqueSaipos').onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
+    rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.req.delete(ch.doc.id); else mem.req.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
   }
 
   async function carregarDia(k) {
@@ -662,9 +692,14 @@ const Store = (() => {
     const d = p.dias || {};
     ['r', 'c', 'a'].forEach((k) => { if (!Number.isInteger(d[k]) || d[k] < 0 || d[k] > 365) erros['dias_' + k] = 'Use de 0 a 365 dias.'; });
     if (!erros.dias_r && !erros.dias_c && !erros.dias_a && d.r + d.c + d.a === 0) erros.dias = 'Pelo menos uma conservação precisa ter dias.';
+    (p.codigos || []).forEach((c) => {
+      const outro = mem.produtos.find((x) => !x.arquivado && x.id !== p.id && (x.codigos || []).includes(String(c).trim()));
+      if (outro) erros.codigos = 'O código ' + c + ' já está no produto ' + outro.nome + '.';
+    });
     if (Object.keys(erros).length) return { ok: false, erros };
     const novo = { id: p.id || uid(), nome, categoria: p.categoria.trim(), dias: { r: d.r, c: d.c, a: d.a },
-      alergenicos: (p.alergenicos || []).slice(), maisUsados: !!p.maisUsados, arquivado: false };
+      alergenicos: (p.alergenicos || []).slice(), maisUsados: !!p.maisUsados, arquivado: false,
+      codigos: (p.codigos || []).map((c) => String(c).trim()).filter(Boolean) };
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;
@@ -683,6 +718,72 @@ const Store = (() => {
     }
     return usado ? 'arquivado' : 'excluido';
   }
+  // ---------- leitura de códigos e transferências ----------
+  const produtoPorCodigo = (c) => mem.produtos.find((x) => !x.arquivado && (x.codigos || []).includes(String(c).trim())) || null;
+  async function buscarLanc(id) {
+    if (mem.lanc.has(id)) return mem.lanc.get(id);
+    if (modo !== 'nuvem') return null;
+    try { const d = await rdb.doc('lancamentos/' + id).get(); if (d.exists) { const l = completar(Object.assign(clone(d.data()), { id })); mem.lanc.set(id, l); return l; } } catch (e) { /* sem rede */ }
+    return null;
+  }
+  const lancPorLote = (lote) => Array.from(mem.lanc.values()).find((l) => norm(l.lote) === norm(lote) && l.status !== 'cancelado') || null;
+  // Lê o texto de um código: etiqueta do app (QR com #id ou "Lote X") ou código de barras de insumo.
+  async function interpretarCodigo(txt) {
+    const t = String(txt || '').trim();
+    if (!t) return { tipo: 'vazio' };
+    const mId = t.match(/(?:^|\n)#([a-z0-9]{8,20})\s*$/i);
+    let l = mId ? await buscarLanc(mId[1]) : null;
+    if (!l) { const mL = t.match(/Lote\s+(\S+)/i); if (mL) l = lancPorLote(mL[1]); }
+    if (!l && !/\s/.test(t)) l = lancPorLote(t);
+    if (l) {
+      if (l.status === 'cancelado') return { tipo: 'erro', msg: 'Esta etiqueta foi cancelada (lote ' + l.lote + ').' };
+      return { tipo: 'etiqueta', chave: 'L:' + l.id, item: { tipo: 'etiqueta', lancId: l.id, produtoId: l.produtoId, produtoNome: l.produtoNome, lote: l.lote,
+        validade: l.validade, cons: l.cons, porcoesPorEtq: l.porcoesPorEtq || 0, unidade: 'etiqueta', codigo: '#' + l.id } };
+    }
+    if (mId) return { tipo: 'erro', msg: 'Etiqueta não encontrada. Ela pode ter sido apagada.' };
+    const p = produtoPorCodigo(t);
+    if (p) return { tipo: 'insumo', chave: 'P:' + p.id + ':' + t, item: { tipo: 'insumo', produtoId: p.id, produtoNome: p.nome, codigo: t, unidade: 'un' } };
+    return { tipo: 'desconhecido', codigo: t };
+  }
+  const transferencias = () => Array.from(mem.transf.values()).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const transferencia = (id) => mem.transf.get(id) || null;
+  function salvarTransf(t) {
+    t.atualizadoEm = new Date().toISOString();
+    mem.transf.set(t.id, t);
+    const { id, ...corpo } = t;
+    return escrever('transferencias/' + id, corpo);
+  }
+  function novaTransf(destino) {
+    const agora = new Date();
+    const n = transferencias().filter((x) => x.dia === diaKey(agora)).length + 1;
+    const t = { id: uid(), numero: 'T' + p2(agora.getDate()) + p2(agora.getMonth() + 1) + String(agora.getFullYear()).slice(2) + '-' + p2(n),
+      criadoEm: agora.toISOString(), dia: diaKey(agora), origem: mem.config.ajustes.nome || '', destino,
+      criadoPor: perfil ? perfil.nome : '', status: 'separando', itens: [], recebidos: {}, extras: [] };
+    salvarTransf(t);
+    return t;
+  }
+  // ---------- requisição de estoque (Saipos) ----------
+  const estoqueStatus = () => mem.estoque.get('_status') || null;
+  const estoqueLojas = () => Array.from(mem.estoque.values()).filter((d) => d.id !== '_status').sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const requisicoes = () => Array.from(mem.req.values()).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const requisicao = (id) => mem.req.get(id) || null;
+  function salvarReq(r) {
+    r.atualizadoEm = new Date().toISOString();
+    mem.req.set(r.id, r);
+    const { id, ...corpo } = r;
+    return escrever('requisicoes/' + id, corpo);
+  }
+  function novaReq(loja, itens) {
+    const agora = new Date();
+    const n = requisicoes().filter((x) => x.dia === diaKey(agora)).length + 1;
+    const r = { id: uid(), numero: 'R' + p2(agora.getDate()) + p2(agora.getMonth() + 1) + String(agora.getFullYear()).slice(2) + '-' + p2(n),
+      criadoEm: agora.toISOString(), dia: diaKey(agora), loja, itens, status: 'aberta', criadoPor: perfil ? perfil.nome : '' };
+    salvarReq(r);
+    return r;
+  }
+  function excluirReq(id) { mem.req.delete(id); escrever('requisicoes/' + id, null); }
+  function excluirTransf(id) { mem.transf.delete(id); escrever('transferencias/' + id, null); }
+
   const categorias = () => mem.config.categorias.slice().sort((a, b) => a.localeCompare(b, 'pt-BR'));
   function addCategoria(nome) {
     nome = (nome || '').trim();
@@ -731,7 +832,7 @@ const Store = (() => {
   function registrar(r, etiquetasImpressas, tamanho) {
     const manip = new Date(r.manipulacao), p = produto(r.produtoId), val = calcValidade(manip, r.dias);
     const l = completar({
-      id: uid(), criadoEm: new Date().toISOString(),
+      id: r.id || uid(), criadoEm: new Date().toISOString(),
       produtoId: p.id, produtoNome: p.nome, alergenicos: p.alergenicos.slice(),
       cons: r.cons, dias: r.dias, padrao: r.dias === p.dias[r.cons],
       manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
@@ -861,6 +962,9 @@ const Store = (() => {
   }
 
   return {
+    get transfBloqueada() { return !!mem.transfBloq; },
+    estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
     config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
@@ -885,8 +989,8 @@ const Store = (() => {
 // prévia e as páginas do PDF, então o que se vê é o que sai.
 const Label = (() => {
   const SPEC = {
-    '40x30': { pad: 1.6, titulo: 3.6, tag: 0, val: 4.0, corpo: 2.8, qr: 0, rodape: 0, lote: false, resp: false, hora: false },
-    '50x30': { pad: 1.6, titulo: 3.6, tag: 2.2, val: 4.0, corpo: 2.7, qr: 0, rodape: 0, lote: true, resp: false, hora: false },
+    '40x30': { pad: 1.6, titulo: 3.6, tag: 0, val: 4.0, corpo: 2.8, qr: 11, qrCurto: true, rodape: 0, lote: false, resp: false, hora: false },
+    '50x30': { pad: 1.6, titulo: 3.6, tag: 2.2, val: 4.0, corpo: 2.7, qr: 12, qrCurto: true, rodape: 0, lote: true, resp: false, hora: false },
     '60x40': { pad: 2.0, titulo: 4.2, tag: 2.4, val: 3.6, corpo: 2.8, qr: 14, rodape: 1.9, lote: true, resp: true, hora: true },
     '100x50': { pad: 2.6, titulo: 5.6, tag: 3.2, val: 5.2, corpo: 3.5, qr: 21, rodape: 2.6, lote: true, resp: true, hora: true }
   };
@@ -897,8 +1001,10 @@ const Label = (() => {
     // Curto de propósito: módulos maiores leem melhor em impressora térmica de 203 dpi.
     const S = Store;
     const nome = d.produtoNome.length > 24 ? d.produtoNome.slice(0, 24) : d.produtoNome;
-    return nome + '\nLote ' + d.lote + '\nVal ' + S.fmtData(d.validade, true) + ' ' + S.fmtHora(d.validade);
+    return nome + '\nLote ' + d.lote + '\nVal ' + S.fmtData(d.validade, true) + ' ' + S.fmtHora(d.validade) + (d.id ? '\n#' + d.id : '');
   }
+  // Etiquetas pequenas: só o código do lançamento (QR pequeno, módulos grandes, lê fácil na transferência).
+  const qrCurto = (d) => (d.id ? '#' + d.id : 'Lote ' + d.lote);
 
   function cortar(ctx, txt, max) {
     if (ctx.measureText(txt).width <= max) return txt;
@@ -1006,7 +1112,7 @@ const Label = (() => {
 
     // QR code (módulos alinhados a pixels inteiros para ficar nítido)
     if (qrW) {
-      const m = QR.encode(qrTexto(d)), nmod = m.length;
+      const m = QR.encode(s.qrCurto ? qrCurto(d) : qrTexto(d)), nmod = m.length;
       const cel = Math.max(1, Math.floor(qrW / (nmod + 2)));
       const lado = cel * nmod;
       const qx = Math.round(x1 - lado), qy = Math.round(y + (yFim - y - lado) / 2);
@@ -1694,11 +1800,14 @@ const BtPrinter = (() => {
     sair: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
     ok: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
     pdf: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
+    wpp: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.3-.4.8-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.5-.3z"/></svg>',
+    camera: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/></svg>',
     share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
     nav: {
       inicio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
       produtos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
       relatorio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/></svg>',
+      transf: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h13l-3-3M21 17H8l3 3"/></svg>',
       ajustes: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>'
     }
   };
@@ -1729,7 +1838,7 @@ const BtPrinter = (() => {
     if (foco) setTimeout(() => foco.focus(), 30);
     return f;
   }
-  function fecharModal() { const f = $('.modal-fundo'); if (f) f.remove(); modalAcoes = {}; }
+  function fecharModal() { const f = $('.modal-fundo'); const fim = modalAcoes._aoFechar; if (f) f.remove(); modalAcoes = {}; if (fim) try { fim(); } catch (e) { /* ok */ } }
   const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
   const consPill = (k, dias) => dias > 0
     ? '<span class="pill ' + k + '">' + { r: 'Resfr.', c: 'Cong.', a: 'Amb.' }[k] + ' ' + dias + ' d</span>'
@@ -1826,7 +1935,7 @@ const BtPrinter = (() => {
     return S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '';
   }
   function navHtml(aba) {
-    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
+    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
     return '<div class="nav-in">' + it.map(([k, t]) =>
       '<a href="#/' + k + '"' + (k === aba ? ' aria-current="page"' : '') + '>' + I.nav[k] + t + '</a>').join('') + '</div>';
   }
@@ -1841,6 +1950,10 @@ const BtPrinter = (() => {
   document.addEventListener('input', (e) => {
     if (e.target.closest('.modal-fundo')) return;
     if (acoes.input) acoes.input(e.target, e);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.closest('.modal-fundo') || !acoes.enter || e.target.tagName !== 'INPUT') return;
+    e.preventDefault(); acoes.enter(e.target, e);
   });
   document.addEventListener('change', (e) => {
     if (e.target.closest('.modal-fundo')) return;
@@ -1909,6 +2022,436 @@ const BtPrinter = (() => {
     };
   };
 
+
+  // ================= TRANSFERÊNCIAS (leitura de códigos) =================
+  // Leitor pela câmera (BarcodeDetector do Chrome/Android). Lê QR das etiquetas e códigos de barras de insumos.
+  const Leitor = (() => {
+    const FORMATOS = ['qr_code', 'ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e', 'code_39', 'itf', 'codabar', 'data_matrix'];
+    let ctxAudio = null;
+    function bip(ok) {
+      try {
+        ctxAudio = ctxAudio || new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctxAudio.createOscillator(), g = ctxAudio.createGain();
+        o.frequency.value = ok ? 1250 : 300; g.gain.value = 0.15;
+        o.connect(g); g.connect(ctxAudio.destination); o.start(); o.stop(ctxAudio.currentTime + (ok ? 0.09 : 0.25));
+      } catch (e) { /* sem som */ }
+      try { if (navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]); } catch (e) { /* ok */ }
+    }
+    const disponivel = () => 'BarcodeDetector' in window && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    // aoLer(texto) deve devolver uma mensagem curta (ou {erro}) para mostrar embaixo do vídeo.
+    async function abrir(titulo, aoLer) {
+      if (!disponivel()) {
+        modal('<h3>Câmera</h3><p>Este navegador não lê códigos pela câmera. Use o <b>app Android</b> ou o <b>Chrome</b> no celular Android, ou digite o código / use um leitor de código de barras USB ou Bluetooth no campo da tela.</p><button class="btn sec2" data-m="ok">Fechar</button>', { ok: fecharModal });
+        return;
+      }
+      let stream = null, parar = false, ultimo = '', ultimoEm = 0, timer = null;
+      const fim = () => { parar = true; clearTimeout(timer); if (stream) stream.getTracks().forEach((t) => t.stop()); };
+      modal('<h3>' + esc(titulo) + '</h3><div class="leitor"><video id="lt-video" playsinline muted autoplay></video><div class="leitor-mira" aria-hidden="true"></div></div>' +
+        '<p class="dica" id="lt-msg" role="status" style="min-height:40px;margin:8px 0 0">Aponte para o QR da etiqueta ou o código de barras.</p>' +
+        '<button class="btn" data-m="ok">Concluir leitura</button>', { ok: fecharModal, _aoFechar: fim });
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      } catch (e) {
+        const m = $('#lt-msg'); if (m) m.innerHTML = '<b style="color:#B3261E">Não consegui abrir a câmera.</b> Permita o uso da câmera para este app e tente de novo.';
+        return;
+      }
+      if (parar) { fim(); return; }
+      const video = $('#lt-video'); if (!video) { fim(); return; }
+      video.srcObject = stream;
+      try { await video.play(); } catch (e) { /* autoplay */ }
+      let det;
+      try { const sup = await BarcodeDetector.getSupportedFormats(); det = new BarcodeDetector({ formats: FORMATOS.filter((f) => sup.includes(f)) }); }
+      catch (e) { det = new BarcodeDetector(); }
+      const loop = async () => {
+        if (parar) return;
+        try {
+          if (video.readyState >= 2) {
+            const r = await det.detect(video);
+            if (r.length) {
+              const txt = r[0].rawValue;
+              // o mesmo código parado na frente da câmera conta uma vez; se sair do quadro e voltar (outra embalagem igual), conta de novo
+              const continuo = txt === ultimo && Date.now() - ultimoEm < 1200;
+              ultimoEm = Date.now();
+              if (txt && !continuo) {
+                ultimo = txt;
+                const res = await aoLer(txt);
+                const erro = res && res.erro;
+                bip(!erro);
+                const m = $('#lt-msg'); if (m) m.innerHTML = erro ? '<b style="color:#B3261E">' + esc(res.erro) + '</b>' : '<b style="color:var(--green)">✓ ' + esc((res && res.ok) || txt) + '</b>';
+              }
+            }
+          }
+        } catch (e) { /* quadro ruim, segue */ }
+        timer = setTimeout(loop, 180);
+      };
+      loop();
+    }
+    return { abrir, disponivel, bip };
+  })();
+
+  const STATUS_T = { separando: ['Em separação', 'warn'], enviada: ['A caminho', 'info'], recebida: ['Recebida', 'ok'], divergente: ['Recebida com diferença', 'warn'] };
+  const qtdItem = (i) => i.qtd || 0;
+  function descrItem(i) {
+    if (i.tipo === 'etiqueta') return 'Lote ' + i.lote + ' · val. ' + S.fmtData(new Date(i.validade), true) + (i.porcoesPorEtq ? ' · ' + plural(i.porcoesPorEtq, 'porção', 'porções') + '/etiq.' : '');
+    if (i.tipo === 'insumo') return 'Insumo · código ' + i.codigo;
+    return 'Item avulso' + (i.codigo ? ' · código ' + i.codigo : '');
+  }
+  const unItem = (i, n) => i.tipo === 'etiqueta' ? plural(n, 'etiqueta', 'etiquetas') : i.tipo === 'insumo' ? n + ' un' : n + ' un';
+  // Soma uma leitura na transferência (separação). Devolve mensagem para o leitor.
+  async function lerNaSeparacao(t, txt) {
+    const r = await S.interpretarCodigo(txt);
+    if (r.tipo === 'erro') return { erro: r.msg };
+    if (r.tipo === 'desconhecido') { codigoDesconhecido(t, r.codigo); return { erro: 'Código ' + r.codigo + ' não cadastrado' }; }
+    const t2 = S.transferencia(t.id) || t;
+    let it = t2.itens.find((x) => x.chave === r.chave);
+    if (it) it.qtd += 1;
+    else { it = Object.assign({ chave: r.chave, qtd: 1, lidoEm: new Date().toISOString() }, r.item); t2.itens.push(it); }
+    S.salvarTransf(t2); atualizar();
+    return { ok: it.produtoNome + ' · ' + unItem(it, it.qtd) };
+  }
+  // Conferência no destino: compara com o que foi enviado.
+  async function lerNaConferencia(t, txt) {
+    const r = await S.interpretarCodigo(txt);
+    const t2 = S.transferencia(t.id) || t;
+    t2.recebidos = t2.recebidos || {}; t2.extras = t2.extras || [];
+    if (r.tipo === 'erro') return { erro: r.msg };
+    const chave = r.tipo === 'desconhecido' ? 'X:' + r.codigo : r.chave;
+    const esperado = t2.itens.find((x) => x.chave === chave);
+    if (esperado) {
+      t2.recebidos[chave] = (t2.recebidos[chave] || 0) + 1;
+      S.salvarTransf(t2); atualizar();
+      const rec = t2.recebidos[chave], env = qtdItem(esperado);
+      return rec > env ? { erro: esperado.produtoNome + ': ' + rec + ' de ' + env + ' (sobrando)' } : { ok: esperado.produtoNome + ': ' + rec + ' de ' + env };
+    }
+    let ex = t2.extras.find((x) => x.chave === chave);
+    if (ex) ex.qtd += 1;
+    else { ex = Object.assign({ chave, qtd: 1 }, r.item || { tipo: 'avulso', produtoNome: 'Código ' + r.codigo, codigo: r.codigo }); t2.extras.push(ex); }
+    S.salvarTransf(t2); atualizar();
+    return { erro: (ex.produtoNome || 'Item') + ' não estava na transferência' };
+  }
+  function codigoDesconhecido(t, codigo) {
+    const prods = S.produtos();
+    if (S.ehAdmin) {
+      modal('<h3>Código novo</h3><p>O código <b>' + esc(codigo) + '</b> ainda não está em nenhum produto. A qual produto ele pertence?</p>' +
+        '<select id="cd-prod" class="inp"><option value="">Escolha o produto…</option>' + prods.map((p) => '<option value="' + p.id + '">' + esc(p.nome) + '</option>').join('') + '</select>' +
+        '<button class="btn" data-m="vincular">Guardar código e adicionar</button><button class="btn sec2" data-m="avulso">Adicionar sem cadastrar</button><button class="lnk" data-m="nao">Ignorar</button>', {
+        vincular: (b, m) => {
+          const p = S.produto($('#cd-prod', m).value); if (!p) { toast('Escolha o produto.'); return; }
+          const res = S.salvarProduto(Object.assign({}, p, { codigos: (p.codigos || []).concat(codigo) }));
+          if (!res.ok) { toast(Object.values(res.erros)[0]); return; }
+          fecharModal(); lerNaSeparacao(t, codigo).then(() => toast('Código guardado em ' + p.nome + '.'));
+        },
+        avulso: () => { fecharModal(); avulso(t, codigo); },
+        nao: fecharModal
+      });
+    } else {
+      modal('<h3>Código não cadastrado</h3><p>O código <b>' + esc(codigo) + '</b> não está em nenhum produto. Peça a um administrador para cadastrar, ou adicione como item avulso.</p>' +
+        '<button class="btn" data-m="avulso">Adicionar como item avulso</button><button class="lnk" data-m="nao">Ignorar</button>', { avulso: () => { fecharModal(); avulso(t, codigo); }, nao: fecharModal });
+    }
+  }
+  function avulso(t, codigo) {
+    modal('<h3>Item avulso</h3><div class="campo"><label class="lbl" for="av-nome">Nome do item</label><input id="av-nome" class="inp" maxlength="40" placeholder="Ex.: Caixa de tomate"></div>' +
+      '<button class="btn" data-m="ok">Adicionar</button><button class="lnk" data-m="nao">Cancelar</button>', {
+      ok: (b, m) => {
+        const nome = $('#av-nome', m).value.trim(); if (!nome) { toast('Digite o nome.'); return; }
+        const t2 = S.transferencia(t.id) || t, chave = codigo ? 'X:' + codigo : 'A:' + S.norm(nome);
+        const it = t2.itens.find((x) => x.chave === chave);
+        if (it) it.qtd += 1; else t2.itens.push({ chave, tipo: 'avulso', produtoNome: nome, codigo: codigo || '', unidade: 'un', qtd: 1, lidoEm: new Date().toISOString() });
+        S.salvarTransf(t2); fecharModal(); atualizar(); toast(nome + ' adicionado.');
+      },
+      nao: fecharModal
+    });
+  }
+  function planilhaTransf(t) {
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const conferida = t.status === 'recebida' || t.status === 'divergente' || Object.keys(t.recebidos || {}).length > 0;
+    const cab = ['Transferência', 'Data', 'Origem', 'Destino', 'Separado por', 'Situação', 'Tipo', 'Produto', 'Lote', 'Validade', 'Conservação', 'Porções por etiqueta', 'Quantidade enviada', 'Unidade', 'Porções enviadas', 'Código']
+      .concat(conferida ? ['Quantidade recebida', 'Diferença'] : []);
+    const d = new Date(t.criadoEm);
+    const linha = (i, env, rec) => {
+      const base = [t.numero, S.fmtData(d) + ' ' + S.fmtHora(d), t.origem, t.destino, t.criadoPor, STATUS_T[t.status][0],
+        { etiqueta: 'Etiqueta de produção', insumo: 'Insumo', avulso: 'Avulso' }[i.tipo] || i.tipo, i.produtoNome, i.lote || '', i.validade ? S.fmtData(new Date(i.validade)) : '',
+        i.cons ? S.CONS[i.cons].nome : '', i.porcoesPorEtq || '', env, i.tipo === 'etiqueta' ? 'etiqueta' : 'un', i.tipo === 'etiqueta' && i.porcoesPorEtq ? env * i.porcoesPorEtq : '', i.codigo || ''];
+      return conferida ? base.concat([rec, rec - env]) : base;
+    };
+    const rows = t.itens.map((i) => linha(i, qtdItem(i), (t.recebidos || {})[i.chave] || 0))
+      .concat((t.extras || []).map((i) => linha(i, 0, i.qtd)));
+    return '﻿' + [cab].concat(rows).map((r) => r.map(q).join(';')).join('\r\n');
+  }
+  function textoTransf(t) {
+    const d = new Date(t.criadoEm), rc = t.recebidos || {};
+    const conf = t.status === 'recebida' || t.status === 'divergente';
+    let x = 'Transferência ' + t.numero + ' — ' + (t.origem ? t.origem + ' → ' : '') + t.destino + '\n' + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · ' + (STATUS_T[t.status] || [''])[0] +
+      (t.criadoPor ? ' · separado por ' + t.criadoPor : '') + (t.recebidoPor ? ' · recebido por ' + t.recebidoPor : '') + '\n\n';
+    t.itens.forEach((i) => {
+      x += '• ' + i.produtoNome + ': ' + unItem(i, qtdItem(i)) + (i.tipo === 'etiqueta' ? ' (lote ' + i.lote + (i.porcoesPorEtq ? ', ' + qtdItem(i) * i.porcoesPorEtq + ' porções' : '') + ')' : '') +
+        (conf ? ' — recebido ' + (rc[i.chave] || 0) : '') + '\n';
+    });
+    (t.extras || []).forEach((i) => { x += '• ' + i.produtoNome + ': ' + i.qtd + ' — fora da lista\n'; });
+    return x;
+  }
+  async function baixarPlanilhaTransf(t) {
+    const r = await salvarArquivo('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t));
+    if (r === 'ok') toast('Planilha salva.'); else if (r !== 'recusado') toast('Não foi possível gerar a planilha.');
+  }
+  function escolherDestino(aoEscolher) {
+    const u = S.config().unidades;
+    modal('<h3>Para onde vai?</h3>' + (u.length ? '<div class="lst">' + u.map((x, i) => '<button class="lst-item" data-m="pick" data-i="' + i + '"><span style="flex:1;font-weight:600">' + esc(x) + '</span>' + I.seta + '</button>').join('') + '</div>'
+      : '<p>Nenhuma loja/unidade cadastrada ainda.</p>') +
+      (S.ehAdmin ? '<div style="display:flex;gap:8px"><input id="nd-nome" class="inp" maxlength="40" placeholder="Nova unidade, ex.: Loja Centro"><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-m="nova">Adicionar</button></div>' : (u.length ? '' : '<p class="dica">Peça a um administrador para cadastrar as unidades em Ajustes.</p>')) +
+      '<button class="lnk" data-m="nao">Cancelar</button>', {
+      pick: (b) => { fecharModal(); aoEscolher(u[Number(b.dataset.i)]); },
+      nova: (b, m) => {
+        const v = $('#nd-nome', m).value.trim(); if (!v) return;
+        if (!S.config().unidades.some((x) => S.norm(x) === S.norm(v))) { S.config().unidades.push(v); S.salvarConfig(); }
+        fecharModal(); aoEscolher(v);
+      },
+      nao: fecharModal
+    });
+  }
+
+  function reqAtendida(t) { const r = t.requisicaoId && S.requisicao(t.requisicaoId); if (r && r.status !== 'atendida') { r.status = 'atendida'; S.salvarReq(r); } }
+  VIEWS.transf = (r) => (r.arg ? viewTransf(r.arg) : viewListaTransf());
+  function viewListaTransf() {
+    const lista = S.transferencias();
+    const grupo = (titulo, itens) => itens.length ? '<div class="sec-t"><h2>' + titulo + '</h2></div><div class="sec"><div class="lst">' + itens.map((t) => {
+      const n = t.itens.reduce((s2, i) => s2 + qtdItem(i), 0), d = new Date(t.criadoEm), st = STATUS_T[t.status] || ['', ''];
+      return '<a class="lst-item" href="#/transf/' + t.id + '"><span style="color:var(--green)">' + I.nav.transf + '</span><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(t.destino) + ' · ' + esc(t.numero) + '</span>' +
+        '<span class="dica">' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + ' · ' + plural(t.itens.length, 'item', 'itens') + ' · ' + n + ' volumes · ' + esc(t.criadoPor || '') + '</span></span><span class="pill ' + (st[1] === 'ok' ? 'r' : st[1] === 'warn' ? 'a' : 'c') + '">' + st[0] + '</span></a>';
+    }).join('') + '</div></div>' : '';
+    const sep = lista.filter((t) => t.status === 'separando'), env = lista.filter((t) => t.status === 'enviada'), rec = lista.filter((t) => t.status === 'recebida' || t.status === 'divergente');
+    let html = '<header class="hdr"><h1><span class="sup">Separação e recebimento</span>Transferências</h1></header><div class="sec">' +
+      (S.transfBloqueada ? '<div class="aviso warn" role="alert">As transferências ainda não foram liberadas no banco de dados (Firebase). Até isso ser feito, elas não ficam salvas. Peça ao administrador para atualizar as regras.</div>' : '') +
+      '<button class="btn" data-a="novaT">' + I.mais + 'Nova transferência</button>' +
+      '<a class="btn sec2" href="#/req">Requisição de estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
+      '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos. No destino, quem recebe confere lendo de novo.</p></div>';
+    html += grupo('Em separação', sep) + grupo('A caminho (conferir no destino)', env) + grupo('Recebidas (últimos 60 dias)', rec.slice(0, 40));
+    if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhuma transferência ainda.</div></div>';
+    return { html, aba: 'transf', acoes: {
+      novaT: () => escolherDestino((destino) => { const t = S.novaTransf(destino); ir('#/transf/' + t.id); })
+    } };
+  }
+  let conferindo = null; // id da transferência em conferência neste aparelho
+  function viewTransf(id) {
+    const t = S.transferencia(id);
+    if (!t) { setTimeout(() => ir('#/transf'), 0); return { html: '', semNav: true }; }
+    const st = STATUS_T[t.status] || ['', ''];
+    const d = new Date(t.criadoEm);
+    const emConf = t.status === 'enviada' && conferindo === t.id;
+    const total = t.itens.reduce((s2, i) => s2 + qtdItem(i), 0);
+    const porcoes = t.itens.reduce((s2, i) => s2 + (i.tipo === 'etiqueta' ? qtdItem(i) * (i.porcoesPorEtq || 0) : 0), 0);
+    let html = '<header class="hdr sub"><a class="voltar" href="#/transf" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(t.destino) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="card linha"><span class="tx"><span class="t1">' + esc(t.numero) + ' · ' + st[0] + '</span><span class="t2">' + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · separado por ' + esc(t.criadoPor || '—') +
+      (t.enviadaEm ? ' · enviado ' + S.fmtHora(new Date(t.enviadaEm)) : '') + (t.recebidaEm ? ' · recebido por ' + esc(t.recebidoPor || '') + ' ' + S.fmtData(new Date(t.recebidaEm), true) : '') + '</span></span></div>' +
+      '<div class="grid3"><div class="stat"><b>' + t.itens.length + '</b><span>itens</span></div><div class="stat"><b>' + total + '</b><span>volumes</span></div><div class="stat"><b>' + porcoes + '</b><span>porções</span></div></div>';
+    const podeLer = t.status === 'separando' || emConf;
+    if (t.pedido && t.pedido.length) {
+      html += '<details class="card" style="padding:10px 14px"' + (t.status === 'separando' ? ' open' : '') + '><summary style="font-weight:600;cursor:pointer;min-height:28px">Pedido da loja (' + plural(t.pedido.length, 'item', 'itens') + ')</summary><ul style="margin:8px 0 0;padding-left:18px;line-height:1.6">' +
+        t.pedido.map((p) => '<li>' + esc(p.nome) + ': <b>' + fmtQ(p.qtd, p.unidade) + '</b></li>').join('') + '</ul></details>';
+    }
+    if (podeLer) {
+      html += '<div class="aviso ' + (emConf ? 'info' : 'ok') + '">' + (emConf ? '<b>Conferindo o recebimento.</b> Leia cada etiqueta e cada insumo que chegou.' : '<b>Separando.</b> Leia cada etiqueta e cada insumo que vai na transferência.') + '</div>' +
+        '<button class="btn" data-a="camera">' + I.camera + 'Ler com a câmera</button>' +
+        '<div style="display:flex;gap:8px"><input id="t-cod" class="inp" autocomplete="off" inputmode="text" placeholder="Digite o código ou use o leitor USB/Bluetooth" aria-label="Código"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="digitado">OK</button></div>';
+    }
+    // lista de itens
+    const rec = t.recebidos || {};
+    const mostraConf = emConf || t.status === 'recebida' || t.status === 'divergente';
+    html += '<div class="sec-t" style="padding:8px 0 0"><h2>' + (mostraConf ? 'Enviado × recebido' : 'Itens') + '</h2></div><div class="lst">';
+    if (!t.itens.length) html += '<div class="vazio">Nenhum item lido ainda.</div>';
+    t.itens.slice().reverse().forEach((i) => {
+      const n = qtdItem(i), rcv = rec[i.chave] || 0;
+      const cor = !mostraConf ? '' : rcv === n ? 'var(--green)' : rcv < n ? '#B3261E' : 'var(--a)';
+      html += '<div class="card linha" style="padding:10px 10px 10px 14px' + (cor ? ';border-left:4px solid ' + cor : '') + '"><span class="tx"><span class="t1">' + esc(i.produtoNome) + '</span><span class="t2">' + esc(descrItem(i)) + '</span></span>' +
+        (t.status === 'separando'
+          ? '<div class="step"><button data-a="qtd" data-k="' + esc(i.chave) + '" data-d="-1" aria-label="Menos um">−</button><span class="v" style="min-width:34px">' + n + '</span><button data-a="qtd" data-k="' + esc(i.chave) + '" data-d="1" aria-label="Mais um">+</button></div>'
+          : '<b style="white-space:nowrap;color:' + (cor || 'inherit') + '">' + (mostraConf ? rcv + ' / ' + n : unItem(i, n)) + '</b>') + '</div>';
+    });
+    html += '</div>';
+    if (mostraConf && (t.extras || []).length) {
+      html += '<div class="sec-t" style="padding:8px 0 0"><h2>Chegou sem estar na lista</h2></div><div class="lst">' + t.extras.map((i) =>
+        '<div class="card linha" style="border-left:4px solid var(--a)"><span class="tx"><span class="t1">' + esc(i.produtoNome) + '</span><span class="t2">' + esc(descrItem(i)) + '</span></span><b>' + i.qtd + '</b></div>').join('') + '</div>';
+    }
+    // ações por situação
+    if (t.status === 'separando') {
+      html += '</div><div class="rodape-fixo"><button class="btn" data-a="enviar"' + (t.itens.length ? '' : ' disabled') + '>Finalizar separação e enviar</button>' +
+        '<button class="lnk" data-a="planilha">Baixar planilha</button>' + (S.ehAdmin || !t.itens.length ? '<button class="lnk perigo" data-a="excluir">Excluir transferência</button>' : '') + '</div>';
+    } else if (t.status === 'enviada' && !emConf) {
+      html += '<button class="btn" data-a="conferir">' + I.camera + 'Conferir recebimento</button><button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+        (S.ehAdmin ? '<button class="lnk" data-a="reabrir">Voltar para separação</button>' : '') + '</div>';
+    } else if (emConf) {
+      html += '</div><div class="rodape-fixo"><button class="btn" data-a="concluir">Concluir recebimento</button><button class="lnk" data-a="pausar">Continuar depois</button></div>';
+    } else {
+      html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button></div>';
+    }
+    const ler = (txt) => (emConf ? lerNaConferencia(t, txt) : lerNaSeparacao(t, txt));
+    return { html, semNav: true, acoes: {
+      camera: () => Leitor.abrir(emConf ? 'Conferir recebimento' : 'Separar para ' + t.destino, ler),
+      digitado: async () => {
+        const el = $('#t-cod'), v = el.value.trim(); if (!v) return;
+        el.value = '';
+        const res = await ler(v);
+        Leitor.bip(!(res && res.erro));
+        toast(res && res.erro ? res.erro : '✓ ' + ((res && res.ok) || v));
+        const el2 = $('#t-cod'); if (el2) el2.focus();
+      },
+      enter: (el) => { if (el.id === 't-cod') acoes.digitado(); },
+      qtd: (b) => {
+        const it = t.itens.find((x) => x.chave === b.dataset.k); if (!it) return;
+        it.qtd = Math.max(0, it.qtd + Number(b.dataset.d));
+        if (!it.qtd) t.itens = t.itens.filter((x) => x !== it);
+        S.salvarTransf(t); atualizar();
+      },
+      enviar: () => modal('<h3>Finalizar e enviar?</h3><p>' + plural(t.itens.length, 'item', 'itens') + ', ' + total + ' volumes para <b>' + esc(t.destino) + '</b>. Depois disso, a lista só muda pela conferência no destino.</p>' +
+        '<button class="btn" data-m="sim">Enviar</button><button class="btn wpp" data-m="wpp">' + I.wpp + 'Enviar e avisar no WhatsApp</button><button class="btn sec2" data-m="plan">Enviar e baixar planilha</button><button class="lnk" data-m="nao">Voltar</button>', {
+        wpp: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); atualizar(); enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)); },
+        sim: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); toast('Transferência enviada para ' + t.destino + '.'); atualizar(); },
+        plan: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); baixarPlanilhaTransf(t); atualizar(); },
+        nao: fecharModal }),
+      planilha: () => baixarPlanilhaTransf(t),
+      wpp: () => enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)),
+      excluir: () => modal('<h3>Excluir ' + esc(t.numero) + '?</h3><p>A lista de itens desta transferência será apagada.</p><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        sim: () => { S.excluirTransf(t.id); fecharModal(); toast('Transferência excluída.'); ir('#/transf'); }, nao: fecharModal }),
+      reabrir: () => { t.status = 'separando'; delete t.enviadaEm; S.salvarTransf(t); atualizar(); },
+      conferir: () => { conferindo = t.id; atualizar(); Leitor.disponivel() && Leitor.abrir('Conferir recebimento', (txt) => lerNaConferencia(t, txt)); },
+      pausar: () => { conferindo = null; atualizar(); },
+      concluir: () => {
+        const rc = t.recebidos || {};
+        const faltam = t.itens.filter((i) => (rc[i.chave] || 0) < qtdItem(i)), sobram = t.itens.filter((i) => (rc[i.chave] || 0) > qtdItem(i));
+        const extras = t.extras || [];
+        const ok = !faltam.length && !sobram.length && !extras.length;
+        modal('<h3>' + (ok ? 'Tudo conferido' : 'Recebimento com diferença') + '</h3>' +
+          (ok ? '<p>Chegou tudo o que foi enviado.</p>' :
+            (faltam.length ? '<p><b>Faltando:</b><br>' + faltam.map((i) => esc(i.produtoNome) + ' (' + (rc[i.chave] || 0) + ' de ' + qtdItem(i) + ')').join('<br>') + '</p>' : '') +
+            (sobram.length ? '<p><b>A mais:</b><br>' + sobram.map((i) => esc(i.produtoNome) + ' (' + rc[i.chave] + ' de ' + qtdItem(i) + ')').join('<br>') + '</p>' : '') +
+            (extras.length ? '<p><b>Fora da lista:</b><br>' + extras.map((i) => esc(i.produtoNome) + ' (' + i.qtd + ')').join('<br>') + '</p>' : '')) +
+          '<button class="btn" data-m="sim">Concluir recebimento</button><button class="lnk" data-m="nao">Continuar conferindo</button>', {
+          sim: () => { t.status = ok ? 'recebida' : 'divergente'; t.recebidaEm = new Date().toISOString(); t.recebidoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); conferindo = null; fecharModal(); toast(ok ? 'Recebimento conferido.' : 'Recebimento registrado com diferença.'); atualizar(); },
+          nao: fecharModal });
+      }
+    }, depois: () => { const el = $('#t-cod'); if (el && !ehCelular()) el.focus(); } };
+  }
+
+
+  // ================= REQUISIÇÃO DE ESTOQUE (Saipos) =================
+  // O robô do Google lê a posição de estoque e o estoque mínimo de cada loja na Saipos e grava no Firebase.
+  const nomeLoja = (id) => (S.config().saipos.lojas || {})[id] || 'Loja ' + id;
+  const unSaipos = (u) => String(u || '').toUpperCase();
+  function arredondar(q, u) {
+    const un = unSaipos(u);
+    if (un === 'KG' || un === 'L' || un === 'LT') return Math.ceil(q * 10 - 1e-9) / 10;
+    if (un === 'G' || un === 'ML') return Math.ceil(q - 1e-9);
+    return Math.ceil(q - 1e-9);
+  }
+  // Itens abaixo do mínimo (alvo = mínimo × fator). Devolve [{id, nome, grupo, unidade, atual, minimo, sugerido}]
+  function faltasDaLoja(doc) {
+    const fator = Number(S.config().saipos.fator) || 1;
+    return (doc.itens || []).filter((i) => i.controla !== false && Number(i.minimo) > 0 && Number(i.atual) < Number(i.minimo) * fator + 1e-9)
+      .map((i) => Object.assign({}, i, { sugerido: Math.max(0, arredondar(Number(i.minimo) * fator - Math.max(0, Number(i.atual) || 0), i.unidade)) }))
+      .filter((i) => i.sugerido > 0)
+      .sort((a, b) => String(a.grupo || '').localeCompare(String(b.grupo || ''), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  }
+  const fmtQ = (q, u) => S.fmtNum(Number(q) || 0) + ' ' + String(u || '').toLowerCase();
+  const STATUS_R = { aberta: ['Aberta', 'a'], separando: ['Em separação', 'c'], atendida: ['Atendida', 'r'] };
+  function textoReq(r) {
+    let x = 'Requisição ' + r.numero + ' — ' + r.lojaNome + '\n' + S.fmtData(new Date(r.criadoEm)) + ' ' + S.fmtHora(new Date(r.criadoEm)) + (r.criadoPor ? ' · ' + r.criadoPor : '') + '\n\n';
+    r.itens.forEach((i) => { x += '• ' + i.nome + ': ' + fmtQ(i.qtd, i.unidade) + ' (tem ' + fmtQ(i.atual, i.unidade) + ', mínimo ' + fmtQ(i.minimo, i.unidade) + ')\n'; });
+    return x;
+  }
+  function planilhaReq(r) {
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const n = (v) => String(Number(v) || 0).replace('.', ',');
+    const cab = ['Requisição', 'Data', 'Loja', 'Situação', 'Grupo', 'Item', 'Unidade', 'Estoque atual', 'Estoque mínimo', 'Quantidade pedida'];
+    const d = new Date(r.criadoEm);
+    const rows = r.itens.map((i) => [r.numero, S.fmtData(d) + ' ' + S.fmtHora(d), r.lojaNome, STATUS_R[r.status][0], i.grupo || '', i.nome, i.unidade, n(i.atual), n(i.minimo), n(i.qtd)]);
+    return '﻿' + [cab].concat(rows).map((x) => x.map(q).join(';')).join('\r\n');
+  }
+  const rascReq = {}; // por loja: { idItem: {qtd, fora} }
+  VIEWS.req = (rt) => (rt.arg ? viewReq(rt.arg) : viewNovaReq());
+  function statusEstoqueHtml() {
+    const st = S.estoqueStatus();
+    if (!st) return '<div class="aviso warn">A ligação com a Saipos ainda não foi feita. ' + (S.ehAdmin ? 'Falta colocar o <b>token da API de Dados da Saipos</b> no robô do Google (veja Ajustes › Saipos).' : 'Peça ao administrador para ligar a Saipos.') + '</div>';
+    const d = st.atualizadoEm ? new Date(st.atualizadoEm) : null;
+    const velho = !d || Date.now() - d.getTime() > 3 * 3600e3;
+    return '<div class="aviso ' + (st.erro || velho ? 'warn' : 'ok') + '">' + (d ? 'Estoque da Saipos atualizado em ' + S.fmtData(d) + ' às ' + S.fmtHora(d) + '.' : 'Estoque da Saipos ainda não foi lido.') +
+      (st.erro ? ' Último erro: ' + esc(st.erro) : '') + '</div>';
+  }
+  function viewNovaReq() {
+    const lojas = S.estoqueLojas();
+    if (!ui.reqLoja || !lojas.some((l) => l.id === ui.reqLoja)) ui.reqLoja = lojas.length ? lojas[0].id : null;
+    const doc = lojas.find((l) => l.id === ui.reqLoja);
+    const faltas = doc ? faltasDaLoja(doc) : [];
+    const rasc = rascReq[ui.reqLoja] = rascReq[ui.reqLoja] || {};
+    let html = '<header class="hdr sub"><a class="voltar" href="#/transf" aria-label="Voltar">' + I.voltar + '</a><h1>Requisição de estoque</h1></header><div class="sec">' + statusEstoqueHtml();
+    if (lojas.length) {
+      html += '<div class="chips" role="group" aria-label="Loja">' + lojas.map((l) => '<button class="chip" data-a="loja" data-v="' + esc(l.id) + '" aria-pressed="' + (l.id === ui.reqLoja) + '">' + esc(nomeLoja(l.id)) + '</button>').join('') + '</div>';
+      const fator = Number(S.config().saipos.fator) || 1;
+      html += '<p class="dica" style="margin:0">Itens de <b>' + esc(nomeLoja(ui.reqLoja)) + '</b> abaixo do mínimo' + (fator !== 1 ? ' (completando até ' + S.fmtNum(fator) + '× o mínimo)' : '') + '. Ajuste as quantidades e gere a requisição.</p>';
+      if (!faltas.length) html += '<div class="vazio">Nenhum item abaixo do mínimo nesta loja.</div>';
+      else {
+        html += '<div class="lst">' + faltas.map((i) => {
+          const r = rasc[i.id] || {}, fora = !!r.fora, q = r.qtd != null ? r.qtd : String(i.sugerido).replace('.', ',');
+          return '<div class="card linha" style="padding:10px 10px 10px 14px' + (fora ? ';opacity:.5' : '') + '"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + (i.grupo ? esc(i.grupo) + ' · ' : '') + 'tem ' + fmtQ(i.atual, i.unidade) + ' · mínimo ' + fmtQ(i.minimo, i.unidade) + '</span></span>' +
+            '<input class="inp" data-q="' + esc(i.id) + '" inputmode="decimal" value="' + esc(q) + '" aria-label="Quantidade de ' + esc(i.nome) + '" style="width:74px;text-align:right;font-weight:700"' + (fora ? ' disabled' : '') + '><span class="dica" style="min-width:24px">' + esc(String(i.unidade || '').toLowerCase()) + '</span>' +
+            '<input type="checkbox" data-a="fora" data-v="' + esc(i.id) + '" aria-label="Incluir ' + esc(i.nome) + '" style="width:22px;height:22px;accent-color:var(--green)"' + (fora ? '' : ' checked') + '></div>';
+        }).join('') + '</div>';
+      }
+    }
+    const lista = S.requisicoes();
+    if (lista.length) {
+      html += '<div class="sec-t" style="padding:8px 0 0"><h2>Requisições (60 dias)</h2></div><div class="lst">' + lista.map((r) => {
+        const st = STATUS_R[r.status] || ['', ''], d = new Date(r.criadoEm);
+        return '<a class="lst-item" href="#/req/' + r.id + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(r.lojaNome) + ' · ' + esc(r.numero) + '</span><span class="dica">' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + ' · ' + plural(r.itens.length, 'item', 'itens') + '</span></span><span class="pill ' + st[1] + '">' + st[0] + '</span></a>';
+      }).join('') + '</div>';
+    }
+    const n = faltas.filter((i) => !(rasc[i.id] || {}).fora).length;
+    html += '</div>' + (faltas.length ? '<div class="rodape-fixo"><button class="btn" data-a="gerar"' + (n ? '' : ' disabled') + '>Gerar requisição (' + plural(n, 'item', 'itens') + ')</button></div>' : '');
+    return { html, semNav: true, acoes: {
+      loja: (b) => { ui.reqLoja = b.dataset.v; atualizar(); },
+      fora: (el) => { const r = rasc[el.dataset.v] = rasc[el.dataset.v] || {}; r.fora = !r.fora; atualizar(); },
+      input: (el) => { if (el.dataset.q) { const v = el.value.replace(/[^\d,.]/g, ''); if (v !== el.value) el.value = v; (rasc[el.dataset.q] = rasc[el.dataset.q] || {}).qtd = v; } },
+      gerar: () => {
+        const itens = faltas.filter((i) => !(rasc[i.id] || {}).fora).map((i) => {
+          const r = rasc[i.id] || {}, q = r.qtd != null ? Number(String(r.qtd).replace(',', '.')) : i.sugerido;
+          return { id: i.id, nome: i.nome, grupo: i.grupo || '', unidade: i.unidade, atual: i.atual, minimo: i.minimo, sugerido: i.sugerido, qtd: q };
+        }).filter((i) => i.qtd > 0);
+        if (!itens.length) { toast('Coloque alguma quantidade.'); return; }
+        const r = S.novaReq(ui.reqLoja, itens);
+        r.lojaNome = nomeLoja(ui.reqLoja); S.salvarReq(r);
+        delete rascReq[ui.reqLoja];
+        toast('Requisição ' + r.numero + ' criada.'); ir('#/req/' + r.id);
+      }
+    } };
+  }
+  function viewReq(id) {
+    const r = S.requisicao(id);
+    if (!r) { setTimeout(() => ir('#/req'), 0); return { html: '', semNav: true }; }
+    const st = STATUS_R[r.status] || ['', ''], d = new Date(r.criadoEm);
+    const t = r.transfId ? S.transferencia(r.transfId) : null;
+    let html = '<header class="hdr sub"><a class="voltar" href="#/req" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(r.lojaNome) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="card linha"><span class="tx"><span class="t1">' + esc(r.numero) + ' · ' + st[0] + '</span><span class="t2">' + S.fmtData(d) + ' ' + S.fmtHora(d) + (r.criadoPor ? ' · ' + esc(r.criadoPor) : '') + (t ? ' · transferência ' + esc(t.numero) : '') + '</span></span></div>' +
+      '<div class="lst">' + r.itens.map((i) => '<div class="card linha"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + (i.grupo ? esc(i.grupo) + ' · ' : '') + 'tinha ' + fmtQ(i.atual, i.unidade) + ' · mínimo ' + fmtQ(i.minimo, i.unidade) + '</span></span><b style="white-space:nowrap">' + fmtQ(i.qtd, i.unidade) + '</b></div>').join('') + '</div>' +
+      (r.status === 'aberta' ? '<button class="btn" data-a="separar">' + I.nav.transf + 'Separar (criar transferência)</button>' : '') +
+      (t ? '<a class="btn sec2" href="#/transf/' + t.id + '">Abrir a transferência ' + esc(t.numero) + '</a>' : '') +
+      '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+      (r.status !== 'atendida' ? '<button class="lnk" data-a="atendida">Marcar como atendida</button>' : '') +
+      (S.ehAdmin ? '<button class="lnk perigo" data-a="excluir">Excluir requisição</button>' : '') + '</div>';
+    const arq = () => 'requisicao-' + r.numero + '-' + nomeArquivo(r.lojaNome) + '.csv';
+    return { html, semNav: true, acoes: {
+      separar: () => {
+        const tr = S.novaTransf(r.lojaNome);
+        tr.requisicaoId = r.id; tr.pedido = r.itens.map((i) => ({ nome: i.nome, qtd: i.qtd, unidade: i.unidade })); S.salvarTransf(tr);
+        r.status = 'separando'; r.transfId = tr.id; S.salvarReq(r);
+        ir('#/transf/' + tr.id);
+      },
+      wpp: () => enviarWhatsApp(arq(), planilhaReq(r), textoReq(r)),
+      planilha: async () => { const x = await salvarArquivo(arq(), planilhaReq(r)); if (x === 'ok') toast('Planilha salva.'); },
+      atendida: () => { r.status = 'atendida'; S.salvarReq(r); atualizar(); toast('Requisição atendida.'); },
+      excluir: () => modal('<h3>Excluir ' + esc(r.numero) + '?</h3><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        sim: () => { S.excluirReq(r.id); fecharModal(); ir('#/req'); }, nao: fecharModal })
+    } };
+  }
+
   // ================= PRODUTOS =================
   VIEWS.produtos = () => {
     const todos = S.produtos();
@@ -1962,6 +2505,9 @@ const BtPrinter = (() => {
       '<span class="dica" style="margin-top:6px">Chegou a 0 = conservação não permitida. Confira os prazos com o manual de boas práticas.</span>' + err('dias') + err('dias_r') + err('dias_c') + err('dias_a') + '</div>' +
       '<div class="campo"><span class="lbl">Alergênicos (saem na etiqueta 60×40 e 100×50)</span><div class="chips">' +
       S.ALERGENICOS.map((a) => '<button class="chip" data-a="alerg" data-v="' + esc(a) + '" aria-pressed="' + f.alergenicos.includes(a) + '">' + esc(a) + '</button>').join('') + '</div></div>' +
+      '<div class="campo"><span class="lbl">Códigos de barras do fornecedor <span class="dica" style="font-weight:400">(para ler na transferência)</span></span>' +
+      ((f.codigos || []).length ? '<div class="chips">' + f.codigos.map((c, i) => '<button class="chip" data-a="tirarCod" data-i="' + i + '" aria-label="Remover código ' + esc(c) + '">' + esc(c) + ' ✕</button>').join('') + '</div>' : '') +
+      '<div style="display:flex;gap:8px"><input id="p-cod" class="inp" inputmode="numeric" autocomplete="off" placeholder="Digite ou leia o código"><button class="btn sec2 peq" style="width:auto;padding:0 12px;flex:none" data-a="lerCod" aria-label="Ler código com a câmera">' + I.camera + '</button><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-a="addCod">Adicionar</button></div>' + err('codigos') + '</div>' +
       '<label class="card linha"><span class="tx"><span class="t1">Mostrar nos "Mais usados"</span><span class="t2">Atalho na tela de início</span></span><input id="p-mais" type="checkbox" style="width:24px;height:24px;accent-color:var(--green)"' + (f.maisUsados ? ' checked' : '') + '></label>' +
       '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar produto</button>' + (novo ? '' : '<button class="lnk perigo" data-a="excluir">Excluir produto</button>') + '</div>';
     return {
@@ -1970,13 +2516,17 @@ const BtPrinter = (() => {
         input: (el) => { if (el.id === 'p-nome') { f.nome = el.value; if (e.nome) { delete e.nome; } } },
         change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; },
         dia: (b) => { const k = b.dataset.k; f.dias[k] = Math.max(0, Math.min(365, f.dias[k] + Number(b.dataset.d))); delete e.dias; atualizar(); },
+        addCod: () => { const v = ($('#p-cod').value || '').trim(); if (!v) return; f.codigos = (f.codigos || []).filter((c) => c !== v).concat(v); delete e.codigos; atualizar(); },
+        tirarCod: (b) => { f.codigos.splice(Number(b.dataset.i), 1); atualizar(); },
+        lerCod: () => Leitor.abrir('Ler código do produto', (txt) => { f.codigos = (f.codigos || []).filter((c) => c !== txt).concat(txt); fecharModal(); atualizar(); return { ok: txt }; }),
+        enter: (el) => { if (el.id === 'p-cod') { const v = el.value.trim(); if (v) { f.codigos = (f.codigos || []).filter((c) => c !== v).concat(v); atualizar(); } } },
         alerg: (b) => { const a = b.dataset.v; f.alergenicos = f.alergenicos.includes(a) ? f.alergenicos.filter((x) => x !== a) : f.alergenicos.concat(a); atualizar(); },
         novaCat: () => modal('<h3>Nova categoria</h3><input id="m-cat" class="inp" autofocus maxlength="30" placeholder="Ex.: Massas"><button class="btn" data-m="ok">Adicionar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
           ok: (b, m) => { const v = $('#m-cat', m).value.trim(); if (!v) return; S.addCategoria(v); f.categoria = S.categorias().find((c) => S.norm(c) === S.norm(v)); fecharModal(); atualizar(); },
           nao: fecharModal }),
         salvar: () => {
           f.nome = $('#p-nome').value;
-          const res = S.salvarProduto({ id: novo ? null : f._id, nome: f.nome, categoria: f.categoria, dias: f.dias, alergenicos: f.alergenicos, maisUsados: f.maisUsados });
+          const res = S.salvarProduto({ id: novo ? null : f._id, nome: f.nome, categoria: f.categoria, dias: f.dias, alergenicos: f.alergenicos, maisUsados: f.maisUsados, codigos: f.codigos || [] });
           if (!res.ok) { f._erros = res.erros; atualizar(); toast('Confira os campos destacados.'); return; }
           formProd = null; toast('Produto salvo.'); ir('#/produtos');
         },
@@ -2097,13 +2647,14 @@ const BtPrinter = (() => {
     if (trabalho.origem === 'nova') {
       const R = rascunho, p = R && S.produto(R.produtoId);
       if (!p) return null;
+      if (!R.id) R.id = S.uid(); // o QR da etiqueta já leva o código do lançamento
       const manip = new Date(R.manipulacao);
-      return { produtoNome: p.nome, cons: R.cons, manipulacao: manip, validade: S.calcValidade(manip, R.dias), lote: R.lote.trim(),
+      return { id: R.id, produtoNome: p.nome, cons: R.cons, manipulacao: manip, validade: S.calcValidade(manip, R.dias), lote: R.lote.trim(),
         responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade, porcoes: S.num(R.porcoes), porcoesPorEtq: S.num(R.porcoesPorEtq) };
     }
     const l = S.lancamento(trabalho.lancId);
-    return l && { produtoNome: l.produtoNome, cons: l.cons, manipulacao: new Date(l.manipulacao), validade: new Date(l.validade), lote: l.lote,
-      responsavel: l.responsavel, alergenicos: l.alergenicos || [], qtdProd: l.qtdProd, unidade: l.unidade };
+    return l && { id: l.id, produtoNome: l.produtoNome, cons: l.cons, manipulacao: new Date(l.manipulacao), validade: new Date(l.validade), lote: l.lote,
+      responsavel: l.responsavel, alergenicos: l.alergenicos || [], qtdProd: l.qtdProd, unidade: l.unidade, porcoesPorEtq: l.porcoesPorEtq || 0 };
   }
   VIEWS.imprimir = () => {
     const dados = dadosEtiqueta();
@@ -2182,6 +2733,30 @@ const BtPrinter = (() => {
       } catch (e) { if (e && e.name === 'AbortError') return 'recusado'; }
     }
     return baixar(nome, blob, mime) ? 'ok' : 'erro';
+  }
+  // Enviar pelo WhatsApp: abre a lista de compartilhar do celular com o arquivo (a pessoa escolhe o grupo).
+  // No computador: baixa o arquivo e abre o WhatsApp Web com o texto, para anexar o arquivo baixado.
+  async function enviarWhatsApp(nome, dados, texto) {
+    const ext = (nome.split('.').pop() || '').toLowerCase();
+    const mime = { pdf: 'application/pdf', csv: 'text/csv' }[ext] || 'application/octet-stream';
+    const copiar = async () => { try { await navigator.clipboard.writeText(texto); return true; } catch (e) { return false; } };
+    if (temBt()) {
+      const ok = await copiar();
+      const r = await salvarArquivo(nome, dados);
+      if (r === 'ok') toast(ok ? 'Escolha o WhatsApp e o grupo. O resumo foi copiado: cole como legenda.' : 'Escolha o WhatsApp e o grupo.');
+      return;
+    }
+    const blob = dados instanceof Blob ? dados : new Blob([dados], { type: mime });
+    if (navigator.canShare) {
+      try {
+        const file = new File([blob], nome, { type: mime });
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text: texto, title: nome }); return; }
+      } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    if (downloads) { await salvarArquivo(nome, dados); await copiar(); toast('Arquivo salvo e resumo copiado. Envie pelo WhatsApp.'); return; }
+    baixar(nome, blob, mime);
+    window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+    toast('Arquivo baixado. No WhatsApp, escolha o grupo e anexe o arquivo ' + nome + '.');
   }
   const ehCelular = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   // ---------- impressora do computador (spooler do Windows/Mac) ----------
@@ -2555,7 +3130,8 @@ const BtPrinter = (() => {
       });
       html += '<p class="dica" style="text-align:center;margin:0">Barras comparam produtos da mesma unidade. Cancelados ficam fora.</p>';
     }
-    html += '</div><div class="grid2" style="margin-top:4px"><button class="btn peq" data-a="pdf"' + (lista.length ? '' : ' disabled') + '>' + I.pdf + 'Exportar PDF</button><button class="btn sec2 peq" data-a="share"' + (lista.length ? '' : ' disabled') + '>' + I.share + 'Copiar resumo</button></div>' +
+    html += '</div>' + (lista.length ? '<button class="btn wpp" data-a="wpp" style="margin-top:4px">' + I.wpp + 'Enviar pelo WhatsApp</button>' : '') +
+      '<div class="grid2" style="margin-top:4px"><button class="btn peq" data-a="pdf"' + (lista.length ? '' : ' disabled') + '>' + I.pdf + 'Exportar PDF</button><button class="btn sec2 peq" data-a="share"' + (lista.length ? '' : ' disabled') + '>' + I.share + 'Copiar resumo</button></div>' +
       (lista.length ? '<button class="lnk" data-a="csv" style="align-self:center">Baixar planilha (CSV)</button>' : '') + '</div>';
     return {
       html, aba: 'relatorio',
@@ -2565,6 +3141,13 @@ const BtPrinter = (() => {
         lanc: (b) => detalheLanc(b.dataset.id, dia),
         pdf: (b) => relatorioPdf(dia, lista, b),
         share: () => compartilhar(dia, lista),
+        wpp: async (b) => {
+          b.disabled = true; b.textContent = 'Preparando…';
+          const pags = relatorioCanvas(dia, lista);
+          const bytes = Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.88);
+          await enviarWhatsApp('relatorio-producao-' + dia + '.pdf', bytes, textoResumo(dia, lista));
+          atualizar();
+        },
         csv: async () => { const r = await salvarArquivo('producao-' + dia + '.csv', csv(lista)); if (r === 'ok') toast('Planilha salva.'); }
       }
     };
@@ -2802,6 +3385,38 @@ const BtPrinter = (() => {
       }
     };
   };
+  // ---------- Saipos (estoque das lojas) ----------
+  function saiposHtml() {
+    const cfg = S.config().saipos, lojas = S.estoqueLojas(), un = S.config().unidades;
+    let h = '<h2 style="margin:14px 0 0;font-size:17px">Saipos (estoque das lojas)</h2>' + statusEstoqueHtml();
+    if (!S.estoqueStatus()) {
+      h += '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como ligar a Saipos</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
+        '<li>Peça à Saipos o <b>token da API de Dados</b> com acesso a todas as lojas (formulário da Saipos; chega em até 24h).</li>' +
+        '<li>Abra <b>script.google.com</b> › projeto <b>Etiquetas – Relatório diário por e-mail</b> › <b>Configurações do projeto</b> › <b>Propriedades do script</b>.</li>' +
+        '<li>Adicione a propriedade <b>SAIPOS_TOKEN</b> com o token. Em até 1 hora o estoque aparece aqui (ou peça ao Claude para fazer).</li></ol></details>';
+    }
+    if (lojas.length) {
+      h += '<p class="dica" style="margin:0">Dê um nome para cada loja da Saipos (o mesmo das transferências):</p>' + lojas.map((l) =>
+        '<div class="campo"><label class="lbl" for="sp-' + esc(l.id) + '">Loja Saipos nº ' + esc(l.id) + ' · ' + plural((l.itens || []).length, 'item', 'itens') + '</label><input id="sp-' + esc(l.id) + '" class="inp" list="sp-unidades" maxlength="40" value="' + esc(cfg.lojas[l.id] || '') + '" placeholder="Ex.: Loja Centro"></div>').join('') +
+        '<datalist id="sp-unidades">' + un.map((u) => '<option value="' + esc(u) + '">').join('') + '</datalist>';
+    }
+    h += '<div class="campo"><label class="lbl" for="sp-fator">Repor até</label><select id="sp-fator" class="inp">' +
+      [[1, 'o estoque mínimo'], [1.5, '1,5× o mínimo'], [2, '2× o mínimo'], [3, '3× o mínimo']].map(([v, t]) => '<option value="' + v + '"' + (Number(cfg.fator) === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>';
+    return h;
+  }
+
+  // ---------- unidades (destinos das transferências) ----------
+  function unidadesHtml() {
+    const u = S.config().unidades;
+    return '<h2 style="margin:14px 0 0;font-size:17px">Lojas e unidades</h2><p class="dica" style="margin:0">Destinos das transferências.</p>' +
+      (u.length ? '<div class="chips">' + u.map((x, i) => '<button class="chip" data-a="tirarUn" data-i="' + i + '" aria-label="Remover ' + esc(x) + '">' + esc(x) + ' ✕</button>').join('') + '</div>' : '') +
+      '<div style="display:flex;gap:8px"><input id="un-nova" class="inp" maxlength="40" placeholder="Ex.: Loja Centro"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addUn">Adicionar</button></div>';
+  }
+  const acoesUnidades = {
+    addUn: () => { const v = ($('#un-nova').value || '').trim(); if (!v) return; const u = S.config().unidades; if (!u.some((x) => S.norm(x) === S.norm(v))) { u.push(v); S.salvarConfig(); } atualizar(); toast('Unidade adicionada.'); },
+    tirarUn: (b) => { S.config().unidades.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); }
+  };
+
   // ---------- relatório diário por e-mail ----------
   // Quem recebe: membros da equipe marcados + outros e-mails. Cada pessoa recebe o seu próprio e-mail.
   const emailReal = (e) => !!e && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && !/@equipe\.etiquetas$/.test(e);
@@ -2901,7 +3516,7 @@ const BtPrinter = (() => {
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      contaHtml() + emailHtml() +
+      contaHtml() + emailHtml() + unidadesHtml() + saiposHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -2936,6 +3551,13 @@ const BtPrinter = (() => {
             fr.readAsText(el.files[0]);
             return;
           }
+          if (el.id === 'sp-fator') { S.config().saipos.fator = Number(el.value); S.salvarConfig(); toast('Salvo.'); return; }
+          if (el.id && el.id.startsWith('sp-')) {
+            const id = el.id.slice(3), v = el.value.trim();
+            if (v) S.config().saipos.lojas[id] = v; else delete S.config().saipos.lojas[id];
+            if (v && !S.config().unidades.some((x) => S.norm(x) === S.norm(v))) S.config().unidades.push(v);
+            S.salvarConfig(); toast('Salvo.'); atualizar(); return;
+          }
           if (el.id === 'e-hora') { S.config().relatorioEmail.hora = Number(el.value); S.salvarConfig(); toast('Horário salvo: ' + el.value + 'h.'); return; }
           if (el.id === 'a-cnpj') { salvarCampos(); if ($('#cnpj-err').hidden) { $('#a-cnpj').value = a.cnpj; toast('Salvo.'); } return; }
           if (el.id && el.id.startsWith('a-') && el.id !== 'a-resp') { salvarCampos(); toast('Salvo.'); }
@@ -2948,6 +3570,7 @@ const BtPrinter = (() => {
         ...acoesConta,
         ...acoesImpressora,
         ...acoesEmail,
+        ...acoesUnidades,
         lembrete: (b) => { a.lembreteBackup = b.dataset.v; S.salvarConfig(); atualizar(); },
         restCopia: (b) => {
           const dia = b.dataset.v;

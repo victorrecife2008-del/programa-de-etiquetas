@@ -1,0 +1,55 @@
+import asyncio, pathlib, sys
+from playwright.async_api import async_playwright
+URL='http://localhost:8765/'
+falhas=[]
+def check(c,m):
+    print(('OK   ' if c else 'FALHA')+' '+m)
+    if not c: falhas.append(m)
+async def main():
+    async with async_playwright() as p:
+        b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+        ctx=await b.new_context(viewport={'width':390,'height':844})
+        await ctx.add_init_script('window.__SEED = ' + pathlib.Path('test/seed.json').read_text(encoding='utf-8') + ';')
+        await ctx.add_init_script(path='test/firebase_mock.js')
+        await ctx.route('**/fonts.g*/**', lambda r: r.abort())
+        pg=await ctx.new_page(); erros=[]
+        pg.on('pageerror', lambda e: erros.append(str(e)))
+        await pg.goto(URL)
+        await pg.wait_for_selector('#l-email')
+        await pg.fill('#l-email','victorrecife2008@gmail.com'); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
+        await pg.get_by_text('Olá, Victor').first.wait_for()
+        await pg.click('.nav a:has-text("Ajustes")')
+        await pg.get_by_text('Relatório diário por e-mail').first.wait_for()
+        check(await pg.get_by_text('ainda não foi instalado').count()==1, 'avisa que o envio ainda não foi instalado')
+        check(await pg.input_value('#e-hora')=='22', 'horário padrão 22h')
+        await pg.evaluate("Promise.all([firebase.firestore().doc('usuarios/u-ana').set({nome:'Ana Melo', email:'ana@cozinha.com', papel:'responsavel', ativo:true}), firebase.firestore().doc('usuarios/u-beto').set({nome:'Beto Lima', email:'beto@cozinha.com', papel:'admin', ativo:true}), firebase.firestore().doc('usuarios/u-caio').set({nome:'Caio', email:'caio@cozinha.com', papel:'responsavel', ativo:false}), firebase.firestore().doc('usuarios/u-velho').set({nome:'Zé', email:'ze@equipe.etiquetas', papel:'responsavel', ativo:true})])")
+        await pg.get_by_text('ana@cozinha.com · Responsável').first.wait_for()
+        check(await pg.get_by_text('caio@cozinha.com').count()==0, 'desativado não aparece na lista')
+        check(await pg.get_by_text('ze@equipe.etiquetas').count()==0, 'login sem e-mail de verdade não aparece')
+        check(await pg.locator('[data-a=emailPessoa][data-e="victorrecife2008@gmail.com"]').is_checked(), 'dono marcado por padrão')
+        check(not await pg.locator('[data-a=emailPessoa][data-e="ana@cozinha.com"]').is_checked(), 'Ana desmarcada por padrão')
+        await pg.click('[data-a=emailPessoa][data-e="ana@cozinha.com"]')
+        await pg.get_by_text('2 pessoas marcadas').first.wait_for()
+        await pg.fill('#e-novo','nutri@exemplo'); await pg.click('[data-a=addEmail]')
+        await pg.get_by_text('Digite um e-mail válido').first.wait_for(); check(True,'e-mail inválido recusado')
+        await pg.fill('#e-novo','Nutri@Exemplo.com'); await pg.click('[data-a=addEmail]')
+        await pg.get_by_text('nutri@exemplo.com ✕').first.wait_for()
+        await pg.select_option('#e-hora','20')
+        await pg.click('[data-a=emailAgora]')
+        await pg.get_by_text('Envio pedido').first.wait_for()
+        cfg = await pg.evaluate("JSON.parse(JSON.stringify(window.__store.get('config/app')))")
+        r = cfg['relatorioEmail']
+        check(r['destinatarios']==['victorrecife2008@gmail.com','ana@cozinha.com','nutri@exemplo.com'], f"destinatários salvos na nuvem: {r['destinatarios']}")
+        check(r['hora']==20 and r['ativo'] and r['pedidoEnvio'], f'horário e pedido salvos: {r}')
+        await pg.click('[data-a=emailPessoa][data-e="victorrecife2008@gmail.com"]'); await pg.click('[data-a=emailPessoa][data-e="ana@cozinha.com"]'); await pg.click('[data-a=tirarEmail]')
+        await pg.get_by_text('Ninguém marcado').first.wait_for(); check(True, 'avisa quando ninguém está marcado')
+        await pg.click('[data-a=emailPessoa][data-e="ana@cozinha.com"]'); await pg.click('[data-a=emailPessoa][data-e="beto@cozinha.com"]')
+        # o script respondeu
+        await pg.evaluate("firebase.firestore().doc('config/emailStatus').set({verificadoEm: new Date().toISOString(), ultimoEnvio: new Date(Date.now()+1000).toISOString(), ultimosDestinos: 2})")
+        await pg.get_by_text('Envio automático funcionando').first.wait_for()
+        check(await pg.get_by_text('para 2 pessoas').count()==1, 'mostra para quantas pessoas foi')
+        check(await pg.get_by_text('Enviar o relatório de hoje agora').count()==1, 'após o envio, botão volta')
+        await pg.screenshot(path='test/shots/ajustes-email.png', full_page=True)
+        check(not erros, f'sem erros: {erros}')
+        await b.close()
+asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)
