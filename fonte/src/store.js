@@ -67,6 +67,8 @@ const Store = (() => {
     out.relatorioEmail = Object.assign(configPadrao().relatorioEmail, (c || {}).relatorioEmail || {});
     if (!Array.isArray(out.relatorioEmail.destinatarios)) out.relatorioEmail.destinatarios = [];
     if (!Array.isArray(out.unidades)) out.unidades = [];
+    // classificações que NÃO aparecem para fazer etiqueta (o administrador escolhe)
+    if (!Array.isArray(out.semEtiqueta)) out.semEtiqueta = ['A classificar', 'Descartáveis', 'Limpeza'];
     // Lojas (nome, CNPJ, matriz). As antigas "unidades" viram lojas; sem nada cadastrado, começa com as lojas da empresa.
     if (!Array.isArray(out.lojas)) {
       out.lojas = LOJAS_PADRAO.map((l) => Object.assign({}, l));
@@ -507,11 +509,13 @@ const Store = (() => {
     return v + (unidade === 'kg' ? ' g' : ' ml') + ' por porção';
   }
   const vencemHoje = () => { const k = diaKey(new Date()); return lancs().filter((l) => l.status !== 'cancelado' && l.validadeDia === k); };
+  const fazEtiqueta = (p) => !!p && !(mem.config.semEtiqueta || []).some((c) => norm(c) === norm(p.categoria));
+  const produtosEtiqueta = () => produtos().filter(fazEtiqueta);
   function maisUsados() {
     const desde = diaKey(addDias(new Date(), -30));
     const cont = {};
     lancs().filter((l) => l.status !== 'cancelado' && l.dia >= desde).forEach((l) => { cont[l.produtoId] = (cont[l.produtoId] || 0) + 1; });
-    const ativos = produtos();
+    const ativos = produtosEtiqueta();
     const out = [];
     ativos.filter((p) => p.maisUsados).concat(ativos.filter((p) => cont[p.id]).sort((a, b) => cont[b.id] - cont[a.id]))
       .forEach((p) => { if (!out.includes(p) && out.length < 5) out.push(p); });
@@ -590,6 +594,7 @@ const Store = (() => {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja,
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,

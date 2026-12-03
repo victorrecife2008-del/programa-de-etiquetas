@@ -992,7 +992,7 @@
     lista.forEach((p) => {
       html += (S.ehAdmin ? '<a class="lst-item" href="#/produto/' + p.id + '"' : '<div class="lst-item"') + ' style="flex-direction:column;align-items:stretch;gap:8px"><span style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:15px;font-weight:600">' + esc(p.nome) + '</span><span class="dica">' + esc(p.categoria) + '</span></span>' +
         '<span style="display:flex;gap:6px;flex-wrap:wrap">' + consPill('r', p.dias.r) + consPill('c', p.dias.c) + consPill('a', p.dias.a) +
-        (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + '</span>' + (S.ehAdmin ? '</a>' : '</div>');
+        (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + (S.fazEtiqueta(p) ? '' : '<span class="pill off">Sem etiqueta</span>') + '</span>' + (S.ehAdmin ? '</a>' : '</div>');
     });
     html += '</div>' + (S.ehAdmin ? '<button class="btn sec2" data-a="importar">' + I.share + 'Importar planilha (nome e código de barras)</button>' : '') +
       '<p class="dica" style="text-align:center">Confira os prazos com o manual de boas práticas do seu estabelecimento.</p></div>';
@@ -1160,7 +1160,7 @@
     let html = '<header class="hdr sub"><a class="voltar" href="#/produtos" aria-label="Voltar">' + I.voltar + '</a><h1>Classificar produtos</h1></header><div class="sec">';
     if (!lista.length) html += '<div class="aviso ok">Tudo classificado.</div><a class="btn" href="#/produtos">Ver produtos</a>';
     else {
-      html += '<p class="dica" style="margin:0">Toque na classificação de cada produto. ' + plural(lista.length, 'produto falta', 'produtos faltam') + '. Para adiantar, dá para classificar um grupo inteiro da Saipos de uma vez.</p>';
+      html += '<p class="dica" style="margin:0">Toque na classificação de cada produto. ' + plural(lista.length, 'produto falta', 'produtos faltam') + '. Para adiantar, dá para classificar um grupo inteiro da Saipos de uma vez. Quais classificações fazem etiqueta você escolhe em Ajustes.</p>';
       Object.keys(grupos).sort().forEach((g) => {
         const nomeG = GRUPOS_SAIPOS[g] || 'Sem grupo';
         html += '<div class="sec-t" style="padding:10px 0 0"><h2>' + esc(nomeG) + ' <span class="dica" style="font-weight:400">(grupo da Saipos · ' + grupos[g].length + ')</span></h2></div>' +
@@ -1279,7 +1279,7 @@
 
     const pickerHtml = (busca) => {
       const qn = S.norm(busca);
-      const ps = S.produtos().filter((x) => !qn || S.norm(x.nome).includes(qn));
+      const ps = S.produtosEtiqueta().filter((x) => !qn || S.norm(x.nome).includes(qn));
       return ps.length ? ps.map((x) => '<button class="lst-item" data-m="pick" data-id="' + x.id + '">' + ava(x) + '<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(x.nome) + '</span><span class="dica">' + esc(x.categoria) + '</span></span></button>').join('')
         : '<div class="vazio">Nada encontrado. <a href="#/produto/novo">Cadastrar produto</a></div>';
     };
@@ -2114,6 +2114,18 @@
     return h;
   }
 
+  // ---------- quais classificações fazem etiqueta ----------
+  function gruposEtiquetaHtml() {
+    const cats = S.categorias().filter((c) => S.produtos().some((p) => p.categoria === c) || (S.config().semEtiqueta || []).includes(c));
+    const sem = S.config().semEtiqueta || [];
+    return '<h2 style="margin:14px 0 0;font-size:17px">Classificações que fazem etiqueta</h2><p class="dica" style="margin:0">Só os produtos das classificações marcadas aparecem para fazer etiqueta. Os outros continuam valendo para transferências e requisições.</p>' +
+      '<div class="card" style="padding:4px 14px">' + cats.map((c) => {
+        const n = S.produtos().filter((p) => p.categoria === c).length, on = !sem.some((x) => S.norm(x) === S.norm(c));
+        return '<label class="linha" style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><span style="flex:1"><b style="font-weight:600">' + esc(c) + '</b> <span class="dica">· ' + plural(n, 'produto', 'produtos') + '</span></span>' +
+          '<input type="checkbox" data-a="grpEtq" data-v="' + esc(c) + '" aria-label="' + esc(c) + ' faz etiqueta" style="width:24px;height:24px;accent-color:var(--green)"' + (on ? ' checked' : '') + '></label>';
+      }).join('') + '</div>';
+  }
+
   // ---------- lojas (nome, CNPJ, matriz, quantos ativos) ----------
   function lojasHtml() {
     const ls = S.lojas(), us = S.usuarios().filter((u) => u.ativo !== false);
@@ -2126,6 +2138,11 @@
       '<div class="loja-linha"><input id="lj-n-novo" class="inp" maxlength="40" placeholder="Nova loja" aria-label="Nome da nova loja"><input id="lj-c-novo" class="inp" inputmode="numeric" maxlength="18" placeholder="CNPJ" aria-label="CNPJ da nova loja"><span class="loja-info"></span><button class="btn peq" style="width:auto;padding:0 14px" data-a="salvarLoja" data-i="-1">Adicionar</button></div></div>';
   }
   const acoesUnidades = {
+    grpEtq: (el) => {
+      const c = el.dataset.v, sem = S.config().semEtiqueta = (S.config().semEtiqueta || []).filter((x) => S.norm(x) !== S.norm(c));
+      if (!el.checked) sem.push(c);
+      S.salvarConfig(); toast(c + (el.checked ? ' faz etiqueta.' : ' não aparece mais para etiqueta.'));
+    },
     salvarLoja: (b) => {
       const i = Number(b.dataset.i), k = i < 0 ? 'novo' : i;
       const r = S.salvarLoja(i, { nome: $('#lj-n-' + k).value, cnpj: $('#lj-c-' + k).value });
@@ -2234,7 +2251,7 @@
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      contaHtml() + emailHtml() + lojasHtml() + saiposHtml() +
+      contaHtml() + gruposEtiquetaHtml() + emailHtml() + lojasHtml() + saiposHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
