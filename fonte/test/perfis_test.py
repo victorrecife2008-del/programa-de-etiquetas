@@ -18,6 +18,8 @@ async def main():
         await ctx.add_init_script(path='test/firebase_mock.js')
         await ctx.route('**/fonts.g*/**', lambda r: r.abort())
         pg=await ctx.new_page(); erros=[]
+        pg.set_default_timeout(8000)
+        pg.on('console', lambda m: print('CONSOLE', m.type, m.text[:150]) if m.type in ('error','warning') else None)
         pg.on('pageerror', lambda e: erros.append(str(e)))
         await pg.goto(URL)
         await pg.screenshot(path='test/shots/login.png')

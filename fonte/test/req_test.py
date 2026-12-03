@@ -18,7 +18,7 @@ async def main():
         await pg.fill('#l-email', await pg.evaluate('FirebaseSync.DONO')); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
         await pg.wait_for_selector('.nav')
         # sem Saipos ligada
-        await pg.click('.nav a:has-text("Transferir")'); await pg.click('a:has-text("Requisição de estoque")')
+        await pg.click('.nav a:has-text("Transferir")'); await pg.click('a:has-text("Requisição pelo estoque")')
         await pg.get_by_text('ligação com a Saipos ainda não foi feita').first.wait_for(); check(True, 'sem token: explica o que falta')
         # robô gravou o estoque
         await pg.evaluate("""Promise.all([
@@ -35,7 +35,7 @@ async def main():
         await pg.fill('#sp-5000', 'Loja Shopping'); await pg.press('#sp-5000', 'Tab'); await pg.wait_for_timeout(300)
         cfg = await pg.evaluate("JSON.parse(JSON.stringify(window.__store.get('config/app')))")
         check(cfg['saipos']['lojas'] == {'4887':'Loja Centro','5000':'Loja Shopping'} and 'Loja Shopping' in [l['nome'] for l in cfg['lojas']], f"lojas da Saipos com nome e viram unidades: {cfg['saipos']}")
-        await pg.click('.nav a:has-text("Transferir")'); await pg.click('a:has-text("Requisição de estoque")')
+        await pg.click('.nav a:has-text("Transferir")'); await pg.click('a:has-text("Requisição pelo estoque")')
         await pg.get_by_text('Estoque da Saipos atualizado').first.wait_for()
         txt = await pg.inner_text('#app')
         check('Cebola' in txt and 'Óleo' in txt and 'Tomate' not in txt and 'Sal' not in txt, 'mostra só o que está abaixo do mínimo')

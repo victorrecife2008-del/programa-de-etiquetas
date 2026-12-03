@@ -36,7 +36,7 @@ async def main():
         # ---- Sprint 0/4: início
         await pg.wait_for_selector('text=Mais usados')
         check(await pg.locator('text=produtos de exemplo').count() == 1, 'início mostra aviso de exemplo')
-        check(await pg.locator('.nav a').count() == 5, 'menu com 5 abas')
+        check(await pg.locator('.nav a').count() == 6, 'menu com 5 abas')
         await pg.screenshot(path=SH/'1-inicio.png', full_page=True)
         # ---- Sprint 1: produtos
         await pg.click('.nav a:has-text("Produtos")')

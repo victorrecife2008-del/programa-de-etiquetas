@@ -22,6 +22,7 @@
       inicio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
       produtos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
       relatorio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/></svg>',
+      req: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>',
       transf: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h13l-3-3M21 17H8l3 3"/></svg>',
       ajustes: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>'
     }
@@ -150,7 +151,7 @@
     return S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '';
   }
   function navHtml(aba) {
-    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
+    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
     return '<div class="nav-in">' + it.map(([k, t]) =>
       '<a href="#/' + k + '"' + (k === aba ? ' aria-current="page"' : '') + '>' + I.nav[k] + t + '</a>').join('') + '</div>';
   }
@@ -313,15 +314,18 @@
   }
   const unItem = (i, n) => i.tipo === 'etiqueta' ? plural(n, 'etiqueta', 'etiquetas') : i.tipo === 'insumo' ? n + ' un' : n + ' un';
   // Soma uma leitura na transferência (separação). Devolve mensagem para o leitor.
+  // A mesma leitura serve para transferências e para requisições/retiradas (modo 'leitura').
+  const obterAlvo = (t) => (t.modo === 'leitura' ? S.requisicao(t.id) : S.transferencia(t.id)) || t;
+  const salvarAlvo = (t) => (t.modo === 'leitura' ? S.salvarReq(t) : S.salvarTransf(t));
   async function lerNaSeparacao(t, txt) {
     const r = await S.interpretarCodigo(txt);
     if (r.tipo === 'erro') return { erro: r.msg };
     if (r.tipo === 'desconhecido') { codigoDesconhecido(t, r.codigo); return { erro: 'Código ' + r.codigo + ' não cadastrado' }; }
-    const t2 = S.transferencia(t.id) || t;
+    const t2 = obterAlvo(t);
     let it = t2.itens.find((x) => x.chave === r.chave);
     if (it) it.qtd += 1;
     else { it = Object.assign({ chave: r.chave, qtd: 1, lidoEm: new Date().toISOString() }, r.item); t2.itens.push(it); }
-    S.salvarTransf(t2); atualizar();
+    salvarAlvo(t2); atualizar();
     return { ok: it.produtoNome + ' · ' + unItem(it, it.qtd) };
   }
   // Conferência no destino: compara com o que foi enviado.
@@ -369,10 +373,10 @@
       '<button class="btn" data-m="ok">Adicionar</button><button class="lnk" data-m="nao">Cancelar</button>', {
       ok: (b, m) => {
         const nome = $('#av-nome', m).value.trim(); if (!nome) { toast('Digite o nome.'); return; }
-        const t2 = S.transferencia(t.id) || t, chave = codigo ? 'X:' + codigo : 'A:' + S.norm(nome);
+        const t2 = obterAlvo(t), chave = codigo ? 'X:' + codigo : 'A:' + S.norm(nome);
         const it = t2.itens.find((x) => x.chave === chave);
         if (it) it.qtd += 1; else t2.itens.push({ chave, tipo: 'avulso', produtoNome: nome, codigo: codigo || '', unidade: 'un', qtd: 1, lidoEm: new Date().toISOString() });
-        S.salvarTransf(t2); fecharModal(); atualizar(); toast(nome + ' adicionado.');
+        salvarAlvo(t2); fecharModal(); atualizar(); toast(nome + ' adicionado.');
       },
       nao: fecharModal
     });
@@ -447,7 +451,7 @@
     let html = '<header class="hdr"><h1><span class="sup">Separação e recebimento</span>Transferências</h1></header><div class="sec">' +
       (S.transfBloqueada ? '<div class="aviso warn" role="alert">As transferências ainda não foram liberadas no banco de dados (Firebase). Até isso ser feito, elas não ficam salvas. Peça ao administrador para atualizar as regras.</div>' : '') +
       '<button class="btn" data-a="novaT">' + I.mais + 'Nova transferência</button>' +
-      '<a class="btn sec2" href="#/req">Requisição de estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
+      '<a class="btn sec2" href="#/req/saipos">Requisição pelo estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
       '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos. No destino, quem recebe confere lendo de novo.</p>' + abas + '</div>';
     html += grupo('Em separação', sep) + grupo('A caminho (conferir no destino)', env) + grupo('Recebidas (últimos 60 dias)', rec.slice(0, 40));
     if (!lista.length) html += '<div class="sec"><div class="vazio">' + (ui.transfLoja ? 'Nenhuma transferência de ' + esc(ui.transfLoja) + '.' : 'Nenhuma transferência ainda.') + '</div></div>';
@@ -592,7 +596,12 @@
     return '﻿' + [cab].concat(rows).map((x) => x.map(q).join(';')).join('\r\n');
   }
   const rascReq = {}; // por loja: { idItem: {qtd, fora} }
-  VIEWS.req = (rt) => (rt.arg ? viewReq(rt.arg) : viewNovaReq());
+  VIEWS.req = (rt) => {
+    if (!rt.arg) return viewHubReq();
+    if (rt.arg === 'saipos') return viewNovaReq();
+    const r = S.requisicao(rt.arg);
+    return r && r.modo === 'leitura' ? viewReqLeitura(rt.arg) : viewReq(rt.arg);
+  };
   function statusEstoqueHtml() {
     const st = S.estoqueStatus();
     if (!st) return '<div class="aviso warn">A ligação com a Saipos ainda não foi feita. ' + (S.ehAdmin ? 'Falta colocar o <b>token da API de Dados da Saipos</b> no robô do Google (veja Ajustes › Saipos).' : 'Peça ao administrador para ligar a Saipos.') + '</div>';
@@ -607,7 +616,7 @@
     const doc = lojas.find((l) => l.id === ui.reqLoja);
     const faltas = doc ? faltasDaLoja(doc) : [];
     const rasc = rascReq[ui.reqLoja] = rascReq[ui.reqLoja] || {};
-    let html = '<header class="hdr sub"><a class="voltar" href="#/transf" aria-label="Voltar">' + I.voltar + '</a><h1>Requisição de estoque</h1></header><div class="sec">' + statusEstoqueHtml();
+    let html = '<header class="hdr sub"><a class="voltar" href="#/req" aria-label="Voltar">' + I.voltar + '</a><h1>Sugestão pelo estoque</h1></header><div class="sec">' + statusEstoqueHtml();
     if (lojas.length) {
       html += '<div class="chips" role="group" aria-label="Loja">' + lojas.map((l) => '<button class="chip" data-a="loja" data-v="' + esc(l.id) + '" aria-pressed="' + (l.id === ui.reqLoja) + '">' + esc(nomeLoja(l.id)) + '</button>').join('') + '</div>';
       const fator = Number(S.config().saipos.fator) || 1;
@@ -621,13 +630,6 @@
             '<input type="checkbox" data-a="fora" data-v="' + esc(i.id) + '" aria-label="Incluir ' + esc(i.nome) + '" style="width:22px;height:22px;accent-color:var(--green)"' + (fora ? '' : ' checked') + '></div>';
         }).join('') + '</div>';
       }
-    }
-    const lista = S.requisicoes();
-    if (lista.length) {
-      html += '<div class="sec-t" style="padding:8px 0 0"><h2>Requisições (60 dias)</h2></div><div class="lst">' + lista.map((r) => {
-        const st = STATUS_R[r.status] || ['', ''], d = new Date(r.criadoEm);
-        return '<a class="lst-item" href="#/req/' + r.id + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(r.lojaNome) + ' · ' + esc(r.numero) + '</span><span class="dica">' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + ' · ' + plural(r.itens.length, 'item', 'itens') + '</span></span><span class="pill ' + st[1] + '">' + st[0] + '</span></a>';
-      }).join('') + '</div>';
     }
     const n = faltas.filter((i) => !(rasc[i.id] || {}).fora).length;
     html += '</div>' + (faltas.length ? '<div class="rodape-fixo"><button class="btn" data-a="gerar"' + (n ? '' : ' disabled') + '>Gerar requisição (' + plural(n, 'item', 'itens') + ')</button></div>' : '');
@@ -648,6 +650,135 @@
       }
     } };
   }
+
+  // ---------- Requisições e retiradas por leitura (QR / código de barras) ----------
+  const TIPO_R = { requisicao: 'Requisição de estoque', retirada: 'Retirada de estoque' };
+  const STATUS_L = { aberta: ['Lendo itens', 'a'], enviada: ['Enviada', 'r'] };
+  function textoLeitura(r) {
+    const d = new Date(r.criadoEm);
+    let x = (TIPO_R[r.tipo] || 'Requisição') + ' ' + r.numero + ' — ' + r.lojaNome + (r.para ? ' → ' + r.para : '') + '\n' +
+      S.fmtData(d) + ' ' + S.fmtHora(d) + (r.criadoPor ? ' · ' + r.criadoPor : '') + '\n\n';
+    r.itens.forEach((i) => { x += '• ' + i.produtoNome + ': ' + unItem(i, qtdItem(i)) + (i.tipo === 'etiqueta' ? ' (lote ' + i.lote + (i.porcoesPorEtq ? ', ' + qtdItem(i) * i.porcoesPorEtq + ' porções' : '') + ')' : '') + '\n'; });
+    if (r.obs) x += '\nObs.: ' + r.obs + '\n';
+    return x;
+  }
+  function planilhaLeitura(r) {
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const loja = S.lojaPorNome(r.lojaNome) || {};
+    const cab = ['Tipo', 'Número', 'Data', 'Loja', 'CNPJ', 'Para / setor', 'Feito por', 'Item', 'Tipo do item', 'Lote', 'Validade', 'Quantidade', 'Unidade', 'Porções', 'Código'];
+    const d = new Date(r.criadoEm);
+    const rows = r.itens.map((i) => [TIPO_R[r.tipo] || '', r.numero, S.fmtData(d) + ' ' + S.fmtHora(d), r.lojaNome, loja.cnpj || '', r.para || '', r.criadoPor || '', i.produtoNome,
+      { etiqueta: 'Etiqueta de produção', insumo: 'Insumo', avulso: 'Avulso' }[i.tipo] || i.tipo, i.lote || '', i.validade ? S.fmtData(new Date(i.validade)) : '', qtdItem(i),
+      i.tipo === 'etiqueta' ? 'etiqueta' : 'un', i.tipo === 'etiqueta' && i.porcoesPorEtq ? qtdItem(i) * i.porcoesPorEtq : '', i.codigo || '']);
+    return '﻿' + [cab].concat(rows).map((x) => x.map(q).join(';')).join('\r\n');
+  }
+  // E-mail: abre o app de e-mail já com destinatários, assunto e a lista (os mesmos destinatários do relatório diário).
+  function enviarEmail(assunto, texto) {
+    const r = S.config().relatorioEmail || {};
+    const dest = ((r.configurado || (r.destinatarios || []).length) ? r.destinatarios : [FirebaseSync.DONO]).join(',');
+    const url = 'mailto:' + dest + '?subject=' + encodeURIComponent(assunto) + '&body=' + encodeURIComponent(texto.slice(0, 1800));
+    try { window.location.href = url; } catch (e) { window.open(url, '_blank'); }
+  }
+
+  function viewHubReq() {
+    const todas = S.requisicoes();
+    if (ui.reqFiltro == null) ui.reqFiltro = '';
+    const lista = ui.reqFiltro ? todas.filter((r) => S.norm(r.lojaNome) === S.norm(ui.reqFiltro)) : todas;
+    const abertas = (n) => todas.filter((r) => (r.status === 'aberta' || r.status === 'separando') && (!n || S.norm(r.lojaNome) === S.norm(n))).length;
+    const abas = '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
+      [['', 'Todas']].concat(S.lojas().map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = abertas(v);
+        return '<button class="chip" role="tab" data-a="filtro" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.reqFiltro) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
+    const item = (r) => {
+      const d = new Date(r.criadoEm), leit = r.modo === 'leitura';
+      const st = leit ? (STATUS_L[r.status] || ['', '']) : (STATUS_R[r.status] || ['', '']);
+      const tipo = leit ? (TIPO_R[r.tipo] || 'Requisição') : 'Pelo estoque (Saipos)';
+      const n = leit ? r.itens.reduce((s2, i) => s2 + qtdItem(i), 0) : r.itens.length;
+      return '<a class="lst-item" href="#/req/' + r.id + '"><span style="color:var(--green)">' + I.nav.req + '</span><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(tipo) + ' · ' + esc(r.numero) + '</span>' +
+        '<span class="dica">' + esc(r.lojaNome) + (r.para ? ' → ' + esc(r.para) : '') + ' · ' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + ' · ' + plural(n, leit ? 'volume' : 'item', leit ? 'volumes' : 'itens') + '</span></span><span class="pill ' + st[1] + '">' + st[0] + '</span></a>';
+    };
+    const abertasL = lista.filter((r) => r.status === 'aberta' || r.status === 'separando'), feitas = lista.filter((r) => !(r.status === 'aberta' || r.status === 'separando'));
+    let html = '<header class="hdr"><h1><span class="sup">Bipe o QR ou o código de barras</span>Requisições</h1></header><div class="sec">' +
+      '<div class="grid2"><button class="btn" data-a="nova" data-v="requisicao">' + I.camera + 'Requisição</button><button class="btn" data-a="nova" data-v="retirada">' + I.camera + 'Retirada</button></div>' +
+      '<a class="btn sec2" href="#/req/saipos">Sugestão pelo estoque (Saipos)</a>' +
+      '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos que estão saindo. No fim, envie a lista por WhatsApp ou e-mail.</p>' + abas + '</div>';
+    if (abertasL.length) html += '<div class="sec-t"><h2>Em andamento</h2></div><div class="sec"><div class="lst">' + abertasL.map(item).join('') + '</div></div>';
+    if (feitas.length) html += '<div class="sec-t"><h2>Enviadas (60 dias)</h2></div><div class="sec"><div class="lst">' + feitas.slice(0, 50).map(item).join('') + '</div></div>';
+    if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhuma requisição ainda.</div></div>';
+    return { html, aba: 'req', acoes: {
+      filtro: (b) => { ui.reqFiltro = b.dataset.v; atualizar(); },
+      nova: (b) => {
+        const r = S.novaReq(S.minhaLoja(), []);
+        Object.assign(r, { modo: 'leitura', tipo: b.dataset.v, lojaNome: S.minhaLoja(), para: '', obs: '' });
+        S.salvarReq(r); ir('#/req/' + r.id);
+      }
+    } };
+  }
+
+  function viewReqLeitura(id) {
+    const r = S.requisicao(id);
+    if (!r) { setTimeout(() => ir('#/req'), 0); return { html: '', semNav: true }; }
+    const aberta = r.status === 'aberta', d = new Date(r.criadoEm);
+    const total = r.itens.reduce((s2, i) => s2 + qtdItem(i), 0);
+    const porcoes = r.itens.reduce((s2, i) => s2 + (i.tipo === 'etiqueta' ? qtdItem(i) * (i.porcoesPorEtq || 0) : 0), 0);
+    const titulo = TIPO_R[r.tipo] || 'Requisição';
+    let html = '<header class="hdr sub"><a class="voltar" href="#/req" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(titulo) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="card linha"><span class="tx"><span class="t1">' + esc(r.numero) + ' · ' + (STATUS_L[r.status] || [''])[0] + '</span><span class="t2">' + esc(r.lojaNome) + ' · ' + S.fmtData(d) + ' ' + S.fmtHora(d) + (r.criadoPor ? ' · ' + esc(r.criadoPor) : '') + '</span></span></div>' +
+      '<div class="campo"><label class="lbl" for="rq-para">' + (r.tipo === 'retirada' ? 'Para qual setor / motivo' : 'Para quem / setor') + '</label><input id="rq-para" class="inp" maxlength="60" value="' + esc(r.para || '') + '" placeholder="' + (r.tipo === 'retirada' ? 'Ex.: Cozinha quente, evento, perda' : 'Ex.: Bar, confeitaria, Loja Casa Forte') + '"' + (aberta ? '' : ' disabled') + '></div>' +
+      '<div class="grid3"><div class="stat"><b>' + r.itens.length + '</b><span>itens</span></div><div class="stat"><b>' + total + '</b><span>volumes</span></div><div class="stat"><b>' + porcoes + '</b><span>porções</span></div></div>';
+    if (aberta) {
+      html += '<button class="btn" data-a="camera">' + I.camera + 'Ler com a câmera</button>' +
+        '<div style="display:flex;gap:8px"><input id="t-cod" class="inp" autocomplete="off" placeholder="Digite o código ou use o leitor USB/Bluetooth" aria-label="Código"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="digitado">OK</button></div>';
+    }
+    html += '<div class="lst">' + (r.itens.length ? '' : '<div class="vazio">Nenhum item lido ainda.</div>') + r.itens.slice().reverse().map((i) => {
+      const n = qtdItem(i);
+      return '<div class="card linha" style="padding:10px 10px 10px 14px"><span class="tx"><span class="t1">' + esc(i.produtoNome) + '</span><span class="t2">' + esc(descrItem(i)) + '</span></span>' +
+        (aberta ? '<div class="step"><button data-a="qtd" data-k="' + esc(i.chave) + '" data-d="-1" aria-label="Menos um">−</button><span class="v" style="min-width:34px">' + n + '</span><button data-a="qtd" data-k="' + esc(i.chave) + '" data-d="1" aria-label="Mais um">+</button></div>' : '<b style="white-space:nowrap">' + unItem(i, n) + '</b>') + '</div>';
+    }).join('') + '</div>' +
+      '<div class="campo"><label class="lbl" for="rq-obs">Observação</label><input id="rq-obs" class="inp" maxlength="120" value="' + esc(r.obs || '') + '"' + (aberta ? '' : ' disabled') + '></div>';
+    if (aberta) html += '</div><div class="rodape-fixo"><button class="btn" data-a="finalizar"' + (r.itens.length ? '' : ' disabled') + '>Finalizar e enviar</button><button class="lnk perigo" data-a="excluir">Excluir</button></div>';
+    else html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="email">Enviar por e-mail</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+      (S.ehAdmin ? '<button class="lnk" data-a="reabrir">Reabrir para ler mais itens</button><button class="lnk perigo" data-a="excluir">Excluir</button>' : '') + '</div>';
+    const arq = () => (r.tipo === 'retirada' ? 'retirada-' : 'requisicao-') + r.numero + '-' + nomeArquivo(r.lojaNome) + '.csv';
+    const assunto = () => titulo + ' ' + r.numero + ' — ' + r.lojaNome + (r.para ? ' → ' + r.para : '');
+    const fechar = () => { r.status = 'enviada'; r.enviadaEm = new Date().toISOString(); S.salvarReq(r); };
+    const acoesR = {
+      camera: () => Leitor.abrir(titulo, (txt) => lerNaSeparacao(r, txt)),
+      digitado: async () => {
+        const el = $('#t-cod'), v = el.value.trim(); if (!v) return;
+        el.value = '';
+        const res = await lerNaSeparacao(r, v);
+        Leitor.bip(!(res && res.erro));
+        toast(res && res.erro ? res.erro : '✓ ' + ((res && res.ok) || v));
+        const el2 = $('#t-cod'); if (el2) el2.focus();
+      },
+      enter: (el) => { if (el.id === 't-cod') acoesR.digitado(); },
+      change: (el) => { if (el.id === 'rq-para') { r.para = el.value.trim(); S.salvarReq(r); } if (el.id === 'rq-obs') { r.obs = el.value.trim(); S.salvarReq(r); } },
+      qtd: (b) => {
+        const it = r.itens.find((x) => x.chave === b.dataset.k); if (!it) return;
+        it.qtd = Math.max(0, it.qtd + Number(b.dataset.d));
+        if (!it.qtd) r.itens = r.itens.filter((x) => x !== it);
+        S.salvarReq(r); atualizar();
+      },
+      finalizar: () => {
+        const p = $('#rq-para'), o = $('#rq-obs'); if (p) r.para = p.value.trim(); if (o) r.obs = o.value.trim();
+        modal('<h3>Finalizar ' + esc(titulo.toLowerCase()) + '?</h3><p>' + plural(r.itens.length, 'item', 'itens') + ', ' + total + ' volumes' + (r.para ? ' para <b>' + esc(r.para) + '</b>' : '') + '.</p>' +
+          '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Finalizar e enviar pelo WhatsApp</button><button class="btn sec2" data-m="email">Finalizar e enviar por e-mail</button><button class="btn sec2" data-m="so">Só finalizar</button><button class="lnk" data-m="nao">Voltar</button>', {
+          wpp: () => { fechar(); fecharModal(); atualizar(); enviarWhatsApp(arq(), planilhaLeitura(r), textoLeitura(r)); },
+          email: () => { fechar(); fecharModal(); atualizar(); enviarEmail(assunto(), textoLeitura(r)); },
+          so: () => { fechar(); fecharModal(); toast('Finalizada.'); atualizar(); },
+          nao: fecharModal
+        });
+      },
+      wpp: () => enviarWhatsApp(arq(), planilhaLeitura(r), textoLeitura(r)),
+      email: () => enviarEmail(assunto(), textoLeitura(r)),
+      planilha: async () => { const x = await salvarArquivo(arq(), planilhaLeitura(r)); if (x === 'ok') toast('Planilha salva.'); },
+      reabrir: () => { r.status = 'aberta'; S.salvarReq(r); atualizar(); },
+      excluir: () => modal('<h3>Excluir ' + esc(r.numero) + '?</h3><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        sim: () => { S.excluirReq(r.id); fecharModal(); ir('#/req'); }, nao: fecharModal })
+    };
+    return { html, semNav: true, acoes: acoesR, depois: () => { const el = $('#t-cod'); if (el && !ehCelular()) el.focus(); } };
+  }
+
   function viewReq(id) {
     const r = S.requisicao(id);
     if (!r) { setTimeout(() => ir('#/req'), 0); return { html: '', semNav: true }; }
