@@ -139,3 +139,7 @@ a{color:var(--green)}
 .loja-linha:last-child{border-bottom:0}
 .loja-info{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:86px}
 @media (max-width:560px){.loja-linha{grid-template-columns:1fr auto}.loja-linha .inp{grid-column:1/-1}.loja-info{grid-column:1}.loja-linha .btn{grid-column:2;justify-self:end}}
+.marcas{display:flex;gap:6px;flex:none}
+.marca{width:48px;height:48px;border-radius:12px;border:2px solid var(--line);background:var(--card);font-size:22px;font-weight:700;color:var(--quiet);cursor:pointer}
+.marca.ok[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.marca.x[aria-pressed=true]{background:#B3261E;border-color:#B3261E;color:#fff}

@@ -162,6 +162,10 @@ a{color:var(--green)}
 .loja-linha:last-child{border-bottom:0}
 .loja-info{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:86px}
 @media (max-width:560px){.loja-linha{grid-template-columns:1fr auto}.loja-linha .inp{grid-column:1/-1}.loja-info{grid-column:1}.loja-linha .btn{grid-column:2;justify-self:end}}
+.marcas{display:flex;gap:6px;flex:none}
+.marca{width:48px;height:48px;border-radius:12px;border:2px solid var(--line);background:var(--card);font-size:22px;font-weight:700;color:var(--quiet);cursor:pointer}
+.marca.ok[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.marca.x[aria-pressed=true]{background:#B3261E;border-color:#B3261E;color:#fff}
 
 </style>
 </head>
@@ -2475,8 +2479,15 @@ const BtPrinter = (() => {
         t.pedido.map((p) => { const b = bip(p); return '<li>' + esc(p.nome) + ': <b>' + fmtQ(p.qtd, p.unidade) + '</b>' + (t.status === 'separando' && b != null ? ' <span class="dica">· bipado ' + b + '</span>' + (b > 0 ? ' ✓' : '') : '') + (p.produtoId ? '' : ' <span class="dica">(sem produto vinculado)</span>') + '</li>'; }).join('') + '</ul>' +
         (t.status === 'separando' ? '<button class="btn sec2 peq" data-a="usarLista" style="margin-top:8px">Usar esta lista como enviado (sem bipar)</button>' : '') + '</details>';
     }
-    if (podeLer) {
-      html += '<div class="aviso ' + (emConf ? 'info' : 'ok') + '">' + (emConf ? '<b>Conferindo o recebimento.</b> Leia cada etiqueta e cada insumo que chegou.' : '<b>Separando.</b> Leia cada etiqueta e cada insumo que vai na transferência.') + '</div>' +
+    if (emConf) {
+      const mc = t.marcas || {}, feitos = t.itens.filter((i) => mc[i.chave]).length;
+      html += '<div class="aviso info"><b>Conferindo o recebimento.</b> Marque <b>✓</b> no que chegou e <b>✗</b> no que não chegou. Toque no nome para ajustar a quantidade. ' + feitos + ' de ' + t.itens.length + ' marcados.</div>' +
+        '<button class="btn sec2" data-a="todosOk">✓ Marcar todos como recebidos</button>' +
+        '<details class="card" style="padding:8px 12px"><summary style="cursor:pointer;font-size:14px;font-weight:600;min-height:28px">Prefere bipar? Ler com a câmera ou leitor</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">' +
+        '<button class="btn sec2 peq" data-a="camera">' + I.camera + 'Ler com a câmera</button>' +
+        '<div style="display:flex;gap:8px"><input id="t-cod" class="inp" autocomplete="off" placeholder="Código ou leitor USB/Bluetooth" aria-label="Código"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="digitado">OK</button></div></div></details>';
+    } else if (podeLer) {
+      html += '<div class="aviso ok"><b>Separando.</b> Leia cada etiqueta e cada insumo que vai na transferência.</div>' +
         '<button class="btn" data-a="camera">' + I.camera + 'Ler com a câmera</button>' +
         '<div style="display:flex;gap:8px"><input id="t-cod" class="inp" autocomplete="off" inputmode="text" placeholder="Digite o código ou use o leitor USB/Bluetooth" aria-label="Código"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="digitado">OK</button></div>';
     }
@@ -2485,13 +2496,20 @@ const BtPrinter = (() => {
     const mostraConf = emConf || t.status === 'recebida' || t.status === 'divergente';
     html += '<div class="sec-t" style="padding:8px 0 0"><h2>' + (mostraConf ? 'Enviado × recebido' : 'Itens') + '</h2></div><div class="lst">';
     if (!t.itens.length) html += '<div class="vazio">Nenhum item lido ainda.</div>';
+    const mc = t.marcas || {};
     t.itens.slice().reverse().forEach((i) => {
-      const n = qtdItem(i), rcv = rec[i.chave] || 0;
-      const cor = !mostraConf ? '' : rcv === n ? 'var(--green)' : rcv < n ? '#B3261E' : 'var(--a)';
-      html += '<div class="card linha" style="padding:10px 10px 10px 14px' + (cor ? ';border-left:4px solid ' + cor : '') + '"><span class="tx"><span class="t1">' + esc(i.produtoNome) + '</span><span class="t2">' + esc(descrItem(i)) + '</span></span>' +
+      const n = qtdItem(i), rcv = rec[i.chave] || 0, mk = mc[i.chave];
+      const marcado = mk || rcv > 0;
+      const cor = !mostraConf ? '' : !marcado ? 'var(--line)' : rcv === n ? 'var(--green)' : rcv < n ? '#B3261E' : 'var(--a)';
+      const qtxt = mostraConf ? (mk === 'x' ? 'não chegou' : marcado ? (rcv === n ? unItem(i, n) : S.fmtNum(rcv) + ' de ' + S.fmtNum(n)) : unItem(i, n)) : unItem(i, n);
+      const nome = '<span class="tx"' + (emConf ? ' data-a="ajQtd" data-k="' + esc(i.chave) + '" role="button" tabindex="0" style="cursor:pointer"' : '') + '><span class="t1">' + esc(i.produtoNome) + '</span><span class="t2">' + esc(descrItem(i)) + (mostraConf ? ' · <b style="color:' + (cor === 'var(--line)' ? 'inherit' : cor) + '">' + esc(qtxt) + '</b>' : '') + '</span></span>';
+      html += '<div class="card linha" style="padding:10px 10px 10px 14px' + (cor ? ';border-left:4px solid ' + cor : '') + '">' + nome +
         (t.status === 'separando'
           ? '<div class="step"><button data-a="qtd" data-k="' + esc(i.chave) + '" data-d="-1" aria-label="Menos um">−</button><span class="v" style="min-width:34px">' + n + '</span><button data-a="qtd" data-k="' + esc(i.chave) + '" data-d="1" aria-label="Mais um">+</button></div>'
-          : '<b style="white-space:nowrap;color:' + (cor || 'inherit') + '">' + (mostraConf ? rcv + ' / ' + n : unItem(i, n)) + '</b>') + '</div>';
+          : emConf
+            ? '<div class="marcas"><button class="marca ok" data-a="marca" data-k="' + esc(i.chave) + '" data-v="ok" aria-pressed="' + (marcado && rcv >= n && mk !== 'x') + '" aria-label="Chegou: ' + esc(i.produtoNome) + '">✓</button><button class="marca x" data-a="marca" data-k="' + esc(i.chave) + '" data-v="x" aria-pressed="' + (mk === 'x') + '" aria-label="Não chegou: ' + esc(i.produtoNome) + '">✗</button></div>'
+            : mostraConf ? '<b style="font-size:20px;color:' + cor + '" aria-label="' + (mk === 'x' || rcv === 0 ? 'não chegou' : rcv === n ? 'chegou' : 'chegou em parte') + '">' + (mk === 'x' || rcv === 0 ? '✗' : rcv === n ? '✓' : '≈') + '</b>'
+            : '<b style="white-space:nowrap">' + unItem(i, n) + '</b>') + '</div>';
     });
     html += '</div>';
     if (mostraConf && (t.extras || []).length) {
@@ -2503,12 +2521,12 @@ const BtPrinter = (() => {
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="enviar"' + (t.itens.length ? '' : ' disabled') + '>Finalizar separação e enviar</button>' +
         '<button class="lnk" data-a="planilha">Baixar planilha</button>' + (S.ehAdmin || !t.itens.length ? '<button class="lnk perigo" data-a="excluir">Excluir transferência</button>' : '') + '</div>';
     } else if (t.status === 'enviada' && !emConf) {
-      html += '<button class="btn" data-a="conferir">' + I.camera + 'Conferir recebimento</button><button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
-        (S.ehAdmin ? '<button class="lnk" data-a="reabrir">Voltar para separação</button>' : '') + '</div>';
+      html += '<button class="btn" data-a="conferir">✓ Conferir recebimento</button><button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+        '<button class="btn sec2" data-a="reabrir">Editar itens enviados</button></div>';
     } else if (emConf) {
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="concluir">Concluir recebimento</button><button class="lnk" data-a="pausar">Continuar depois</button></div>';
     } else {
-      html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button></div>';
+      html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button><button class="btn sec2" data-a="editarConf">Editar conferência</button></div>';
     }
     const ler = (txt) => (emConf ? lerNaConferencia(t, txt) : lerNaSeparacao(t, txt));
     return { html, semNav: true, acoes: {
@@ -2548,10 +2566,56 @@ const BtPrinter = (() => {
       excluir: () => modal('<h3>Excluir ' + esc(t.numero) + '?</h3><p>A lista de itens desta transferência será apagada.</p><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
         sim: () => { S.excluirTransf(t.id); fecharModal(); toast('Transferência excluída.'); ir('#/transf'); }, nao: fecharModal }),
       reabrir: () => { t.status = 'separando'; delete t.enviadaEm; S.salvarTransf(t); atualizar(); },
-      conferir: () => { conferindo = t.id; atualizar(); Leitor.disponivel() && Leitor.abrir('Conferir recebimento', (txt) => lerNaConferencia(t, txt)); },
+      conferir: () => { conferindo = t.id; atualizar(); },
+      marca: (b) => {
+        const k = b.dataset.k, it = t.itens.find((x) => x.chave === k); if (!it) return;
+        t.marcas = t.marcas || {}; t.recebidos = t.recebidos || {};
+        const atual = t.marcas[k];
+        if (b.dataset.v === 'ok') {
+          if (atual === 'ok' && (t.recebidos[k] || 0) >= qtdItem(it)) { delete t.marcas[k]; t.recebidos[k] = 0; }
+          else { t.marcas[k] = 'ok'; t.recebidos[k] = qtdItem(it); }
+        } else {
+          if (atual === 'x') delete t.marcas[k]; else t.marcas[k] = 'x';
+          t.recebidos[k] = 0;
+        }
+        S.salvarTransf(t); atualizar();
+      },
+      todosOk: () => {
+        t.marcas = t.marcas || {}; t.recebidos = t.recebidos || {};
+        t.itens.forEach((i) => { if (t.marcas[i.chave] !== 'x') { t.marcas[i.chave] = 'ok'; t.recebidos[i.chave] = qtdItem(i); } });
+        S.salvarTransf(t); atualizar(); toast('Todos marcados como recebidos. Desmarque o que não chegou.');
+      },
+      ajQtd: (el) => {
+        const k = el.dataset.k, it = t.itens.find((x) => x.chave === k); if (!it) return;
+        let v = (t.recebidos || {})[k] || 0;
+        const passo = it.tipo === 'lista' && /kg|l$/i.test(it.unidade || '') ? 0.5 : 1;
+        const tela = () => modal('<h3>' + esc(it.produtoNome) + '</h3><p class="dica" style="margin:0">Foram enviados ' + esc(unItem(it, qtdItem(it))) + '. Quanto chegou?</p>' +
+          '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Chegou</span></span><div class="step"><button data-m="menos" aria-label="Menos">−</button><input id="aj-v" class="v" inputmode="decimal" value="' + esc(String(v).replace('.', ',')) + '" style="width:64px;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);text-align:center;font:inherit;font-weight:700"><button data-m="mais" aria-label="Mais">+</button></div></div>' +
+          '<button class="btn" data-m="ok">Salvar</button><button class="lnk" data-m="nao">Cancelar</button>', {
+          menos: (b2, m) => { v = Math.max(0, (Number($('#aj-v', m).value.replace(',', '.')) || 0) - passo); tela(); },
+          mais: (b2, m) => { v = (Number($('#aj-v', m).value.replace(',', '.')) || 0) + passo; tela(); },
+          ok: (b2, m) => {
+            v = Math.max(0, Number($('#aj-v', m).value.replace(',', '.')) || 0);
+            t.marcas = t.marcas || {}; t.recebidos = t.recebidos || {};
+            t.recebidos[k] = v; t.marcas[k] = v === 0 ? 'x' : 'ok';
+            S.salvarTransf(t); fecharModal(); atualizar();
+          },
+          nao: fecharModal
+        });
+        tela();
+      },
+      editarConf: () => { t.status = 'enviada'; delete t.recebidaEm; S.salvarTransf(t); conferindo = t.id; atualizar(); toast('Conferência aberta para editar.'); },
       pausar: () => { conferindo = null; atualizar(); },
       concluir: () => {
-        const rc = t.recebidos || {};
+        const rc = t.recebidos || {}, mcs = t.marcas || {};
+        const semMarca = t.itens.filter((i) => !mcs[i.chave] && !(rc[i.chave] > 0));
+        if (semMarca.length && !t._avisouSemMarca) {
+          t._avisouSemMarca = true;
+          modal('<h3>' + plural(semMarca.length, 'item sem marcação', 'itens sem marcação') + '</h3><p>' + semMarca.slice(0, 8).map((i) => esc(i.produtoNome)).join(', ') + (semMarca.length > 8 ? '…' : '') + '</p><p>Eles vão contar como <b>não chegaram</b>.</p><button class="btn" data-m="sim">Concluir assim</button><button class="lnk" data-m="nao">Voltar e marcar</button>', {
+            sim: () => { fecharModal(); acoes.concluir(); }, nao: () => { delete t._avisouSemMarca; fecharModal(); } });
+          return;
+        }
+        delete t._avisouSemMarca;
         const faltam = t.itens.filter((i) => (rc[i.chave] || 0) < qtdItem(i)), sobram = t.itens.filter((i) => (rc[i.chave] || 0) > qtdItem(i));
         const extras = t.extras || [];
         const ok = !faltam.length && !sobram.length && !extras.length;

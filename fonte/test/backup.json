@@ -1,7 +1,7 @@
 {
  "app": "etiquetas-producao",
  "versao": 2,
- "exportadoEm": "2026-12-03T16:17:08.617Z",
+ "exportadoEm": "2026-12-03T17:00:05.146Z",
  "dados": {
   "config": {
    "ajustes": {
@@ -26,7 +26,7 @@
     "Sobremesas"
    ],
    "exemplo": true,
-   "ultimoBackup": "2026-12-03T16:17:08.617Z",
+   "ultimoBackup": "2026-12-03T17:00:05.146Z",
    "relatorioEmail": {
     "ativo": true,
     "destinatarios": [],
@@ -74,7 +74,7 @@
   },
   "produtos": [
    {
-    "id": "mx7rcascw04k6m",
+    "id": "mx7svixrs6l8p9",
     "nome": "Frango desfiado",
     "categoria": "Carnes",
     "dias": {
@@ -87,7 +87,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7rcasd3hqjyq",
+    "id": "mx7svixrif00tr",
     "nome": "Feijão cozido",
     "categoria": "Guarnições",
     "dias": {
@@ -100,7 +100,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7rcasdrr7wd9",
+    "id": "mx7svixrl5pnlx",
     "nome": "Molho de tomate",
     "categoria": "Molhos",
     "dias": {
@@ -113,7 +113,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7rcasdqv57a2",
+    "id": "mx7svixrkquclz",
     "nome": "Farofa pronta",
     "categoria": "Guarnições",
     "dias": {
@@ -128,7 +128,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7rcasd2hk084",
+    "id": "mx7svixr0tb4qi",
     "nome": "Arroz branco",
     "categoria": "Guarnições",
     "dias": {
@@ -141,7 +141,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7rcasd63zzw8",
+    "id": "mx7svixrtzlejz",
     "nome": "Molho branco",
     "categoria": "Molhos",
     "dias": {
@@ -157,7 +157,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7rcasdytcqyg",
+    "id": "mx7svixr7y0rrq",
     "nome": "Carne moída refogada",
     "categoria": "Carnes",
     "dias": {
@@ -170,7 +170,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7rcasd5o5fz5",
+    "id": "mx7svixr1lnqo4",
     "nome": "Pudim",
     "categoria": "Sobremesas",
     "dias": {
@@ -186,7 +186,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7rcccinpwmil",
+    "id": "mx7svkhcfpw4ly",
     "nome": "Lasanha bolonhesa",
     "categoria": "Carnes",
     "dias": {
@@ -207,21 +207,21 @@
    {
     "reimpressoes": [
      {
-      "em": "2026-12-03T16:17:08.103Z",
+      "em": "2026-12-03T17:00:04.627Z",
       "n": 1
      }
     ],
     "alergenicos": [],
     "status": "ok",
-    "id": "mx7rccwdtckjg6",
-    "criadoEm": "2026-12-03T16:16:59.253Z",
-    "produtoId": "mx7rcascw04k6m",
+    "id": "mx7svl1qbx4lkg",
+    "criadoEm": "2026-12-03T16:59:55.811Z",
+    "produtoId": "mx7svixrs6l8p9",
     "produtoNome": "Frango desfiado",
     "cons": "r",
     "dias": 3,
     "padrao": true,
-    "manipulacao": "2026-12-03T16:16:56.037Z",
-    "validade": "2026-12-06T16:16:56.037Z",
+    "manipulacao": "2026-12-03T16:59:52.660Z",
+    "validade": "2026-12-06T16:59:52.660Z",
     "dia": "2026-12-03",
     "validadeDia": "2026-12-06",
     "lote": "L031226-01",
@@ -238,15 +238,15 @@
     "reimpressoes": [],
     "alergenicos": [],
     "status": "cancelado",
-    "id": "mx7rcf1q3g7i4f",
-    "criadoEm": "2026-12-03T16:17:02.671Z",
-    "produtoId": "mx7rcasd3hqjyq",
+    "id": "mx7svn4acmcqp7",
+    "criadoEm": "2026-12-03T16:59:59.212Z",
+    "produtoId": "mx7svixrif00tr",
     "produtoNome": "Feijão cozido",
     "cons": "c",
     "dias": 30,
     "padrao": true,
-    "manipulacao": "2026-12-03T16:16:59.303Z",
-    "validade": "2027-01-02T16:16:59.303Z",
+    "manipulacao": "2026-12-03T16:59:55.860Z",
+    "validade": "2027-01-02T16:59:55.860Z",
     "dia": "2026-12-03",
     "validadeDia": "2027-01-02",
     "lote": "L031226-02",
@@ -259,7 +259,7 @@
     "tamanho": "60x40",
     "registradoPor": "",
     "motivo": "quantidade digitada errada",
-    "canceladoEm": "2026-12-03T16:17:06.119Z",
+    "canceladoEm": "2026-12-03T17:00:02.642Z",
     "canceladoPor": "Ana Melo"
    }
   ]
