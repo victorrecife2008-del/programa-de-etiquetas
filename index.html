@@ -156,6 +156,8 @@ a{color:var(--green)}
 .leitor{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:12px;overflow:hidden}
 .leitor video{width:100%;height:100%;object-fit:cover;display:block}
 .leitor-mira{position:absolute;inset:18% 14%;border:3px solid rgba(255,255,255,.85);border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
+.btn.wpp{background:#1F8A4C;color:#fff}
+.btn.wpp:active{background:#18703D}
 
 </style>
 </head>
@@ -468,7 +470,8 @@ const Store = (() => {
       exemplo: false,
       ultimoBackup: null,
       relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null },
-      unidades: []
+      unidades: [],
+      saipos: { lojas: {}, fator: 1 }
     };
   }
   function normConfig(c) {
@@ -481,6 +484,8 @@ const Store = (() => {
     out.relatorioEmail = Object.assign(configPadrao().relatorioEmail, (c || {}).relatorioEmail || {});
     if (!Array.isArray(out.relatorioEmail.destinatarios)) out.relatorioEmail.destinatarios = [];
     if (!Array.isArray(out.unidades)) out.unidades = [];
+    out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
+    if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
     return out;
   }
   function produtosExemplo() {
@@ -494,7 +499,7 @@ const Store = (() => {
   }
 
   // ---------- estado em memória ----------
-  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), diasCarregados: new Set(), usuarios: [] };
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), diasCarregados: new Set(), usuarios: [] };
   let perfil = null; // usuário logado (versão sincronizada): { uid, nome, papel, dono }
   let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
   let podeSalvarLocal = true;
@@ -650,6 +655,15 @@ const Store = (() => {
       if (mem.pronto) emitir('dados');
       mem.transfBloq = false;
     }, (e) => { mem.transfBloq = !!(e && /permission/i.test(e.code || e.message || '')); if (mem.pronto) emitir('dados'); });
+    // Estoque das lojas (vem da Saipos pelo robô do Google) e requisições
+    rdb.collection('estoqueSaipos').onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
+    rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.req.delete(ch.doc.id); else mem.req.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
   }
 
   async function carregarDia(k) {
@@ -748,6 +762,26 @@ const Store = (() => {
     salvarTransf(t);
     return t;
   }
+  // ---------- requisição de estoque (Saipos) ----------
+  const estoqueStatus = () => mem.estoque.get('_status') || null;
+  const estoqueLojas = () => Array.from(mem.estoque.values()).filter((d) => d.id !== '_status').sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const requisicoes = () => Array.from(mem.req.values()).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const requisicao = (id) => mem.req.get(id) || null;
+  function salvarReq(r) {
+    r.atualizadoEm = new Date().toISOString();
+    mem.req.set(r.id, r);
+    const { id, ...corpo } = r;
+    return escrever('requisicoes/' + id, corpo);
+  }
+  function novaReq(loja, itens) {
+    const agora = new Date();
+    const n = requisicoes().filter((x) => x.dia === diaKey(agora)).length + 1;
+    const r = { id: uid(), numero: 'R' + p2(agora.getDate()) + p2(agora.getMonth() + 1) + String(agora.getFullYear()).slice(2) + '-' + p2(n),
+      criadoEm: agora.toISOString(), dia: diaKey(agora), loja, itens, status: 'aberta', criadoPor: perfil ? perfil.nome : '' };
+    salvarReq(r);
+    return r;
+  }
+  function excluirReq(id) { mem.req.delete(id); escrever('requisicoes/' + id, null); }
   function excluirTransf(id) { mem.transf.delete(id); escrever('transferencias/' + id, null); }
 
   const categorias = () => mem.config.categorias.slice().sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -929,6 +963,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
+    estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
@@ -1765,6 +1800,7 @@ const BtPrinter = (() => {
     sair: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
     ok: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
     pdf: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
+    wpp: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.3-.4.8-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.5-.3z"/></svg>',
     camera: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/></svg>',
     share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
     nav: {
@@ -2142,6 +2178,18 @@ const BtPrinter = (() => {
       .concat((t.extras || []).map((i) => linha(i, 0, i.qtd)));
     return '﻿' + [cab].concat(rows).map((r) => r.map(q).join(';')).join('\r\n');
   }
+  function textoTransf(t) {
+    const d = new Date(t.criadoEm), rc = t.recebidos || {};
+    const conf = t.status === 'recebida' || t.status === 'divergente';
+    let x = 'Transferência ' + t.numero + ' — ' + (t.origem ? t.origem + ' → ' : '') + t.destino + '\n' + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · ' + (STATUS_T[t.status] || [''])[0] +
+      (t.criadoPor ? ' · separado por ' + t.criadoPor : '') + (t.recebidoPor ? ' · recebido por ' + t.recebidoPor : '') + '\n\n';
+    t.itens.forEach((i) => {
+      x += '• ' + i.produtoNome + ': ' + unItem(i, qtdItem(i)) + (i.tipo === 'etiqueta' ? ' (lote ' + i.lote + (i.porcoesPorEtq ? ', ' + qtdItem(i) * i.porcoesPorEtq + ' porções' : '') + ')' : '') +
+        (conf ? ' — recebido ' + (rc[i.chave] || 0) : '') + '\n';
+    });
+    (t.extras || []).forEach((i) => { x += '• ' + i.produtoNome + ': ' + i.qtd + ' — fora da lista\n'; });
+    return x;
+  }
   async function baixarPlanilhaTransf(t) {
     const r = await salvarArquivo('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t));
     if (r === 'ok') toast('Planilha salva.'); else if (r !== 'recusado') toast('Não foi possível gerar a planilha.');
@@ -2162,6 +2210,7 @@ const BtPrinter = (() => {
     });
   }
 
+  function reqAtendida(t) { const r = t.requisicaoId && S.requisicao(t.requisicaoId); if (r && r.status !== 'atendida') { r.status = 'atendida'; S.salvarReq(r); } }
   VIEWS.transf = (r) => (r.arg ? viewTransf(r.arg) : viewListaTransf());
   function viewListaTransf() {
     const lista = S.transferencias();
@@ -2174,6 +2223,7 @@ const BtPrinter = (() => {
     let html = '<header class="hdr"><h1><span class="sup">Separação e recebimento</span>Transferências</h1></header><div class="sec">' +
       (S.transfBloqueada ? '<div class="aviso warn" role="alert">As transferências ainda não foram liberadas no banco de dados (Firebase). Até isso ser feito, elas não ficam salvas. Peça ao administrador para atualizar as regras.</div>' : '') +
       '<button class="btn" data-a="novaT">' + I.mais + 'Nova transferência</button>' +
+      '<a class="btn sec2" href="#/req">Requisição de estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
       '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos. No destino, quem recebe confere lendo de novo.</p></div>';
     html += grupo('Em separação', sep) + grupo('A caminho (conferir no destino)', env) + grupo('Recebidas (últimos 60 dias)', rec.slice(0, 40));
     if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhuma transferência ainda.</div></div>';
@@ -2195,6 +2245,10 @@ const BtPrinter = (() => {
       (t.enviadaEm ? ' · enviado ' + S.fmtHora(new Date(t.enviadaEm)) : '') + (t.recebidaEm ? ' · recebido por ' + esc(t.recebidoPor || '') + ' ' + S.fmtData(new Date(t.recebidaEm), true) : '') + '</span></span></div>' +
       '<div class="grid3"><div class="stat"><b>' + t.itens.length + '</b><span>itens</span></div><div class="stat"><b>' + total + '</b><span>volumes</span></div><div class="stat"><b>' + porcoes + '</b><span>porções</span></div></div>';
     const podeLer = t.status === 'separando' || emConf;
+    if (t.pedido && t.pedido.length) {
+      html += '<details class="card" style="padding:10px 14px"' + (t.status === 'separando' ? ' open' : '') + '><summary style="font-weight:600;cursor:pointer;min-height:28px">Pedido da loja (' + plural(t.pedido.length, 'item', 'itens') + ')</summary><ul style="margin:8px 0 0;padding-left:18px;line-height:1.6">' +
+        t.pedido.map((p) => '<li>' + esc(p.nome) + ': <b>' + fmtQ(p.qtd, p.unidade) + '</b></li>').join('') + '</ul></details>';
+    }
     if (podeLer) {
       html += '<div class="aviso ' + (emConf ? 'info' : 'ok') + '">' + (emConf ? '<b>Conferindo o recebimento.</b> Leia cada etiqueta e cada insumo que chegou.' : '<b>Separando.</b> Leia cada etiqueta e cada insumo que vai na transferência.') + '</div>' +
         '<button class="btn" data-a="camera">' + I.camera + 'Ler com a câmera</button>' +
@@ -2223,12 +2277,12 @@ const BtPrinter = (() => {
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="enviar"' + (t.itens.length ? '' : ' disabled') + '>Finalizar separação e enviar</button>' +
         '<button class="lnk" data-a="planilha">Baixar planilha</button>' + (S.ehAdmin || !t.itens.length ? '<button class="lnk perigo" data-a="excluir">Excluir transferência</button>' : '') + '</div>';
     } else if (t.status === 'enviada' && !emConf) {
-      html += '<button class="btn" data-a="conferir">' + I.camera + 'Conferir recebimento</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+      html += '<button class="btn" data-a="conferir">' + I.camera + 'Conferir recebimento</button><button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
         (S.ehAdmin ? '<button class="lnk" data-a="reabrir">Voltar para separação</button>' : '') + '</div>';
     } else if (emConf) {
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="concluir">Concluir recebimento</button><button class="lnk" data-a="pausar">Continuar depois</button></div>';
     } else {
-      html += '<button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button></div>';
+      html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button></div>';
     }
     const ler = (txt) => (emConf ? lerNaConferencia(t, txt) : lerNaSeparacao(t, txt));
     return { html, semNav: true, acoes: {
@@ -2249,11 +2303,13 @@ const BtPrinter = (() => {
         S.salvarTransf(t); atualizar();
       },
       enviar: () => modal('<h3>Finalizar e enviar?</h3><p>' + plural(t.itens.length, 'item', 'itens') + ', ' + total + ' volumes para <b>' + esc(t.destino) + '</b>. Depois disso, a lista só muda pela conferência no destino.</p>' +
-        '<button class="btn" data-m="sim">Enviar</button><button class="btn sec2" data-m="plan">Enviar e baixar planilha</button><button class="lnk" data-m="nao">Voltar</button>', {
-        sim: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); fecharModal(); toast('Transferência enviada para ' + t.destino + '.'); atualizar(); },
-        plan: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); fecharModal(); baixarPlanilhaTransf(t); atualizar(); },
+        '<button class="btn" data-m="sim">Enviar</button><button class="btn wpp" data-m="wpp">' + I.wpp + 'Enviar e avisar no WhatsApp</button><button class="btn sec2" data-m="plan">Enviar e baixar planilha</button><button class="lnk" data-m="nao">Voltar</button>', {
+        wpp: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); atualizar(); enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)); },
+        sim: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); toast('Transferência enviada para ' + t.destino + '.'); atualizar(); },
+        plan: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); baixarPlanilhaTransf(t); atualizar(); },
         nao: fecharModal }),
       planilha: () => baixarPlanilhaTransf(t),
+      wpp: () => enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)),
       excluir: () => modal('<h3>Excluir ' + esc(t.numero) + '?</h3><p>A lista de itens desta transferência será apagada.</p><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
         sim: () => { S.excluirTransf(t.id); fecharModal(); toast('Transferência excluída.'); ir('#/transf'); }, nao: fecharModal }),
       reabrir: () => { t.status = 'separando'; delete t.enviadaEm; S.salvarTransf(t); atualizar(); },
@@ -2274,6 +2330,126 @@ const BtPrinter = (() => {
           nao: fecharModal });
       }
     }, depois: () => { const el = $('#t-cod'); if (el && !ehCelular()) el.focus(); } };
+  }
+
+
+  // ================= REQUISIÇÃO DE ESTOQUE (Saipos) =================
+  // O robô do Google lê a posição de estoque e o estoque mínimo de cada loja na Saipos e grava no Firebase.
+  const nomeLoja = (id) => (S.config().saipos.lojas || {})[id] || 'Loja ' + id;
+  const unSaipos = (u) => String(u || '').toUpperCase();
+  function arredondar(q, u) {
+    const un = unSaipos(u);
+    if (un === 'KG' || un === 'L' || un === 'LT') return Math.ceil(q * 10 - 1e-9) / 10;
+    if (un === 'G' || un === 'ML') return Math.ceil(q - 1e-9);
+    return Math.ceil(q - 1e-9);
+  }
+  // Itens abaixo do mínimo (alvo = mínimo × fator). Devolve [{id, nome, grupo, unidade, atual, minimo, sugerido}]
+  function faltasDaLoja(doc) {
+    const fator = Number(S.config().saipos.fator) || 1;
+    return (doc.itens || []).filter((i) => i.controla !== false && Number(i.minimo) > 0 && Number(i.atual) < Number(i.minimo) * fator + 1e-9)
+      .map((i) => Object.assign({}, i, { sugerido: Math.max(0, arredondar(Number(i.minimo) * fator - Math.max(0, Number(i.atual) || 0), i.unidade)) }))
+      .filter((i) => i.sugerido > 0)
+      .sort((a, b) => String(a.grupo || '').localeCompare(String(b.grupo || ''), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  }
+  const fmtQ = (q, u) => S.fmtNum(Number(q) || 0) + ' ' + String(u || '').toLowerCase();
+  const STATUS_R = { aberta: ['Aberta', 'a'], separando: ['Em separação', 'c'], atendida: ['Atendida', 'r'] };
+  function textoReq(r) {
+    let x = 'Requisição ' + r.numero + ' — ' + r.lojaNome + '\n' + S.fmtData(new Date(r.criadoEm)) + ' ' + S.fmtHora(new Date(r.criadoEm)) + (r.criadoPor ? ' · ' + r.criadoPor : '') + '\n\n';
+    r.itens.forEach((i) => { x += '• ' + i.nome + ': ' + fmtQ(i.qtd, i.unidade) + ' (tem ' + fmtQ(i.atual, i.unidade) + ', mínimo ' + fmtQ(i.minimo, i.unidade) + ')\n'; });
+    return x;
+  }
+  function planilhaReq(r) {
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const n = (v) => String(Number(v) || 0).replace('.', ',');
+    const cab = ['Requisição', 'Data', 'Loja', 'Situação', 'Grupo', 'Item', 'Unidade', 'Estoque atual', 'Estoque mínimo', 'Quantidade pedida'];
+    const d = new Date(r.criadoEm);
+    const rows = r.itens.map((i) => [r.numero, S.fmtData(d) + ' ' + S.fmtHora(d), r.lojaNome, STATUS_R[r.status][0], i.grupo || '', i.nome, i.unidade, n(i.atual), n(i.minimo), n(i.qtd)]);
+    return '﻿' + [cab].concat(rows).map((x) => x.map(q).join(';')).join('\r\n');
+  }
+  const rascReq = {}; // por loja: { idItem: {qtd, fora} }
+  VIEWS.req = (rt) => (rt.arg ? viewReq(rt.arg) : viewNovaReq());
+  function statusEstoqueHtml() {
+    const st = S.estoqueStatus();
+    if (!st) return '<div class="aviso warn">A ligação com a Saipos ainda não foi feita. ' + (S.ehAdmin ? 'Falta colocar o <b>token da API de Dados da Saipos</b> no robô do Google (veja Ajustes › Saipos).' : 'Peça ao administrador para ligar a Saipos.') + '</div>';
+    const d = st.atualizadoEm ? new Date(st.atualizadoEm) : null;
+    const velho = !d || Date.now() - d.getTime() > 3 * 3600e3;
+    return '<div class="aviso ' + (st.erro || velho ? 'warn' : 'ok') + '">' + (d ? 'Estoque da Saipos atualizado em ' + S.fmtData(d) + ' às ' + S.fmtHora(d) + '.' : 'Estoque da Saipos ainda não foi lido.') +
+      (st.erro ? ' Último erro: ' + esc(st.erro) : '') + '</div>';
+  }
+  function viewNovaReq() {
+    const lojas = S.estoqueLojas();
+    if (!ui.reqLoja || !lojas.some((l) => l.id === ui.reqLoja)) ui.reqLoja = lojas.length ? lojas[0].id : null;
+    const doc = lojas.find((l) => l.id === ui.reqLoja);
+    const faltas = doc ? faltasDaLoja(doc) : [];
+    const rasc = rascReq[ui.reqLoja] = rascReq[ui.reqLoja] || {};
+    let html = '<header class="hdr sub"><a class="voltar" href="#/transf" aria-label="Voltar">' + I.voltar + '</a><h1>Requisição de estoque</h1></header><div class="sec">' + statusEstoqueHtml();
+    if (lojas.length) {
+      html += '<div class="chips" role="group" aria-label="Loja">' + lojas.map((l) => '<button class="chip" data-a="loja" data-v="' + esc(l.id) + '" aria-pressed="' + (l.id === ui.reqLoja) + '">' + esc(nomeLoja(l.id)) + '</button>').join('') + '</div>';
+      const fator = Number(S.config().saipos.fator) || 1;
+      html += '<p class="dica" style="margin:0">Itens de <b>' + esc(nomeLoja(ui.reqLoja)) + '</b> abaixo do mínimo' + (fator !== 1 ? ' (completando até ' + S.fmtNum(fator) + '× o mínimo)' : '') + '. Ajuste as quantidades e gere a requisição.</p>';
+      if (!faltas.length) html += '<div class="vazio">Nenhum item abaixo do mínimo nesta loja.</div>';
+      else {
+        html += '<div class="lst">' + faltas.map((i) => {
+          const r = rasc[i.id] || {}, fora = !!r.fora, q = r.qtd != null ? r.qtd : String(i.sugerido).replace('.', ',');
+          return '<div class="card linha" style="padding:10px 10px 10px 14px' + (fora ? ';opacity:.5' : '') + '"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + (i.grupo ? esc(i.grupo) + ' · ' : '') + 'tem ' + fmtQ(i.atual, i.unidade) + ' · mínimo ' + fmtQ(i.minimo, i.unidade) + '</span></span>' +
+            '<input class="inp" data-q="' + esc(i.id) + '" inputmode="decimal" value="' + esc(q) + '" aria-label="Quantidade de ' + esc(i.nome) + '" style="width:74px;text-align:right;font-weight:700"' + (fora ? ' disabled' : '') + '><span class="dica" style="min-width:24px">' + esc(String(i.unidade || '').toLowerCase()) + '</span>' +
+            '<input type="checkbox" data-a="fora" data-v="' + esc(i.id) + '" aria-label="Incluir ' + esc(i.nome) + '" style="width:22px;height:22px;accent-color:var(--green)"' + (fora ? '' : ' checked') + '></div>';
+        }).join('') + '</div>';
+      }
+    }
+    const lista = S.requisicoes();
+    if (lista.length) {
+      html += '<div class="sec-t" style="padding:8px 0 0"><h2>Requisições (60 dias)</h2></div><div class="lst">' + lista.map((r) => {
+        const st = STATUS_R[r.status] || ['', ''], d = new Date(r.criadoEm);
+        return '<a class="lst-item" href="#/req/' + r.id + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(r.lojaNome) + ' · ' + esc(r.numero) + '</span><span class="dica">' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + ' · ' + plural(r.itens.length, 'item', 'itens') + '</span></span><span class="pill ' + st[1] + '">' + st[0] + '</span></a>';
+      }).join('') + '</div>';
+    }
+    const n = faltas.filter((i) => !(rasc[i.id] || {}).fora).length;
+    html += '</div>' + (faltas.length ? '<div class="rodape-fixo"><button class="btn" data-a="gerar"' + (n ? '' : ' disabled') + '>Gerar requisição (' + plural(n, 'item', 'itens') + ')</button></div>' : '');
+    return { html, semNav: true, acoes: {
+      loja: (b) => { ui.reqLoja = b.dataset.v; atualizar(); },
+      fora: (el) => { const r = rasc[el.dataset.v] = rasc[el.dataset.v] || {}; r.fora = !r.fora; atualizar(); },
+      input: (el) => { if (el.dataset.q) { const v = el.value.replace(/[^\d,.]/g, ''); if (v !== el.value) el.value = v; (rasc[el.dataset.q] = rasc[el.dataset.q] || {}).qtd = v; } },
+      gerar: () => {
+        const itens = faltas.filter((i) => !(rasc[i.id] || {}).fora).map((i) => {
+          const r = rasc[i.id] || {}, q = r.qtd != null ? Number(String(r.qtd).replace(',', '.')) : i.sugerido;
+          return { id: i.id, nome: i.nome, grupo: i.grupo || '', unidade: i.unidade, atual: i.atual, minimo: i.minimo, sugerido: i.sugerido, qtd: q };
+        }).filter((i) => i.qtd > 0);
+        if (!itens.length) { toast('Coloque alguma quantidade.'); return; }
+        const r = S.novaReq(ui.reqLoja, itens);
+        r.lojaNome = nomeLoja(ui.reqLoja); S.salvarReq(r);
+        delete rascReq[ui.reqLoja];
+        toast('Requisição ' + r.numero + ' criada.'); ir('#/req/' + r.id);
+      }
+    } };
+  }
+  function viewReq(id) {
+    const r = S.requisicao(id);
+    if (!r) { setTimeout(() => ir('#/req'), 0); return { html: '', semNav: true }; }
+    const st = STATUS_R[r.status] || ['', ''], d = new Date(r.criadoEm);
+    const t = r.transfId ? S.transferencia(r.transfId) : null;
+    let html = '<header class="hdr sub"><a class="voltar" href="#/req" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(r.lojaNome) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="card linha"><span class="tx"><span class="t1">' + esc(r.numero) + ' · ' + st[0] + '</span><span class="t2">' + S.fmtData(d) + ' ' + S.fmtHora(d) + (r.criadoPor ? ' · ' + esc(r.criadoPor) : '') + (t ? ' · transferência ' + esc(t.numero) : '') + '</span></span></div>' +
+      '<div class="lst">' + r.itens.map((i) => '<div class="card linha"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + (i.grupo ? esc(i.grupo) + ' · ' : '') + 'tinha ' + fmtQ(i.atual, i.unidade) + ' · mínimo ' + fmtQ(i.minimo, i.unidade) + '</span></span><b style="white-space:nowrap">' + fmtQ(i.qtd, i.unidade) + '</b></div>').join('') + '</div>' +
+      (r.status === 'aberta' ? '<button class="btn" data-a="separar">' + I.nav.transf + 'Separar (criar transferência)</button>' : '') +
+      (t ? '<a class="btn sec2" href="#/transf/' + t.id + '">Abrir a transferência ' + esc(t.numero) + '</a>' : '') +
+      '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+      (r.status !== 'atendida' ? '<button class="lnk" data-a="atendida">Marcar como atendida</button>' : '') +
+      (S.ehAdmin ? '<button class="lnk perigo" data-a="excluir">Excluir requisição</button>' : '') + '</div>';
+    const arq = () => 'requisicao-' + r.numero + '-' + nomeArquivo(r.lojaNome) + '.csv';
+    return { html, semNav: true, acoes: {
+      separar: () => {
+        const tr = S.novaTransf(r.lojaNome);
+        tr.requisicaoId = r.id; tr.pedido = r.itens.map((i) => ({ nome: i.nome, qtd: i.qtd, unidade: i.unidade })); S.salvarTransf(tr);
+        r.status = 'separando'; r.transfId = tr.id; S.salvarReq(r);
+        ir('#/transf/' + tr.id);
+      },
+      wpp: () => enviarWhatsApp(arq(), planilhaReq(r), textoReq(r)),
+      planilha: async () => { const x = await salvarArquivo(arq(), planilhaReq(r)); if (x === 'ok') toast('Planilha salva.'); },
+      atendida: () => { r.status = 'atendida'; S.salvarReq(r); atualizar(); toast('Requisição atendida.'); },
+      excluir: () => modal('<h3>Excluir ' + esc(r.numero) + '?</h3><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        sim: () => { S.excluirReq(r.id); fecharModal(); ir('#/req'); }, nao: fecharModal })
+    } };
   }
 
   // ================= PRODUTOS =================
@@ -2557,6 +2733,30 @@ const BtPrinter = (() => {
       } catch (e) { if (e && e.name === 'AbortError') return 'recusado'; }
     }
     return baixar(nome, blob, mime) ? 'ok' : 'erro';
+  }
+  // Enviar pelo WhatsApp: abre a lista de compartilhar do celular com o arquivo (a pessoa escolhe o grupo).
+  // No computador: baixa o arquivo e abre o WhatsApp Web com o texto, para anexar o arquivo baixado.
+  async function enviarWhatsApp(nome, dados, texto) {
+    const ext = (nome.split('.').pop() || '').toLowerCase();
+    const mime = { pdf: 'application/pdf', csv: 'text/csv' }[ext] || 'application/octet-stream';
+    const copiar = async () => { try { await navigator.clipboard.writeText(texto); return true; } catch (e) { return false; } };
+    if (temBt()) {
+      const ok = await copiar();
+      const r = await salvarArquivo(nome, dados);
+      if (r === 'ok') toast(ok ? 'Escolha o WhatsApp e o grupo. O resumo foi copiado: cole como legenda.' : 'Escolha o WhatsApp e o grupo.');
+      return;
+    }
+    const blob = dados instanceof Blob ? dados : new Blob([dados], { type: mime });
+    if (navigator.canShare) {
+      try {
+        const file = new File([blob], nome, { type: mime });
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text: texto, title: nome }); return; }
+      } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    if (downloads) { await salvarArquivo(nome, dados); await copiar(); toast('Arquivo salvo e resumo copiado. Envie pelo WhatsApp.'); return; }
+    baixar(nome, blob, mime);
+    window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+    toast('Arquivo baixado. No WhatsApp, escolha o grupo e anexe o arquivo ' + nome + '.');
   }
   const ehCelular = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   // ---------- impressora do computador (spooler do Windows/Mac) ----------
@@ -2930,7 +3130,8 @@ const BtPrinter = (() => {
       });
       html += '<p class="dica" style="text-align:center;margin:0">Barras comparam produtos da mesma unidade. Cancelados ficam fora.</p>';
     }
-    html += '</div><div class="grid2" style="margin-top:4px"><button class="btn peq" data-a="pdf"' + (lista.length ? '' : ' disabled') + '>' + I.pdf + 'Exportar PDF</button><button class="btn sec2 peq" data-a="share"' + (lista.length ? '' : ' disabled') + '>' + I.share + 'Copiar resumo</button></div>' +
+    html += '</div>' + (lista.length ? '<button class="btn wpp" data-a="wpp" style="margin-top:4px">' + I.wpp + 'Enviar pelo WhatsApp</button>' : '') +
+      '<div class="grid2" style="margin-top:4px"><button class="btn peq" data-a="pdf"' + (lista.length ? '' : ' disabled') + '>' + I.pdf + 'Exportar PDF</button><button class="btn sec2 peq" data-a="share"' + (lista.length ? '' : ' disabled') + '>' + I.share + 'Copiar resumo</button></div>' +
       (lista.length ? '<button class="lnk" data-a="csv" style="align-self:center">Baixar planilha (CSV)</button>' : '') + '</div>';
     return {
       html, aba: 'relatorio',
@@ -2940,6 +3141,13 @@ const BtPrinter = (() => {
         lanc: (b) => detalheLanc(b.dataset.id, dia),
         pdf: (b) => relatorioPdf(dia, lista, b),
         share: () => compartilhar(dia, lista),
+        wpp: async (b) => {
+          b.disabled = true; b.textContent = 'Preparando…';
+          const pags = relatorioCanvas(dia, lista);
+          const bytes = Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.88);
+          await enviarWhatsApp('relatorio-producao-' + dia + '.pdf', bytes, textoResumo(dia, lista));
+          atualizar();
+        },
         csv: async () => { const r = await salvarArquivo('producao-' + dia + '.csv', csv(lista)); if (r === 'ok') toast('Planilha salva.'); }
       }
     };
@@ -3177,6 +3385,26 @@ const BtPrinter = (() => {
       }
     };
   };
+  // ---------- Saipos (estoque das lojas) ----------
+  function saiposHtml() {
+    const cfg = S.config().saipos, lojas = S.estoqueLojas(), un = S.config().unidades;
+    let h = '<h2 style="margin:14px 0 0;font-size:17px">Saipos (estoque das lojas)</h2>' + statusEstoqueHtml();
+    if (!S.estoqueStatus()) {
+      h += '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como ligar a Saipos</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
+        '<li>Peça à Saipos o <b>token da API de Dados</b> com acesso a todas as lojas (formulário da Saipos; chega em até 24h).</li>' +
+        '<li>Abra <b>script.google.com</b> › projeto <b>Etiquetas – Relatório diário por e-mail</b> › <b>Configurações do projeto</b> › <b>Propriedades do script</b>.</li>' +
+        '<li>Adicione a propriedade <b>SAIPOS_TOKEN</b> com o token. Em até 1 hora o estoque aparece aqui (ou peça ao Claude para fazer).</li></ol></details>';
+    }
+    if (lojas.length) {
+      h += '<p class="dica" style="margin:0">Dê um nome para cada loja da Saipos (o mesmo das transferências):</p>' + lojas.map((l) =>
+        '<div class="campo"><label class="lbl" for="sp-' + esc(l.id) + '">Loja Saipos nº ' + esc(l.id) + ' · ' + plural((l.itens || []).length, 'item', 'itens') + '</label><input id="sp-' + esc(l.id) + '" class="inp" list="sp-unidades" maxlength="40" value="' + esc(cfg.lojas[l.id] || '') + '" placeholder="Ex.: Loja Centro"></div>').join('') +
+        '<datalist id="sp-unidades">' + un.map((u) => '<option value="' + esc(u) + '">').join('') + '</datalist>';
+    }
+    h += '<div class="campo"><label class="lbl" for="sp-fator">Repor até</label><select id="sp-fator" class="inp">' +
+      [[1, 'o estoque mínimo'], [1.5, '1,5× o mínimo'], [2, '2× o mínimo'], [3, '3× o mínimo']].map(([v, t]) => '<option value="' + v + '"' + (Number(cfg.fator) === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>';
+    return h;
+  }
+
   // ---------- unidades (destinos das transferências) ----------
   function unidadesHtml() {
     const u = S.config().unidades;
@@ -3288,7 +3516,7 @@ const BtPrinter = (() => {
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      contaHtml() + emailHtml() + unidadesHtml() +
+      contaHtml() + emailHtml() + unidadesHtml() + saiposHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -3322,6 +3550,13 @@ const BtPrinter = (() => {
             };
             fr.readAsText(el.files[0]);
             return;
+          }
+          if (el.id === 'sp-fator') { S.config().saipos.fator = Number(el.value); S.salvarConfig(); toast('Salvo.'); return; }
+          if (el.id && el.id.startsWith('sp-')) {
+            const id = el.id.slice(3), v = el.value.trim();
+            if (v) S.config().saipos.lojas[id] = v; else delete S.config().saipos.lojas[id];
+            if (v && !S.config().unidades.some((x) => S.norm(x) === S.norm(v))) S.config().unidades.push(v);
+            S.salvarConfig(); toast('Salvo.'); atualizar(); return;
           }
           if (el.id === 'e-hora') { S.config().relatorioEmail.hora = Number(el.value); S.salvarConfig(); toast('Horário salvo: ' + el.value + 'h.'); return; }
           if (el.id === 'a-cnpj') { salvarCampos(); if ($('#cnpj-err').hidden) { $('#a-cnpj').value = a.cnpj; toast('Salvo.'); } return; }

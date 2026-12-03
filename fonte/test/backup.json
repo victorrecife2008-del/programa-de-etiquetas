@@ -1,7 +1,7 @@
 {
  "app": "etiquetas-producao",
  "versao": 2,
- "exportadoEm": "2026-12-02T16:54:37.386Z",
+ "exportadoEm": "2026-12-03T15:02:08.182Z",
  "dados": {
   "config": {
    "ajustes": {
@@ -26,18 +26,22 @@
     "Sobremesas"
    ],
    "exemplo": true,
-   "ultimoBackup": "2026-12-02T16:54:37.386Z",
+   "ultimoBackup": "2026-12-03T15:02:08.182Z",
    "relatorioEmail": {
     "ativo": true,
     "destinatarios": [],
     "hora": 22,
     "pedidoEnvio": null
    },
-   "unidades": []
+   "unidades": [],
+   "saipos": {
+    "lojas": {},
+    "fator": 1
+   }
   },
   "produtos": [
    {
-    "id": "mx6d8nmhzdv9ob",
+    "id": "mx7onuats9qztp",
     "nome": "Frango desfiado",
     "categoria": "Carnes",
     "dias": {
@@ -50,7 +54,7 @@
     "arquivado": false
    },
    {
-    "id": "mx6d8nmiaff5mi",
+    "id": "mx7onuat7h1puq",
     "nome": "Feijão cozido",
     "categoria": "Guarnições",
     "dias": {
@@ -63,7 +67,7 @@
     "arquivado": false
    },
    {
-    "id": "mx6d8nmi6qcdit",
+    "id": "mx7onuat5x8irm",
     "nome": "Molho de tomate",
     "categoria": "Molhos",
     "dias": {
@@ -76,7 +80,7 @@
     "arquivado": false
    },
    {
-    "id": "mx6d8nmi7m0zt7",
+    "id": "mx7onuatx5yv2o",
     "nome": "Farofa pronta",
     "categoria": "Guarnições",
     "dias": {
@@ -91,7 +95,7 @@
     "arquivado": false
    },
    {
-    "id": "mx6d8nmiftl51y",
+    "id": "mx7onuat3tlo3l",
     "nome": "Arroz branco",
     "categoria": "Guarnições",
     "dias": {
@@ -104,7 +108,7 @@
     "arquivado": false
    },
    {
-    "id": "mx6d8nmi26adfm",
+    "id": "mx7onuatbhz4ee",
     "nome": "Molho branco",
     "categoria": "Molhos",
     "dias": {
@@ -120,7 +124,7 @@
     "arquivado": false
    },
    {
-    "id": "mx6d8nmi97my8r",
+    "id": "mx7onuat5cona4",
     "nome": "Carne moída refogada",
     "categoria": "Carnes",
     "dias": {
@@ -133,7 +137,7 @@
     "arquivado": false
    },
    {
-    "id": "mx6d8nmi6o97cy",
+    "id": "mx7onuat80jlgt",
     "nome": "Pudim",
     "categoria": "Sobremesas",
     "dias": {
@@ -149,7 +153,7 @@
     "arquivado": false
    },
    {
-    "id": "mx6d8p1tj5cecn",
+    "id": "mx7onvuicdcdoi",
     "nome": "Lasanha bolonhesa",
     "categoria": "Carnes",
     "dias": {
@@ -170,24 +174,24 @@
    {
     "reimpressoes": [
      {
-      "em": "2026-12-02T16:54:36.978Z",
+      "em": "2026-12-03T15:02:07.760Z",
       "n": 1
      }
     ],
     "alergenicos": [],
     "status": "ok",
-    "id": "mx6d8piy6crzpv",
-    "criadoEm": "2026-12-02T16:54:28.079Z",
-    "produtoId": "mx6d8nmhzdv9ob",
+    "id": "mx7onwevl7b98m",
+    "criadoEm": "2026-12-03T15:01:58.910Z",
+    "produtoId": "mx7onuats9qztp",
     "produtoNome": "Frango desfiado",
     "cons": "r",
     "dias": 3,
     "padrao": true,
-    "manipulacao": "2026-12-02T16:54:25.061Z",
-    "validade": "2026-12-05T16:54:25.061Z",
-    "dia": "2026-12-02",
-    "validadeDia": "2026-12-05",
-    "lote": "L021226-01",
+    "manipulacao": "2026-12-03T15:01:55.678Z",
+    "validade": "2026-12-06T15:01:55.678Z",
+    "dia": "2026-12-03",
+    "validadeDia": "2026-12-06",
+    "lote": "L031226-01",
     "responsavel": "Ana Melo",
     "qtdProd": 1.5,
     "unidade": "kg",
@@ -201,18 +205,18 @@
     "reimpressoes": [],
     "alergenicos": [],
     "status": "cancelado",
-    "id": "mx6d8rl4grocmf",
-    "criadoEm": "2026-12-02T16:54:31.516Z",
-    "produtoId": "mx6d8nmiaff5mi",
+    "id": "mx7onyk6o321px",
+    "criadoEm": "2026-12-03T15:02:02.327Z",
+    "produtoId": "mx7onuat7h1puq",
     "produtoNome": "Feijão cozido",
     "cons": "c",
     "dias": 30,
     "padrao": true,
-    "manipulacao": "2026-12-02T16:54:28.129Z",
-    "validade": "2027-01-01T16:54:28.129Z",
-    "dia": "2026-12-02",
-    "validadeDia": "2027-01-01",
-    "lote": "L021226-02",
+    "manipulacao": "2026-12-03T15:01:58.960Z",
+    "validade": "2027-01-02T15:01:58.960Z",
+    "dia": "2026-12-03",
+    "validadeDia": "2027-01-02",
+    "lote": "L031226-02",
     "responsavel": "Ana Melo",
     "qtdProd": 2.5,
     "unidade": "kg",
@@ -222,7 +226,7 @@
     "tamanho": "60x40",
     "registradoPor": "",
     "motivo": "quantidade digitada errada",
-    "canceladoEm": "2026-12-02T16:54:34.995Z",
+    "canceladoEm": "2026-12-03T15:02:05.776Z",
     "canceladoPor": "Ana Melo"
    }
   ]

@@ -45,7 +45,8 @@ const Store = (() => {
       exemplo: false,
       ultimoBackup: null,
       relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null },
-      unidades: []
+      unidades: [],
+      saipos: { lojas: {}, fator: 1 }
     };
   }
   function normConfig(c) {
@@ -58,6 +59,8 @@ const Store = (() => {
     out.relatorioEmail = Object.assign(configPadrao().relatorioEmail, (c || {}).relatorioEmail || {});
     if (!Array.isArray(out.relatorioEmail.destinatarios)) out.relatorioEmail.destinatarios = [];
     if (!Array.isArray(out.unidades)) out.unidades = [];
+    out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
+    if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
     return out;
   }
   function produtosExemplo() {
@@ -71,7 +74,7 @@ const Store = (() => {
   }
 
   // ---------- estado em memória ----------
-  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), diasCarregados: new Set(), usuarios: [] };
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), diasCarregados: new Set(), usuarios: [] };
   let perfil = null; // usuário logado (versão sincronizada): { uid, nome, papel, dono }
   let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
   let podeSalvarLocal = true;
@@ -227,6 +230,15 @@ const Store = (() => {
       if (mem.pronto) emitir('dados');
       mem.transfBloq = false;
     }, (e) => { mem.transfBloq = !!(e && /permission/i.test(e.code || e.message || '')); if (mem.pronto) emitir('dados'); });
+    // Estoque das lojas (vem da Saipos pelo robô do Google) e requisições
+    rdb.collection('estoqueSaipos').onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
+    rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.req.delete(ch.doc.id); else mem.req.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
   }
 
   async function carregarDia(k) {
@@ -325,6 +337,26 @@ const Store = (() => {
     salvarTransf(t);
     return t;
   }
+  // ---------- requisição de estoque (Saipos) ----------
+  const estoqueStatus = () => mem.estoque.get('_status') || null;
+  const estoqueLojas = () => Array.from(mem.estoque.values()).filter((d) => d.id !== '_status').sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const requisicoes = () => Array.from(mem.req.values()).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const requisicao = (id) => mem.req.get(id) || null;
+  function salvarReq(r) {
+    r.atualizadoEm = new Date().toISOString();
+    mem.req.set(r.id, r);
+    const { id, ...corpo } = r;
+    return escrever('requisicoes/' + id, corpo);
+  }
+  function novaReq(loja, itens) {
+    const agora = new Date();
+    const n = requisicoes().filter((x) => x.dia === diaKey(agora)).length + 1;
+    const r = { id: uid(), numero: 'R' + p2(agora.getDate()) + p2(agora.getMonth() + 1) + String(agora.getFullYear()).slice(2) + '-' + p2(n),
+      criadoEm: agora.toISOString(), dia: diaKey(agora), loja, itens, status: 'aberta', criadoPor: perfil ? perfil.nome : '' };
+    salvarReq(r);
+    return r;
+  }
+  function excluirReq(id) { mem.req.delete(id); escrever('requisicoes/' + id, null); }
   function excluirTransf(id) { mem.transf.delete(id); escrever('transferencias/' + id, null); }
 
   const categorias = () => mem.config.categorias.slice().sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -506,6 +538,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
+    estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,

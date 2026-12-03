@@ -29,5 +29,15 @@ service cloud.firestore {
       allow read, create, update: if ativo();
       allow delete: if admin();
     }
+    // Estoque das lojas vindo da Saipos (gravado pelo robô do Google): só leitura no app
+    match /estoqueSaipos/{id} {
+      allow read: if ativo();
+      allow write: if admin();
+    }
+    // Requisições de estoque: quem tem acesso cria e ajusta; só administrador apaga
+    match /requisicoes/{id} {
+      allow read, create, update: if ativo();
+      allow delete: if admin();
+    }
   }
 }
