@@ -140,7 +140,7 @@ const FirebaseSync = (() => {
 
   // Cria o login de outra pessoa sem derrubar a sessão do administrador.
   let appCadastro = null;
-  async function criarUsuario({ nome, login, senha, papel }) {
+  async function criarUsuario({ nome, login, senha, papel, loja }) {
     const l = normLogin(login);
     if (!nome.trim()) return { ok: false, erro: 'Informe o nome.' };
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(l)) return { ok: false, erro: 'Informe um e-mail válido, por exemplo maria.silva@gmail.com.' };
@@ -151,7 +151,7 @@ const FirebaseSync = (() => {
       const cred = await a2.createUserWithEmailAndPassword(paraEmail(l), senha);
       const uid = cred.user.uid;
       await a2.signOut();
-      const dados = { nome: nome.trim(), login: l, email: paraEmail(l), papel: papel === 'admin' ? 'admin' : 'responsavel', ativo: true,
+      const dados = { nome: nome.trim(), login: l, email: paraEmail(l), papel: papel === 'admin' ? 'admin' : 'responsavel', ativo: true, loja: loja || '',
         criadoEm: new Date().toISOString(), criadoPor: perfil ? perfil.nome : '' };
       await db.doc('usuarios/' + uid).set(dados);
       return { ok: true, uid, dados };

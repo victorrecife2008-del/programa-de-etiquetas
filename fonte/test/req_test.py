@@ -34,7 +34,7 @@ async def main():
         await pg.fill('#sp-4887', 'Loja Centro'); await pg.press('#sp-4887', 'Tab'); await pg.get_by_text('Salvo.').first.wait_for()
         await pg.fill('#sp-5000', 'Loja Shopping'); await pg.press('#sp-5000', 'Tab'); await pg.wait_for_timeout(300)
         cfg = await pg.evaluate("JSON.parse(JSON.stringify(window.__store.get('config/app')))")
-        check(cfg['saipos']['lojas'] == {'4887':'Loja Centro','5000':'Loja Shopping'} and 'Loja Shopping' in cfg['unidades'], f"lojas da Saipos com nome e viram unidades: {cfg['saipos']}")
+        check(cfg['saipos']['lojas'] == {'4887':'Loja Centro','5000':'Loja Shopping'} and 'Loja Shopping' in [l['nome'] for l in cfg['lojas']], f"lojas da Saipos com nome e viram unidades: {cfg['saipos']}")
         await pg.click('.nav a:has-text("Transferir")'); await pg.click('a:has-text("Requisição de estoque")')
         await pg.get_by_text('Estoque da Saipos atualizado').first.wait_for()
         txt = await pg.inner_text('#app')

@@ -19,6 +19,13 @@ const Store = (() => {
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const p2 = (n) => String(n).padStart(2, '0');
+  const LOJAS_PADRAO = [
+    { nome: 'Boa Viagem', cnpj: '26.135.660/0001-73', matriz: true },
+    { nome: 'Casa Forte', cnpj: '26.135.660/0004-16', matriz: false },
+    { nome: 'Caxangá', cnpj: '26.135.660/0003-35', matriz: false },
+    { nome: 'Olinda', cnpj: '26.135.660/0005-05', matriz: false },
+    { nome: 'Piedade', cnpj: '26.135.660/0002-54', matriz: false }
+  ];
   const diaKey = (d) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
   const fmtData = (d, curta) => p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + (curta ? String(d.getFullYear()).slice(2) : d.getFullYear());
   const fmtHora = (d) => p2(d.getHours()) + ':' + p2(d.getMinutes());
@@ -45,7 +52,8 @@ const Store = (() => {
       exemplo: false,
       ultimoBackup: null,
       relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null },
-      unidades: [],
+      unidades: LOJAS_PADRAO.map((l) => l.nome),
+      lojas: LOJAS_PADRAO.map((l) => Object.assign({}, l)),
       saipos: { lojas: {}, fator: 1 }
     };
   }
@@ -59,6 +67,14 @@ const Store = (() => {
     out.relatorioEmail = Object.assign(configPadrao().relatorioEmail, (c || {}).relatorioEmail || {});
     if (!Array.isArray(out.relatorioEmail.destinatarios)) out.relatorioEmail.destinatarios = [];
     if (!Array.isArray(out.unidades)) out.unidades = [];
+    // Lojas (nome, CNPJ, matriz). As antigas "unidades" viram lojas; sem nada cadastrado, começa com as lojas da empresa.
+    if (!Array.isArray(out.lojas)) {
+      out.lojas = LOJAS_PADRAO.map((l) => Object.assign({}, l));
+      out.unidades.forEach((n) => { if (!out.lojas.some((l) => norm(l.nome) === norm(n))) out.lojas.push({ nome: n, cnpj: '', matriz: false }); });
+    }
+    out.lojas = out.lojas.filter((l) => l && l.nome);
+    if (out.lojas.length && !out.lojas.some((l) => l.matriz)) out.lojas[0].matriz = true;
+    out.unidades = out.lojas.map((l) => l.nome);
     out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
     if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
     return out;
@@ -332,7 +348,8 @@ const Store = (() => {
     const agora = new Date();
     const n = transferencias().filter((x) => x.dia === diaKey(agora)).length + 1;
     const t = { id: uid(), numero: 'T' + p2(agora.getDate()) + p2(agora.getMonth() + 1) + String(agora.getFullYear()).slice(2) + '-' + p2(n),
-      criadoEm: agora.toISOString(), dia: diaKey(agora), origem: mem.config.ajustes.nome || '', destino,
+      criadoEm: agora.toISOString(), dia: diaKey(agora), origem: minhaLoja(), destino,
+      origemCnpj: (lojaPorNome(minhaLoja()) || {}).cnpj || '', destinoCnpj: (lojaPorNome(destino) || {}).cnpj || '',
       criadoPor: perfil ? perfil.nome : '', status: 'separando', itens: [], recebidos: {}, extras: [] };
     salvarTransf(t);
     return t;
@@ -356,6 +373,36 @@ const Store = (() => {
     salvarReq(r);
     return r;
   }
+  // ---------- lojas ----------
+  const lojas = () => mem.config.lojas.slice();
+  const lojaPorNome = (n) => mem.config.lojas.find((l) => norm(l.nome) === norm(n)) || null;
+  const matriz = () => mem.config.lojas.find((l) => l.matriz) || mem.config.lojas[0] || null;
+  function minhaLoja() {
+    const eu = perfil && mem.usuarios.find((u) => u.uid === perfil.uid);
+    const n = (eu && eu.loja) || (perfil && perfil.loja);
+    return (n && lojaPorNome(n) ? lojaPorNome(n).nome : (matriz() || {}).nome) || mem.config.ajustes.nome || '';
+  }
+  function salvarLoja(i, dados) {
+    const ls = mem.config.lojas, nome = String(dados.nome || '').trim();
+    if (!nome) return { ok: false, erro: 'Informe o nome da loja.' };
+    if (ls.some((l, j) => j !== i && norm(l.nome) === norm(nome))) return { ok: false, erro: 'Já existe uma loja com esse nome.' };
+    const cnpj = String(dados.cnpj || '').replace(/\D/g, '');
+    if (cnpj && cnpj.length !== 14) return { ok: false, erro: 'O CNPJ precisa ter 14 números.' };
+    const fmt = cnpj ? cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : '';
+    const antigo = i >= 0 ? ls[i].nome : null;
+    const l = { nome, cnpj: fmt, matriz: i >= 0 ? !!ls[i].matriz : !ls.length };
+    if (i >= 0) ls[i] = l; else ls.push(l);
+    // renomeou: leva junto as pessoas e o nome nas lojas da Saipos
+    if (antigo && norm(antigo) !== norm(nome)) {
+      mem.usuarios.filter((u) => norm(u.loja) === norm(antigo)).forEach((u) => { u.loja = nome; const { uid, ...c } = u; escrever('usuarios/' + uid, c); });
+      Object.keys(mem.config.saipos.lojas).forEach((k) => { if (norm(mem.config.saipos.lojas[k]) === norm(antigo)) mem.config.saipos.lojas[k] = nome; });
+    }
+    mem.config.unidades = ls.map((x) => x.nome);
+    salvarConfig();
+    return { ok: true };
+  }
+  function tornarMatriz(i) { mem.config.lojas.forEach((l, j) => { l.matriz = j === i; }); salvarConfig(); }
+  function excluirLoja(i) { mem.config.lojas.splice(i, 1); if (mem.config.lojas.length && !mem.config.lojas.some((l) => l.matriz)) mem.config.lojas[0].matriz = true; mem.config.unidades = mem.config.lojas.map((x) => x.nome); salvarConfig(); }
   function excluirReq(id) { mem.req.delete(id); escrever('requisicoes/' + id, null); }
   function excluirTransf(id) { mem.transf.delete(id); escrever('transferencias/' + id, null); }
 
@@ -538,6 +585,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
+    lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja,
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,

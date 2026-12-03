@@ -1,7 +1,7 @@
 {
  "app": "etiquetas-producao",
  "versao": 2,
- "exportadoEm": "2026-12-03T15:02:08.182Z",
+ "exportadoEm": "2026-12-03T15:24:14.497Z",
  "dados": {
   "config": {
    "ajustes": {
@@ -26,14 +26,47 @@
     "Sobremesas"
    ],
    "exemplo": true,
-   "ultimoBackup": "2026-12-03T15:02:08.182Z",
+   "ultimoBackup": "2026-12-03T15:24:14.497Z",
    "relatorioEmail": {
     "ativo": true,
     "destinatarios": [],
     "hora": 22,
     "pedidoEnvio": null
    },
-   "unidades": [],
+   "unidades": [
+    "Boa Viagem",
+    "Casa Forte",
+    "Caxangá",
+    "Olinda",
+    "Piedade"
+   ],
+   "lojas": [
+    {
+     "nome": "Boa Viagem",
+     "cnpj": "26.135.660/0001-73",
+     "matriz": true
+    },
+    {
+     "nome": "Casa Forte",
+     "cnpj": "26.135.660/0004-16",
+     "matriz": false
+    },
+    {
+     "nome": "Caxangá",
+     "cnpj": "26.135.660/0003-35",
+     "matriz": false
+    },
+    {
+     "nome": "Olinda",
+     "cnpj": "26.135.660/0005-05",
+     "matriz": false
+    },
+    {
+     "nome": "Piedade",
+     "cnpj": "26.135.660/0002-54",
+     "matriz": false
+    }
+   ],
    "saipos": {
     "lojas": {},
     "fator": 1
@@ -41,7 +74,7 @@
   },
   "produtos": [
    {
-    "id": "mx7onuats9qztp",
+    "id": "mx7pg9oxx4q8hr",
     "nome": "Frango desfiado",
     "categoria": "Carnes",
     "dias": {
@@ -54,7 +87,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7onuat7h1puq",
+    "id": "mx7pg9oyh8fs1y",
     "nome": "Feijão cozido",
     "categoria": "Guarnições",
     "dias": {
@@ -67,7 +100,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7onuat5x8irm",
+    "id": "mx7pg9oysqrkg2",
     "nome": "Molho de tomate",
     "categoria": "Molhos",
     "dias": {
@@ -80,7 +113,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7onuatx5yv2o",
+    "id": "mx7pg9oy6501l7",
     "nome": "Farofa pronta",
     "categoria": "Guarnições",
     "dias": {
@@ -95,7 +128,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7onuat3tlo3l",
+    "id": "mx7pg9oyvhbjfl",
     "nome": "Arroz branco",
     "categoria": "Guarnições",
     "dias": {
@@ -108,7 +141,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7onuatbhz4ee",
+    "id": "mx7pg9oyz8cr52",
     "nome": "Molho branco",
     "categoria": "Molhos",
     "dias": {
@@ -124,7 +157,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7onuat5cona4",
+    "id": "mx7pg9oyzgej97",
     "nome": "Carne moída refogada",
     "categoria": "Carnes",
     "dias": {
@@ -137,7 +170,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7onuat80jlgt",
+    "id": "mx7pg9oy8yaywn",
     "nome": "Pudim",
     "categoria": "Sobremesas",
     "dias": {
@@ -153,7 +186,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7onvuicdcdoi",
+    "id": "mx7pgb8sri0m2w",
     "nome": "Lasanha bolonhesa",
     "categoria": "Carnes",
     "dias": {
@@ -174,21 +207,21 @@
    {
     "reimpressoes": [
      {
-      "em": "2026-12-03T15:02:07.760Z",
+      "em": "2026-12-03T15:24:14.033Z",
       "n": 1
      }
     ],
     "alergenicos": [],
     "status": "ok",
-    "id": "mx7onwevl7b98m",
-    "criadoEm": "2026-12-03T15:01:58.910Z",
-    "produtoId": "mx7onuats9qztp",
+    "id": "mx7pgbs931g01w",
+    "criadoEm": "2026-12-03T15:24:05.150Z",
+    "produtoId": "mx7pg9oxx4q8hr",
     "produtoNome": "Frango desfiado",
     "cons": "r",
     "dias": 3,
     "padrao": true,
-    "manipulacao": "2026-12-03T15:01:55.678Z",
-    "validade": "2026-12-06T15:01:55.678Z",
+    "manipulacao": "2026-12-03T15:24:01.983Z",
+    "validade": "2026-12-06T15:24:01.983Z",
     "dia": "2026-12-03",
     "validadeDia": "2026-12-06",
     "lote": "L031226-01",
@@ -205,15 +238,15 @@
     "reimpressoes": [],
     "alergenicos": [],
     "status": "cancelado",
-    "id": "mx7onyk6o321px",
-    "criadoEm": "2026-12-03T15:02:02.327Z",
-    "produtoId": "mx7onuat7h1puq",
+    "id": "mx7pgdw83w0lq9",
+    "criadoEm": "2026-12-03T15:24:08.583Z",
+    "produtoId": "mx7pg9oyh8fs1y",
     "produtoNome": "Feijão cozido",
     "cons": "c",
     "dias": 30,
     "padrao": true,
-    "manipulacao": "2026-12-03T15:01:58.960Z",
-    "validade": "2027-01-02T15:01:58.960Z",
+    "manipulacao": "2026-12-03T15:24:05.200Z",
+    "validade": "2027-01-02T15:24:05.200Z",
     "dia": "2026-12-03",
     "validadeDia": "2027-01-02",
     "lote": "L031226-02",
@@ -226,7 +259,7 @@
     "tamanho": "60x40",
     "registradoPor": "",
     "motivo": "quantidade digitada errada",
-    "canceladoEm": "2026-12-03T15:02:05.776Z",
+    "canceladoEm": "2026-12-03T15:24:12.049Z",
     "canceladoPor": "Ana Melo"
    }
   ]

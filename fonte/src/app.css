@@ -135,3 +135,7 @@ a{color:var(--green)}
 .leitor-mira{position:absolute;inset:18% 14%;border:3px solid rgba(255,255,255,.85);border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
 .btn.wpp{background:#1F8A4C;color:#fff}
 .btn.wpp:active{background:#18703D}
+.loja-linha{display:grid;grid-template-columns:1fr 1fr auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.loja-linha:last-child{border-bottom:0}
+.loja-info{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:86px}
+@media (max-width:560px){.loja-linha{grid-template-columns:1fr auto}.loja-linha .inp{grid-column:1/-1}.loja-info{grid-column:1}.loja-linha .btn{grid-column:2;justify-self:end}}

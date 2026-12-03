@@ -27,8 +27,14 @@ async def main():
         await ctx.route('**/fonts.g*/**', lambda r: r.abort())
         pg, erros = await entrar(ctx, None, 'senha-teste')
         # cadastra unidade e código de barras
-        await pg.click('.nav a:has-text("Ajustes")'); await pg.fill('#un-nova','Loja Centro'); await pg.click('[data-a=addUn]')
-        await pg.get_by_text('Loja Centro ✕').first.wait_for(); check(True, 'unidade cadastrada em Ajustes')
+        await pg.click('.nav a:has-text("Ajustes")'); await pg.get_by_text('26.135.660/0001-73').first.wait_for(timeout=3000) if False else None
+        vals = await pg.evaluate("[...document.querySelectorAll('[id^=lj-c-]')].map(e=>e.value)")
+        check('26.135.660/0004-16' in vals and len([v for v in vals if v]) == 5, f'5 lojas com CNPJ, como na foto: {vals}')
+        check(await pg.get_by_text('● Matriz').count() == 1, 'Boa Viagem marcada como matriz')
+        await pg.fill('#lj-n-novo', 'Loja Teste'); await pg.fill('#lj-c-novo', '12345678000199'); await pg.click('[data-a=salvarLoja][data-i="-1"]')
+        await pg.get_by_text('Loja adicionada').first.wait_for()
+        check(await pg.evaluate("Store.lojaPorNome('Loja Teste').cnpj") == '12.345.678/0001-99', 'nova loja com CNPJ formatado')
+        await pg.screenshot(path='test/shots/ajustes-lojas.png', full_page=True)
         await pg.click('.nav a:has-text("Produtos")'); await pg.click('.lst-item:has-text("Arroz")')
         await pg.click('[data-a=lerCod]'); await pg.wait_for_selector('#lt-video'); await pg.evaluate("window.__ler('7891234567895')")
         await pg.get_by_text('7891234567895 ✕').first.wait_for(); check(True, 'código de barras lido pela câmera no cadastro do produto')
@@ -53,7 +59,7 @@ async def main():
         qr = await pg.evaluate("(l) => Label.qrTexto(Object.assign({}, l, {validade: new Date(l.validade)}))", ids[0])
         check(qr.endswith('#' + ids[0]['id']), 'QR das etiquetas grandes termina com o código do lançamento')
         # separação
-        await pg.click('.nav a:has-text("Transferir")'); await pg.click('[data-a=novaT]'); await pg.click('[data-m=pick]:has-text("Loja Centro")')
+        await pg.click('.nav a:has-text("Transferir")'); await pg.click('[data-a=novaT]'); await pg.click('[data-m=pick]:has-text("Casa Forte")')
         await pg.wait_for_selector('[data-a=camera]')
         await pg.click('[data-a=camera]'); await pg.wait_for_selector('#lt-video')
         for c in ['#' + ids[0]['id'], '#' + ids[0]['id'], '#' + ids[0]['id'], '7891234567895', '7891234567895', 'Frango desfiado\nLote ' + ids[1]['lote'] + '\nVal 01/01/30 10:00']:
@@ -75,11 +81,19 @@ async def main():
         csvtxt = await pg.evaluate("(() => { const t = Store.transferencias()[0]; return null; })()")
         await pg.click('[data-a=enviar]'); await pg.click('[data-m=sim]'); await pg.get_by_text('A caminho').first.wait_for()
         check(await pg.evaluate("Store.transferencias()[0].status") == 'enviada', 'transferência enviada')
+        t = await pg.evaluate("Store.transferencias()[0]")
+        check(t['origem']=='Boa Viagem' and t['origemCnpj']=='26.135.660/0001-73' and t['destinoCnpj']=='26.135.660/0004-16', 'sai da loja de quem separou, com os CNPJs')
+        await pg.click('[aria-label=Voltar]')
+        await pg.click('[data-a=lojaT][data-v="Olinda"]'); await pg.get_by_text('Nenhuma transferência de Olinda').first.wait_for()
+        await pg.click('[data-a=lojaT][data-v="Casa Forte"]'); await pg.get_by_text('Boa Viagem → Casa Forte').first.wait_for()
+        check(await pg.get_by_text('chegando').count() >= 1, 'aba da loja mostra o que está chegando')
+        await pg.screenshot(path='test/shots/transf-lojas.png', full_page=True)
+        await pg.click('.lst-item:has-text("Casa Forte")')
         # destino confere (outro usuário, responsável)
         await pg.evaluate("firebase.firestore().doc('usuarios/u-loja').set({nome:'Bia', email:'bia@loja.com', papel:'responsavel', ativo:true})")
         await pg.evaluate("window.__mockContas && window.__mockContas.add && window.__mockContas.add('bia@loja.com','senha-bia','u-loja')")
         pg2, erros2 = pg, erros
-        await pg2.click('[aria-label=Voltar]'); await pg2.click('.lst-item:has-text("Loja Centro")')
+        await pg2.wait_for_selector('[data-a=conferir]')
         await pg2.click('[data-a=conferir]'); await pg2.wait_for_selector('#lt-video')
         for c in ['#' + ids[0]['id'], '#' + ids[0]['id'], '7891234567895', '7891234567895', '7891234567895', 'Frango desfiado\nLote ' + ids[1]['lote'], '000111222', '000111222', '5550001']:
             await ler(pg2, c)

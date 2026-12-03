@@ -171,7 +171,7 @@
     e.preventDefault(); acoes.enter(e.target, e);
   });
   document.addEventListener('change', (e) => {
-    if (e.target.closest('.modal-fundo')) return;
+    if (e.target.closest('.modal-fundo')) { if (modalAcoes.change) modalAcoes.change(e.target, e); return; }
     if (acoes.change) acoes.change(e.target, e);
   });
 
@@ -380,11 +380,11 @@
   function planilhaTransf(t) {
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const conferida = t.status === 'recebida' || t.status === 'divergente' || Object.keys(t.recebidos || {}).length > 0;
-    const cab = ['Transferência', 'Data', 'Origem', 'Destino', 'Separado por', 'Situação', 'Tipo', 'Produto', 'Lote', 'Validade', 'Conservação', 'Porções por etiqueta', 'Quantidade enviada', 'Unidade', 'Porções enviadas', 'Código']
+    const cab = ['Transferência', 'Data', 'Origem', 'CNPJ origem', 'Destino', 'CNPJ destino', 'Separado por', 'Situação', 'Tipo', 'Produto', 'Lote', 'Validade', 'Conservação', 'Porções por etiqueta', 'Quantidade enviada', 'Unidade', 'Porções enviadas', 'Código']
       .concat(conferida ? ['Quantidade recebida', 'Diferença'] : []);
     const d = new Date(t.criadoEm);
     const linha = (i, env, rec) => {
-      const base = [t.numero, S.fmtData(d) + ' ' + S.fmtHora(d), t.origem, t.destino, t.criadoPor, STATUS_T[t.status][0],
+      const base = [t.numero, S.fmtData(d) + ' ' + S.fmtHora(d), t.origem, t.origemCnpj || '', t.destino, t.destinoCnpj || '', t.criadoPor, STATUS_T[t.status][0],
         { etiqueta: 'Etiqueta de produção', insumo: 'Insumo', avulso: 'Avulso' }[i.tipo] || i.tipo, i.produtoNome, i.lote || '', i.validade ? S.fmtData(new Date(i.validade)) : '',
         i.cons ? S.CONS[i.cons].nome : '', i.porcoesPorEtq || '', env, i.tipo === 'etiqueta' ? 'etiqueta' : 'un', i.tipo === 'etiqueta' && i.porcoesPorEtq ? env * i.porcoesPorEtq : '', i.codigo || ''];
       return conferida ? base.concat([rec, rec - env]) : base;
@@ -396,7 +396,8 @@
   function textoTransf(t) {
     const d = new Date(t.criadoEm), rc = t.recebidos || {};
     const conf = t.status === 'recebida' || t.status === 'divergente';
-    let x = 'Transferência ' + t.numero + ' — ' + (t.origem ? t.origem + ' → ' : '') + t.destino + '\n' + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · ' + (STATUS_T[t.status] || [''])[0] +
+    let x = 'Transferência ' + t.numero + ' — ' + (t.origem ? t.origem + ' → ' : '') + t.destino + '\n' +
+      (t.origemCnpj || t.destinoCnpj ? 'CNPJ ' + (t.origemCnpj || '—') + ' → ' + (t.destinoCnpj || '—') + '\n' : '') + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · ' + (STATUS_T[t.status] || [''])[0] +
       (t.criadoPor ? ' · separado por ' + t.criadoPor : '') + (t.recebidoPor ? ' · recebido por ' + t.recebidoPor : '') + '\n\n';
     t.itens.forEach((i) => {
       x += '• ' + i.produtoNome + ': ' + unItem(i, qtdItem(i)) + (i.tipo === 'etiqueta' ? ' (lote ' + i.lote + (i.porcoesPorEtq ? ', ' + qtdItem(i) * i.porcoesPorEtq + ' porções' : '') + ')' : '') +
@@ -410,16 +411,16 @@
     if (r === 'ok') toast('Planilha salva.'); else if (r !== 'recusado') toast('Não foi possível gerar a planilha.');
   }
   function escolherDestino(aoEscolher) {
-    const u = S.config().unidades;
-    modal('<h3>Para onde vai?</h3>' + (u.length ? '<div class="lst">' + u.map((x, i) => '<button class="lst-item" data-m="pick" data-i="' + i + '"><span style="flex:1;font-weight:600">' + esc(x) + '</span>' + I.seta + '</button>').join('') + '</div>'
-      : '<p>Nenhuma loja/unidade cadastrada ainda.</p>') +
-      (S.ehAdmin ? '<div style="display:flex;gap:8px"><input id="nd-nome" class="inp" maxlength="40" placeholder="Nova unidade, ex.: Loja Centro"><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-m="nova">Adicionar</button></div>' : (u.length ? '' : '<p class="dica">Peça a um administrador para cadastrar as unidades em Ajustes.</p>')) +
+    const daqui = S.minhaLoja(), ls = S.lojas().filter((l) => S.norm(l.nome) !== S.norm(daqui));
+    modal('<h3>Para qual loja vai?</h3><p class="dica" style="margin:0">Saindo de <b>' + esc(daqui) + '</b>.</p>' + (ls.length ? '<div class="lst">' + ls.map((x, i) => '<button class="lst-item" data-m="pick" data-i="' + i + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(x.nome) + (x.matriz ? ' <span class="pill r">Matriz</span>' : '') + '</span>' + (x.cnpj ? '<span class="dica">CNPJ ' + esc(x.cnpj) + '</span>' : '') + '</span>' + I.seta + '</button>').join('') + '</div>'
+      : '<p>Nenhuma outra loja cadastrada.</p>') +
+      (S.ehAdmin ? '<div style="display:flex;gap:8px"><input id="nd-nome" class="inp" maxlength="40" placeholder="Nova loja"><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-m="nova">Adicionar</button></div>' : (ls.length ? '' : '<p class="dica">Peça a um administrador para cadastrar as lojas em Ajustes.</p>')) +
       '<button class="lnk" data-m="nao">Cancelar</button>', {
-      pick: (b) => { fecharModal(); aoEscolher(u[Number(b.dataset.i)]); },
+      pick: (b) => { fecharModal(); aoEscolher(ls[Number(b.dataset.i)].nome); },
       nova: (b, m) => {
         const v = $('#nd-nome', m).value.trim(); if (!v) return;
-        if (!S.config().unidades.some((x) => S.norm(x) === S.norm(v))) { S.config().unidades.push(v); S.salvarConfig(); }
-        fecharModal(); aoEscolher(v);
+        if (!S.lojaPorNome(v)) { const r = S.salvarLoja(-1, { nome: v, cnpj: '' }); if (!r.ok) { toast(r.erro); return; } }
+        fecharModal(); aoEscolher(S.lojaPorNome(v).nome);
       },
       nao: fecharModal
     });
@@ -428,10 +429,18 @@
   function reqAtendida(t) { const r = t.requisicaoId && S.requisicao(t.requisicaoId); if (r && r.status !== 'atendida') { r.status = 'atendida'; S.salvarReq(r); } }
   VIEWS.transf = (r) => (r.arg ? viewTransf(r.arg) : viewListaTransf());
   function viewListaTransf() {
-    const lista = S.transferencias();
+    const todas = S.transferencias();
+    const ls = S.lojas(), minha = S.minhaLoja();
+    if (ui.transfLoja == null) ui.transfLoja = (S.matriz() && S.norm(minha) === S.norm(S.matriz().nome)) ? '' : minha;
+    const daLoja = (t, n) => S.norm(t.destino) === S.norm(n) || S.norm(t.origem) === S.norm(n);
+    const lista = ui.transfLoja ? todas.filter((t) => daLoja(t, ui.transfLoja)) : todas;
+    const ativas = (n) => todas.filter((t) => (t.status === 'separando' || t.status === 'enviada') && (!n || daLoja(t, n))).length;
+    const abas = '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
+      [['', 'Todas']].concat(ls.map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = ativas(v);
+        return '<button class="chip" role="tab" data-a="lojaT" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.transfLoja) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
     const grupo = (titulo, itens) => itens.length ? '<div class="sec-t"><h2>' + titulo + '</h2></div><div class="sec"><div class="lst">' + itens.map((t) => {
       const n = t.itens.reduce((s2, i) => s2 + qtdItem(i), 0), d = new Date(t.criadoEm), st = STATUS_T[t.status] || ['', ''];
-      return '<a class="lst-item" href="#/transf/' + t.id + '"><span style="color:var(--green)">' + I.nav.transf + '</span><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(t.destino) + ' · ' + esc(t.numero) + '</span>' +
+      return '<a class="lst-item" href="#/transf/' + t.id + '"><span style="color:var(--green)">' + I.nav.transf + '</span><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + (t.origem ? esc(t.origem) + ' → ' : '') + esc(t.destino) + '</span><span class="dica" style="font-weight:600">' + esc(t.numero) + (ui.transfLoja ? (S.norm(t.destino) === S.norm(ui.transfLoja) ? ' · chegando' : ' · saindo') : '') + '</span>' +
         '<span class="dica">' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + ' · ' + plural(t.itens.length, 'item', 'itens') + ' · ' + n + ' volumes · ' + esc(t.criadoPor || '') + '</span></span><span class="pill ' + (st[1] === 'ok' ? 'r' : st[1] === 'warn' ? 'a' : 'c') + '">' + st[0] + '</span></a>';
     }).join('') + '</div></div>' : '';
     const sep = lista.filter((t) => t.status === 'separando'), env = lista.filter((t) => t.status === 'enviada'), rec = lista.filter((t) => t.status === 'recebida' || t.status === 'divergente');
@@ -439,10 +448,11 @@
       (S.transfBloqueada ? '<div class="aviso warn" role="alert">As transferências ainda não foram liberadas no banco de dados (Firebase). Até isso ser feito, elas não ficam salvas. Peça ao administrador para atualizar as regras.</div>' : '') +
       '<button class="btn" data-a="novaT">' + I.mais + 'Nova transferência</button>' +
       '<a class="btn sec2" href="#/req">Requisição de estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
-      '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos. No destino, quem recebe confere lendo de novo.</p></div>';
+      '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos. No destino, quem recebe confere lendo de novo.</p>' + abas + '</div>';
     html += grupo('Em separação', sep) + grupo('A caminho (conferir no destino)', env) + grupo('Recebidas (últimos 60 dias)', rec.slice(0, 40));
-    if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhuma transferência ainda.</div></div>';
+    if (!lista.length) html += '<div class="sec"><div class="vazio">' + (ui.transfLoja ? 'Nenhuma transferência de ' + esc(ui.transfLoja) + '.' : 'Nenhuma transferência ainda.') + '</div></div>';
     return { html, aba: 'transf', acoes: {
+      lojaT: (b) => { ui.transfLoja = b.dataset.v; atualizar(); },
       novaT: () => escolherDestino((destino) => { const t = S.novaTransf(destino); ir('#/transf/' + t.id); })
     } };
   }
@@ -456,7 +466,7 @@
     const total = t.itens.reduce((s2, i) => s2 + qtdItem(i), 0);
     const porcoes = t.itens.reduce((s2, i) => s2 + (i.tipo === 'etiqueta' ? qtdItem(i) * (i.porcoesPorEtq || 0) : 0), 0);
     let html = '<header class="hdr sub"><a class="voltar" href="#/transf" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(t.destino) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
-      '<div class="card linha"><span class="tx"><span class="t1">' + esc(t.numero) + ' · ' + st[0] + '</span><span class="t2">' + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · separado por ' + esc(t.criadoPor || '—') +
+      '<div class="card linha"><span class="tx"><span class="t1">' + esc(t.numero) + ' · ' + st[0] + '</span><span class="t2">' + (t.origem ? '<b>' + esc(t.origem) + '</b>' + (t.origemCnpj ? ' (' + esc(t.origemCnpj) + ')' : '') + ' → <b>' + esc(t.destino) + '</b>' + (t.destinoCnpj ? ' (' + esc(t.destinoCnpj) + ')' : '') + '<br>' : '') + S.fmtData(d) + ' ' + S.fmtHora(d) + ' · separado por ' + esc(t.criadoPor || '—') +
       (t.enviadaEm ? ' · enviado ' + S.fmtHora(new Date(t.enviadaEm)) : '') + (t.recebidaEm ? ' · recebido por ' + esc(t.recebidoPor || '') + ' ' + S.fmtData(new Date(t.recebidaEm), true) : '') + '</span></span></div>' +
       '<div class="grid3"><div class="stat"><b>' + t.itens.length + '</b><span>itens</span></div><div class="stat"><b>' + total + '</b><span>volumes</span></div><div class="stat"><b>' + porcoes + '</b><span>porções</span></div></div>';
     const podeLer = t.status === 'separando' || emConf;
@@ -1553,7 +1563,7 @@
     us.forEach((u) => {
       const inativo = u.ativo === false;
       html += '<button class="lst-item' + (inativo ? ' cancelado' : '') + '" data-a="editarUsuario" data-id="' + esc(u.uid) + '"><span class="ava" style="background:' + (u.papel === 'admin' ? 'var(--green-bg);color:var(--green-d)' : 'var(--soft);color:var(--ink)') + '" aria-hidden="true">' + esc((u.nome || '?').slice(0, 2).toUpperCase()) + '</span>' +
-        '<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(u.nome) + (inativo ? ' <span class="tag-cancel">Desativado</span>' : '') + '</span><span class="dica">' + esc(papelTxt(u)) + ' · ' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</span></span>' + (u.dono ? '' : I.seta) + '</button>';
+        '<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(u.nome) + (inativo ? ' <span class="tag-cancel">Desativado</span>' : '') + '</span><span class="dica">' + esc(papelTxt(u)) + ' · ' + esc(u.loja || S.matriz().nome) + ' · ' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</span></span>' + (u.dono ? '' : I.seta) + '</button>';
     });
     if (!us.length) html += '<div class="vazio">Ninguém cadastrado ainda.</div>';
     html += '</div></div>';
@@ -1561,6 +1571,7 @@
       '<div class="campo"><label class="lbl" for="u-nome">Nome</label><input id="u-nome" class="inp" maxlength="30" autofocus value="' + esc(v.nome) + '"></div>' +
       '<div class="campo"><label class="lbl" for="u-login">E-mail (a pessoa entra com ele)</label><input id="u-login" class="inp" type="email" inputmode="email" maxlength="80" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="Ex.: maria.silva@gmail.com" value="' + esc(v.login) + '"></div>' +
       '<div class="campo"><label class="lbl" for="u-senha">Senha (mínimo 6)</label><input id="u-senha" class="inp" type="text" autocomplete="new-password" value="' + esc(v.senha) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="u-loja">Loja</label><select id="u-loja" class="inp">' + S.lojas().map((l) => '<option' + (S.norm(v.loja || S.minhaLoja()) === S.norm(l.nome) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Nível"><button data-m="papel" data-v="responsavel" aria-pressed="' + (v.papel !== 'admin') + '">Responsável</button><button data-m="papel" data-v="admin" aria-pressed="' + (v.papel === 'admin') + '">Administrador</button></div></div>' +
       (erro ? '<div class="msg-erro" role="alert">' + esc(erro) + '</div>' : '') +
       '<button class="btn" data-m="criar">Cadastrar</button><button class="btn sec2" data-m="nao">Cancelar</button>';
@@ -1577,21 +1588,23 @@
         }
       });
     };
-    const ler = (m) => ({ nome: $('#u-nome', m).value, login: $('#u-login', m).value, senha: $('#u-senha', m).value,
+    const ler = (m) => ({ nome: $('#u-nome', m).value, login: $('#u-login', m).value, senha: $('#u-senha', m).value, loja: $('#u-loja', m).value,
       papel: ($('[data-m=papel][aria-pressed=true]', m) || {}).dataset ? $('[data-m=papel][aria-pressed=true]', m).dataset.v : 'responsavel' });
     return {
       html, semNav: true,
       acoes: {
-        novoUsuario: () => abrirNovo('', { nome: '', login: '', senha: '', papel: 'responsavel' }),
+        novoUsuario: () => abrirNovo('', { nome: '', login: '', senha: '', papel: 'responsavel', loja: S.minhaLoja() }),
         editarUsuario: (b) => {
           const u = us.find((x) => x.uid === b.dataset.id); if (!u || u.dono) return;
           const eu = u.uid === S.perfil.uid;
           modal('<h3>' + esc(u.nome) + '</h3><p>E-mail: <b>' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</b></p>' +
+            '<div class="campo"><label class="lbl" for="e-loja">Loja</label><select id="e-loja" class="inp">' + S.lojas().map((l) => '<option' + (S.norm(u.loja || S.matriz().nome) === S.norm(l.nome) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
             '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr"><button data-m="nivel" data-v="responsavel" aria-pressed="' + (u.papel !== 'admin') + '"' + (eu ? ' disabled' : '') + '>Responsável</button><button data-m="nivel" data-v="admin" aria-pressed="' + (u.papel === 'admin') + '"' + (eu ? ' disabled' : '') + '>Administrador</button></div></div>' +
             (eu ? '<p class="dica">Você não pode mudar o seu próprio nível nem se desativar.</p>'
               : (u.ativo === false ? '<button class="btn" data-m="ativar">Reativar acesso</button>' : '<button class="btn perigo" data-m="desativar">Desativar acesso</button>')) +
             '<p class="dica">Para trocar a senha de alguém, desative este acesso e cadastre a pessoa com outro e-mail.</p><button class="btn sec2" data-m="fechar">Fechar</button>', {
             fechar: fecharModal,
+            change: (el) => { if (el.id === 'e-loja') { S.salvarUsuario(u.uid, Object.assign({}, u, { loja: el.value })); toast(u.nome + ' agora é da loja ' + el.value + '.'); } },
             nivel: (bb) => { if (eu) return; S.salvarUsuario(u.uid, Object.assign({}, u, { papel: bb.dataset.v })); fecharModal(); toast(u.nome + ' agora é ' + (bb.dataset.v === 'admin' ? 'administrador.' : 'responsável.')); atualizar(); },
             desativar: () => { S.salvarUsuario(u.uid, Object.assign({}, u, { ativo: false })); fecharModal(); toast(u.nome + ' não consegue mais entrar.'); atualizar(); },
             ativar: () => { S.salvarUsuario(u.uid, Object.assign({}, u, { ativo: true })); fecharModal(); toast('Acesso de ' + u.nome + ' reativado.'); atualizar(); }
@@ -1620,16 +1633,25 @@
     return h;
   }
 
-  // ---------- unidades (destinos das transferências) ----------
-  function unidadesHtml() {
-    const u = S.config().unidades;
-    return '<h2 style="margin:14px 0 0;font-size:17px">Lojas e unidades</h2><p class="dica" style="margin:0">Destinos das transferências.</p>' +
-      (u.length ? '<div class="chips">' + u.map((x, i) => '<button class="chip" data-a="tirarUn" data-i="' + i + '" aria-label="Remover ' + esc(x) + '">' + esc(x) + ' ✕</button>').join('') + '</div>' : '') +
-      '<div style="display:flex;gap:8px"><input id="un-nova" class="inp" maxlength="40" placeholder="Ex.: Loja Centro"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addUn">Adicionar</button></div>';
+  // ---------- lojas (nome, CNPJ, matriz, quantos ativos) ----------
+  function lojasHtml() {
+    const ls = S.lojas(), us = S.usuarios().filter((u) => u.ativo !== false);
+    const ativos = (n) => us.filter((u) => S.norm(u.loja || S.matriz().nome) === S.norm(n)).length;
+    return '<h2 style="margin:14px 0 0;font-size:17px">Lojas</h2><p class="dica" style="margin:0">Cada pessoa é de uma loja, e cada transferência sai de uma loja para outra. A planilha da transferência mostra o CNPJ das duas.</p>' +
+      '<div class="card" style="padding:4px 12px">' + ls.map((l, i) =>
+        '<div class="loja-linha"><input id="lj-n-' + i + '" class="inp" maxlength="40" value="' + esc(l.nome) + '" aria-label="Nome da loja"><input id="lj-c-' + i + '" class="inp" inputmode="numeric" maxlength="18" value="' + esc(l.cnpj) + '" placeholder="CNPJ" aria-label="CNPJ de ' + esc(l.nome) + '">' +
+        '<span class="loja-info">' + (l.matriz ? '<span class="pill r">● Matriz</span>' : (S.ehAdmin ? '<button class="lnk" data-a="matriz" data-i="' + i + '" style="padding:0;min-height:0">Tornar matriz</button>' : '')) + '<span class="dica">' + plural(ativos(l.nome), 'ativo', 'ativos') + '</span></span>' +
+        '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="salvarLoja" data-i="' + i + '">Salvar</button></div>').join('') +
+      '<div class="loja-linha"><input id="lj-n-novo" class="inp" maxlength="40" placeholder="Nova loja" aria-label="Nome da nova loja"><input id="lj-c-novo" class="inp" inputmode="numeric" maxlength="18" placeholder="CNPJ" aria-label="CNPJ da nova loja"><span class="loja-info"></span><button class="btn peq" style="width:auto;padding:0 14px" data-a="salvarLoja" data-i="-1">Adicionar</button></div></div>';
   }
   const acoesUnidades = {
-    addUn: () => { const v = ($('#un-nova').value || '').trim(); if (!v) return; const u = S.config().unidades; if (!u.some((x) => S.norm(x) === S.norm(v))) { u.push(v); S.salvarConfig(); } atualizar(); toast('Unidade adicionada.'); },
-    tirarUn: (b) => { S.config().unidades.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); }
+    salvarLoja: (b) => {
+      const i = Number(b.dataset.i), k = i < 0 ? 'novo' : i;
+      const r = S.salvarLoja(i, { nome: $('#lj-n-' + k).value, cnpj: $('#lj-c-' + k).value });
+      if (!r.ok) { toast(r.erro); return; }
+      toast(i < 0 ? 'Loja adicionada.' : 'Loja salva.'); atualizar();
+    },
+    matriz: (b) => { S.tornarMatriz(Number(b.dataset.i)); toast('Matriz alterada.'); atualizar(); }
   };
 
   // ---------- relatório diário por e-mail ----------
@@ -1731,7 +1753,7 @@
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      contaHtml() + emailHtml() + unidadesHtml() + saiposHtml() +
+      contaHtml() + emailHtml() + lojasHtml() + saiposHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -1770,7 +1792,7 @@
           if (el.id && el.id.startsWith('sp-')) {
             const id = el.id.slice(3), v = el.value.trim();
             if (v) S.config().saipos.lojas[id] = v; else delete S.config().saipos.lojas[id];
-            if (v && !S.config().unidades.some((x) => S.norm(x) === S.norm(v))) S.config().unidades.push(v);
+            if (v && !S.lojaPorNome(v)) S.salvarLoja(-1, { nome: v, cnpj: '' });
             S.salvarConfig(); toast('Salvo.'); atualizar(); return;
           }
           if (el.id === 'e-hora') { S.config().relatorioEmail.hora = Number(el.value); S.salvarConfig(); toast('Horário salvo: ' + el.value + 'h.'); return; }
