@@ -2821,6 +2821,8 @@ const BtPrinter = (() => {
       '<div class="chips" role="group" aria-label="Categorias"><button class="chip" data-a="cat" data-v="" aria-pressed="' + (!ui.prodCat) + '">Todos</button>' +
       cats.map((c) => '<button class="chip" data-a="cat" data-v="' + esc(c) + '" aria-pressed="' + (ui.prodCat === c) + '">' + esc(c) + '</button>').join('') + '</div><div class="lst" id="lista-prod">';
     if (S.ehAdmin) {
+      const corr = corrigirNomesSaipos();
+      if (corr) setTimeout(() => toast(plural(corr, 'nome corrigido', 'nomes corrigidos') + '.'), 300);
       const falta = faltaCadastrarSaipos().length, cls = paraClassificar().length;
       if (falta) html += '<div class="aviso info" style="display:flex;flex-direction:column;gap:8px"><span><b>' + plural(falta, 'ingrediente da Saipos ainda não está', 'ingredientes da Saipos ainda não estão') + '</b> nos produtos.</span><button class="btn peq" data-a="cadSaipos">Cadastrar todos</button></div>';
       if (cls) html += '<a class="aviso warn" href="#/classificar" style="display:flex;justify-content:space-between;align-items:center;text-decoration:none;color:inherit"><span><b>' + plural(cls, 'produto', 'produtos') + ' para classificar</b><br><span class="dica">Escolha a classificação de cada um</span></span>' + I.seta + '</a>';
@@ -2937,9 +2939,36 @@ const BtPrinter = (() => {
   const DIAS_GRUPO = { 'PORÇÕES': { r: 3, c: 30, a: 0 }, 'INSUMOS BRUTOS': { r: 3, c: 30, a: 0 }, 'INSUMOS SECOS': { r: 0, c: 0, a: 30 }, 'BEBIDAS': { r: 0, c: 0, a: 30 }, 'DESCARTAVEIS': { r: 0, c: 0, a: 365 }, 'MATERIAS DE LIMPEZA': { r: 0, c: 0, a: 365 } };
   const A_CLASSIFICAR = 'A classificar';
   // "PROVOLONE PORÇÃO" → "Provolone porção" (mantém 1L, 330ML, H20…)
-  const nomeBonito = (n) => n.split(/\s+/).map((w, i) => /\d/.test(w) ? w : (i === 0 ? w.charAt(0) + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ');
+  const nomeBonito0 = (n) => n.split(/\s+/).map((w, i) => /\d/.test(w) ? w : (i === 0 ? w.charAt(0) + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ');
+  // Correções de digitação e acentos dos nomes que vieram da Saipos
+  const CORRECOES = {
+    'AGUA COM GÁS': 'Água com gás', 'AGUA SEM GAS': 'Água sem gás', 'ALCOOL': 'Álcool', 'AÇUCAR CRISTAL': 'Açúcar cristal',
+    'BISNAGA DE CHOCOLATE FORNEAVEL': 'Bisnaga de chocolate forneável', 'BOBINA TERMICA': 'Bobina térmica', 'BOMEBRIL': 'Bombril',
+    'COPO DESCARTAVEL': 'Copo descartável', 'DETETRGENTE DE PRATO': 'Detergente de prato', 'ERVILHA COMGELADA': 'Ervilha congelada',
+    'FACA DESCATAVEL': 'Faca descartável', 'FUBA MIMOSO': 'Fubá mimoso', 'GARFO DESCARVATEL': 'Garfo descartável',
+    'GUARANA 1L': 'Guaraná 1L', 'GUARANA LATA': 'Guaraná lata', 'GUARANA LATA ZERO': 'Guaraná lata zero', 'H20': 'H2O',
+    'LIMPA ALUMINIO': 'Limpa alumínio', 'LUVA DE PLASTICO': 'Luva de plástico', 'MUSSARELA MEDIA PORÇÃO': 'Mussarela média porção',
+    'OLEO COMPOSTO': 'Óleo composto', 'OREGANO PACOTE': 'Orégano pacote', 'POTE DESCARTAVEL DE 140ML': 'Pote descartável de 140ML',
+    'PRATO DESCARTAVEL 21CM RASO': 'Prato descartável 21CM raso', 'ÁGUA SANITARIA': 'Água sanitária', 'TOUCA DESCARTAVEL': 'Touca descartável',
+    'FERMENTO SAF': 'Fermento SAF', 'TEMPERO FONDOR': 'Tempero Fondor', 'BOLSA DE MOLHO DE TOMATE': 'Bolsa de molho de tomate',
+    'CORONA LONG NECK': 'Corona long neck', 'HEINEKEN LONG NECK': 'Heineken long neck', 'COCA COLA 1L': 'Coca-Cola 1L',
+    'COCA COLA 1L ZERO': 'Coca-Cola 1L zero', 'COCA COLA LATA': 'Coca-Cola lata', 'COCA COLA LATA ZERO': 'Coca-Cola lata zero', 'CAIXA DA MATUTA': 'Caixa da Matuta',
+    'CAIXA DE CIDADE DAS PIZZAS': 'Caixa da Cidade das Pizzas', 'BISNAGA DE CATUPIRY': 'Bisnaga de Catupiry'
+  };
+  const nomeBonito = (n) => CORRECOES[n] || nomeBonito0(n);
+  // Produtos já cadastrados com o nome antigo (com erro) passam para o nome corrigido.
+  function corrigirNomesSaipos() {
+    if (!S.ehAdmin) return 0;
+    let n = 0;
+    Object.keys(CORRECOES).forEach((orig) => {
+      const certo = CORRECOES[orig];
+      const p = S.produtos().find((x) => x.grupoSaipos && S.norm(x.nome) === S.norm(nomeBonito0(orig)) && x.nome !== certo);
+      if (p && !S.produtos().some((x) => x.id !== p.id && S.norm(x.nome) === S.norm(certo))) { if (S.salvarProduto(Object.assign({}, p, { nome: certo })).ok) n++; }
+    });
+    return n;
+  }
   function faltaCadastrarSaipos() {
-    return SAIPOS_INGREDIENTES.filter(([n]) => !S.produtos().some((p) => S.norm(p.nome) === S.norm(nomeBonito(n)) || S.norm(p.nome) === S.norm(n)));
+    return SAIPOS_INGREDIENTES.filter(([n]) => !S.produtos().some((p) => [nomeBonito(n), nomeBonito0(n), n].some((x) => S.norm(p.nome) === S.norm(x))));
   }
   function cadastrarSaipos() {
     const falta = faltaCadastrarSaipos();
