@@ -48,6 +48,11 @@ const Store = (() => {
   };
   const fmtNum = (n) => (Math.round(n * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 
+  // Nota fiscal de transferência (Focus NFe). Os códigos fiscais são o ponto de partida: o contador confirma.
+  function nfePadrao() {
+    return { ambiente: 'homologacao', natureza: 'Transferência de mercadoria', cfopProducao: '5151', cfopInsumo: '5152',
+      regime: '1', icmsCst: '400', icmsOrigem: '0', pisCst: '49', cofinsCst: '49', ibsCst: '410', ibsClass: '410002', infoCompl: '', serie: '' };
+  }
   function configPadrao() {
     return {
       ajustes: {
@@ -60,7 +65,8 @@ const Store = (() => {
       relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null },
       unidades: LOJAS_PADRAO.map((l) => l.nome),
       lojas: LOJAS_PADRAO.map((l) => Object.assign({}, l)),
-      saipos: { lojas: {}, fator: 1 }
+      saipos: { lojas: {}, fator: 1 },
+      nfe: nfePadrao()
     };
   }
   function normConfig(c) {
@@ -86,6 +92,7 @@ const Store = (() => {
     if (!Array.isArray(out.ajustes.tamanhosExtra)) out.ajustes.tamanhosExtra = [];
     syncTamanhos(out.ajustes.tamanhosExtra);
     if (!TAMANHOS.some((x) => x.k === out.ajustes.tamanhoPadrao)) out.ajustes.tamanhoPadrao = '60x40';
+    out.nfe = Object.assign(nfePadrao(), (c || {}).nfe || {});
     out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
     if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
     return out;
@@ -305,6 +312,7 @@ const Store = (() => {
     if (p.unidadeEstoque) novo.unidadeEstoque = p.unidadeEstoque;
     if (p.grupoSaipos) novo.grupoSaipos = p.grupoSaipos;
     if (p.aClassificar) novo.aClassificar = true;
+    if (p.fiscal) novo.fiscal = Object.assign({}, p.fiscal);
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;
@@ -404,7 +412,7 @@ const Store = (() => {
     if (cnpj && cnpj.length !== 14) return { ok: false, erro: 'O CNPJ precisa ter 14 números.' };
     const fmt = cnpj ? cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : '';
     const antigo = i >= 0 ? ls[i].nome : null;
-    const l = { nome, cnpj: fmt, matriz: i >= 0 ? !!ls[i].matriz : !ls.length };
+    const l = Object.assign({}, i >= 0 ? ls[i] : {}, { nome, cnpj: fmt, matriz: i >= 0 ? !!ls[i].matriz : !ls.length });
     if (i >= 0) ls[i] = l; else ls.push(l);
     // renomeou: leva junto as pessoas e o nome nas lojas da Saipos
     if (antigo && norm(antigo) !== norm(nome)) {
@@ -414,6 +422,19 @@ const Store = (() => {
     mem.config.unidades = ls.map((x) => x.nome);
     salvarConfig();
     return { ok: true };
+  }
+  // dados fiscais da loja (razão social, IE, endereço) usados na nota de transferência
+  function salvarFiscalLoja(i, f) {
+    const l = mem.config.lojas[i]; if (!l) return;
+    l.fiscal = Object.assign({}, l.fiscal || {}, f);
+    salvarConfig();
+  }
+  // dados fiscais do produto (NCM, unidade, custo) aprendidos na conferência da nota
+  function salvarFiscalProduto(id, f) {
+    const p = mem.produtos.find((x) => x.id === id); if (!p) return;
+    p.fiscal = Object.assign({}, p.fiscal || {}, f);
+    const { id: _i, ...corpo } = p;
+    escrever('produtos/' + id, corpo);
   }
   function tornarMatriz(i) { mem.config.lojas.forEach((l, j) => { l.matriz = j === i; }); salvarConfig(); }
   function excluirLoja(i) { mem.config.lojas.splice(i, 1); if (mem.config.lojas.length && !mem.config.lojas.some((l) => l.matriz)) mem.config.lojas[0].matriz = true; mem.config.unidades = mem.config.lojas.map((x) => x.nome); salvarConfig(); }
@@ -601,7 +622,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja,
+    lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

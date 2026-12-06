@@ -47,7 +47,7 @@ async def main():
             await pg.click('.nav a:has-text("Início")'); await pg.click(f'.lst-item:has-text("{nome}")')
             await pg.fill('#qtd','2'); await pg.fill('#porcoes', porc); await pg.fill('#por-etq','5'); await pg.fill('#etq-n','4')
             await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa')
-            await pg.click('[data-a=tam][data-v="50x30"]')
+            await pg.select_option('[data-tam=tam]', '50x30'); await pg.wait_for_timeout(250)
             await pg.click('[data-a=imprimir]')
             await pg.wait_for_selector('[data-m=direto]'); await pg.click('[data-m=direto]')
             await pg.get_by_text('As etiquetas saíram certas?').first.wait_for(); await pg.click('[data-m=sim]')

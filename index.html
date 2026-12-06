@@ -481,6 +481,11 @@ const Store = (() => {
   };
   const fmtNum = (n) => (Math.round(n * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 
+  // Nota fiscal de transferência (Focus NFe). Os códigos fiscais são o ponto de partida: o contador confirma.
+  function nfePadrao() {
+    return { ambiente: 'homologacao', natureza: 'Transferência de mercadoria', cfopProducao: '5151', cfopInsumo: '5152',
+      regime: '1', icmsCst: '400', icmsOrigem: '0', pisCst: '49', cofinsCst: '49', ibsCst: '410', ibsClass: '410002', infoCompl: '', serie: '' };
+  }
   function configPadrao() {
     return {
       ajustes: {
@@ -493,7 +498,8 @@ const Store = (() => {
       relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null },
       unidades: LOJAS_PADRAO.map((l) => l.nome),
       lojas: LOJAS_PADRAO.map((l) => Object.assign({}, l)),
-      saipos: { lojas: {}, fator: 1 }
+      saipos: { lojas: {}, fator: 1 },
+      nfe: nfePadrao()
     };
   }
   function normConfig(c) {
@@ -519,6 +525,7 @@ const Store = (() => {
     if (!Array.isArray(out.ajustes.tamanhosExtra)) out.ajustes.tamanhosExtra = [];
     syncTamanhos(out.ajustes.tamanhosExtra);
     if (!TAMANHOS.some((x) => x.k === out.ajustes.tamanhoPadrao)) out.ajustes.tamanhoPadrao = '60x40';
+    out.nfe = Object.assign(nfePadrao(), (c || {}).nfe || {});
     out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
     if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
     return out;
@@ -738,6 +745,7 @@ const Store = (() => {
     if (p.unidadeEstoque) novo.unidadeEstoque = p.unidadeEstoque;
     if (p.grupoSaipos) novo.grupoSaipos = p.grupoSaipos;
     if (p.aClassificar) novo.aClassificar = true;
+    if (p.fiscal) novo.fiscal = Object.assign({}, p.fiscal);
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;
@@ -837,7 +845,7 @@ const Store = (() => {
     if (cnpj && cnpj.length !== 14) return { ok: false, erro: 'O CNPJ precisa ter 14 números.' };
     const fmt = cnpj ? cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : '';
     const antigo = i >= 0 ? ls[i].nome : null;
-    const l = { nome, cnpj: fmt, matriz: i >= 0 ? !!ls[i].matriz : !ls.length };
+    const l = Object.assign({}, i >= 0 ? ls[i] : {}, { nome, cnpj: fmt, matriz: i >= 0 ? !!ls[i].matriz : !ls.length });
     if (i >= 0) ls[i] = l; else ls.push(l);
     // renomeou: leva junto as pessoas e o nome nas lojas da Saipos
     if (antigo && norm(antigo) !== norm(nome)) {
@@ -847,6 +855,19 @@ const Store = (() => {
     mem.config.unidades = ls.map((x) => x.nome);
     salvarConfig();
     return { ok: true };
+  }
+  // dados fiscais da loja (razão social, IE, endereço) usados na nota de transferência
+  function salvarFiscalLoja(i, f) {
+    const l = mem.config.lojas[i]; if (!l) return;
+    l.fiscal = Object.assign({}, l.fiscal || {}, f);
+    salvarConfig();
+  }
+  // dados fiscais do produto (NCM, unidade, custo) aprendidos na conferência da nota
+  function salvarFiscalProduto(id, f) {
+    const p = mem.produtos.find((x) => x.id === id); if (!p) return;
+    p.fiscal = Object.assign({}, p.fiscal || {}, f);
+    const { id: _i, ...corpo } = p;
+    escrever('produtos/' + id, corpo);
   }
   function tornarMatriz(i) { mem.config.lojas.forEach((l, j) => { l.matriz = j === i; }); salvarConfig(); }
   function excluirLoja(i) { mem.config.lojas.splice(i, 1); if (mem.config.lojas.length && !mem.config.lojas.some((l) => l.matriz)) mem.config.lojas[0].matriz = true; mem.config.unidades = mem.config.lojas.map((x) => x.nome); salvarConfig(); }
@@ -1034,7 +1055,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja,
+    lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
@@ -2506,6 +2527,215 @@ const BtPrinter = (() => {
     } };
   }
   let conferindo = null; // id da transferência em conferência neste aparelho
+  // ================= NF-E DE TRANSFERÊNCIA (Focus NFe, pelo robô) =================
+  const soDig = (v) => String(v || '').replace(/\D/g, '');
+  const r2 = (n) => Math.round(n * 100) / 100, r4 = (n) => Math.round(n * 10000) / 10000;
+  const CAMPOS_FISCAL_LOJA = [['razao', 'Razão social', 60], ['ie', 'Inscrição estadual', 20], ['logradouro', 'Rua / avenida', 60], ['numero', 'Número', 10], ['complemento', 'Complemento (opcional)', 40],
+    ['bairro', 'Bairro', 40], ['municipio', 'Cidade', 40], ['uf', 'UF', 2], ['cep', 'CEP', 9]];
+  function faltaFiscalLoja(l) {
+    const f = (l && l.fiscal) || {}, falta = [];
+    if (!l) return ['loja não cadastrada'];
+    if (soDig(l.cnpj).length !== 14) falta.push('CNPJ');
+    CAMPOS_FISCAL_LOJA.forEach(([k, t]) => { if (k !== 'complemento' && !String(f[k] || '').trim()) falta.push(t.toLowerCase()); });
+    return falta;
+  }
+  function editarFiscalLoja(i, depois) {
+    const l = S.lojas()[i]; if (!l) return;
+    const f = l.fiscal || {};
+    modal('<h3>Dados fiscais · ' + esc(l.nome) + '</h3><p class="dica" style="margin:0">CNPJ ' + esc(l.cnpj || '(cadastre em Lojas)') + '. Usados como emitente ou destinatário da nota.</p>' +
+      CAMPOS_FISCAL_LOJA.map(([k, t, mx]) => '<div class="campo"><label class="lbl" for="fl-' + k + '">' + t + '</label><input id="fl-' + k + '" class="inp" maxlength="' + mx + '" value="' + esc(f[k] || (k === 'razao' ? '' : '')) + '"' + (k === 'cep' || k === 'ie' ? ' inputmode="numeric"' : '') + (k === 'uf' ? ' style="text-transform:uppercase" placeholder="PE"' : '') + '></div>').join('') +
+      '<button class="btn" data-m="ok">Salvar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+      ok: (b, m) => {
+        const novo = {}; CAMPOS_FISCAL_LOJA.forEach(([k]) => { novo[k] = $('#fl-' + k, m).value.trim(); });
+        novo.uf = novo.uf.toUpperCase(); novo.cep = soDig(novo.cep); novo.ie = novo.ie.toUpperCase() === 'ISENTO' ? 'ISENTO' : soDig(novo.ie);
+        S.salvarFiscalLoja(i, novo); fecharModal(); toast('Dados fiscais de ' + l.nome + ' salvos.'); if (depois) depois(); else atualizar();
+      },
+      nao: fecharModal
+    });
+  }
+  // Itens da transferência agrupados por produto, com o que a nota precisa (NCM, unidade, valor, CFOP)
+  function linhasNota(t) {
+    const cfg = S.config().nfe, mapa = new Map();
+    t.itens.forEach((i) => {
+      const q = qtdItem(i); if (!(q > 0)) return;
+      const p = i.produtoId ? S.produto(i.produtoId) : null, fz = (p && p.fiscal) || {};
+      const k = (i.produtoId || S.norm(i.produtoNome)) + '|' + (i.tipo === 'lista' ? String(i.unidade || 'un').toLowerCase() : i.tipo === 'etiqueta' ? 'etq' : 'un');
+      let l = mapa.get(k);
+      if (!l) {
+        l = { produtoId: i.produtoId || '', codigo: (p && (p.codigos || [])[0]) || i.codigo || (i.produtoId ? i.produtoId.slice(0, 10) : ''), descricao: i.produtoNome, qtd: 0,
+          ncm: fz.ncm || '', unidade: fz.unidade || (i.tipo === 'lista' ? String(i.unidade || 'UN').toUpperCase() : 'UN'), valor: fz.custo || 0,
+          cfop: fz.cfop || (i.tipo === 'etiqueta' ? cfg.cfopProducao : cfg.cfopInsumo) };
+        mapa.set(k, l);
+      }
+      l.qtd += q;
+    });
+    return Array.from(mapa.values());
+  }
+  function faltasNota(t, linhas) {
+    const f = [], em = S.lojaPorNome(t.origem), de = S.lojaPorNome(t.destino);
+    const fe = faltaFiscalLoja(em), fd = faltaFiscalLoja(de);
+    if (fe.length) f.push('Emitente (' + (t.origem || '?') + '): falta ' + fe.join(', '));
+    if (fd.length) f.push('Destinatário (' + (t.destino || '?') + '): falta ' + fd.join(', '));
+    if (!linhas.length) f.push('A transferência não tem itens.');
+    linhas.forEach((l) => {
+      const o = [];
+      if (soDig(l.ncm).length !== 8) o.push('NCM com 8 números');
+      if (!(S.num(l.valor) > 0)) o.push('valor unitário');
+      if (!(S.num(l.qtd) > 0)) o.push('quantidade');
+      if (soDig(l.cfop).length !== 4) o.push('CFOP');
+      if (o.length) f.push(l.descricao + ': falta ' + o.join(', '));
+    });
+    return f;
+  }
+  function dataNfe(d) {
+    const p2 = (n) => String(n).padStart(2, '0'), off = -d.getTimezoneOffset(), sinal = off >= 0 ? '+' : '-', a = Math.abs(off);
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + sinal + p2(Math.floor(a / 60)) + ':' + p2(a % 60);
+  }
+  // Monta o JSON no formato da Focus NFe (POST /v2/nfe)
+  function montarNota(t, linhas, ambiente) {
+    const cfg = S.config().nfe, em = S.lojaPorNome(t.origem), de = S.lojaPorNome(t.destino);
+    const fe = em.fiscal || {}, fd = de.fiscal || {};
+    const itens = linhas.map((l, n) => {
+      const q = r4(S.num(l.qtd)), v = r4(S.num(l.valor)), bruto = r2(q * v), un = String(l.unidade || 'UN').toUpperCase().slice(0, 6);
+      const it = { numero_item: n + 1, codigo_produto: String(l.codigo || l.produtoId || n + 1).slice(0, 60), descricao: String(l.descricao).slice(0, 120), cfop: soDig(l.cfop), codigo_ncm: soDig(l.ncm),
+        unidade_comercial: un, quantidade_comercial: q, valor_unitario_comercial: v, valor_bruto: bruto,
+        unidade_tributavel: un, quantidade_tributavel: q, valor_unitario_tributavel: v,
+        icms_origem: Number(cfg.icmsOrigem) || 0, icms_situacao_tributaria: String(cfg.icmsCst), pis_situacao_tributaria: String(cfg.pisCst), cofins_situacao_tributaria: String(cfg.cofinsCst) };
+      if (cfg.ibsCst) { it.ibs_cbs_situacao_tributaria = String(cfg.ibsCst); if (cfg.ibsClass) it.ibs_cbs_classificacao_tributaria = String(cfg.ibsClass); }
+      return it;
+    });
+    const total = r2(itens.reduce((a, i) => a + i.valor_bruto, 0));
+    const nota = {
+      natureza_operacao: cfg.natureza || 'Transferência de mercadoria', data_emissao: dataNfe(new Date()), tipo_documento: 1, finalidade_emissao: 1,
+      local_destino: (fe.uf || '').toUpperCase() === (fd.uf || '').toUpperCase() ? 1 : 2, consumidor_final: 0, presenca_comprador: 9, modalidade_frete: 9,
+      cnpj_emitente: soDig(em.cnpj), nome_emitente: fe.razao, logradouro_emitente: fe.logradouro, numero_emitente: fe.numero, bairro_emitente: fe.bairro,
+      municipio_emitente: fe.municipio, uf_emitente: (fe.uf || '').toUpperCase(), cep_emitente: soDig(fe.cep), inscricao_estadual_emitente: fe.ie, regime_tributario_emitente: Number(cfg.regime) || 1,
+      cnpj_destinatario: soDig(de.cnpj), nome_destinatario: ambiente === 'homologacao' ? 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL' : fd.razao,
+      logradouro_destinatario: fd.logradouro, numero_destinatario: fd.numero, bairro_destinatario: fd.bairro, municipio_destinatario: fd.municipio,
+      uf_destinatario: (fd.uf || '').toUpperCase(), cep_destinatario: soDig(fd.cep), pais_destinatario: 'Brasil',
+      indicador_inscricao_estadual_destinatario: fd.ie && fd.ie !== 'ISENTO' ? 1 : fd.ie === 'ISENTO' ? 2 : 9,
+      valor_produtos: total, valor_total: total, valor_frete: 0, valor_seguro: 0,
+      informacoes_adicionais_contribuinte: [cfg.infoCompl, 'Transferencia ' + t.numero + ' (' + t.origem + ' > ' + t.destino + ')'].filter(Boolean).join(' - ').slice(0, 2000),
+      items: itens
+    };
+    if (fe.complemento) nota.complemento_emitente = fe.complemento;
+    if (fd.complemento) nota.complemento_destinatario = fd.complemento;
+    if (fd.ie && fd.ie !== 'ISENTO') nota.inscricao_estadual_destinatario = fd.ie;
+    if (cfg.serie) nota.serie = String(cfg.serie);
+    return nota;
+  }
+  const NFE_ST = { pedido: ['Enviando para a SEFAZ…', 'info'], processando: ['Aguardando a SEFAZ…', 'info'], autorizado: ['Autorizada', 'ok'], erro: ['Não autorizada', 'warn'], cancelado: ['Cancelada', 'warn'] };
+  function nfeBlocoHtml(t) {
+    const n = t.nfe;
+    if (!n) return S.ehAdmin && t.itens.length ? '<button class="btn sec2" data-a="nfe">' + I.pdf + 'Emitir NF-e e DANFE</button>' : '';
+    const st = NFE_ST[n.status] || [n.status, 'info'], teste = n.ambiente !== 'producao';
+    let h = '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (n.status === 'autorizado' ? 'var(--green)' : n.status === 'erro' ? '#B3261E' : 'var(--line)') + '">' +
+      '<span style="font-weight:700">NF-e de transferência · ' + esc(st[0]) + (teste ? ' <span class="tag">TESTE · sem valor fiscal</span>' : '') + '</span>';
+    if (n.status === 'autorizado') {
+      h += '<span class="dica" style="margin:0">Nº ' + esc(n.numero) + (n.serie ? ' · série ' + esc(n.serie) : '') + '<br><span style="word-break:break-all">Chave ' + esc(n.chave) + '</span></span>' +
+        (n.danfe ? '<a class="btn" href="' + esc(n.danfe) + '" target="_blank" rel="noopener">' + I.pdf + 'Abrir DANFE (PDF)</a>' : '') +
+        '<div class="grid2">' + (n.xml ? '<a class="btn sec2 peq" href="' + esc(n.xml) + '" target="_blank" rel="noopener">Baixar XML</a>' : '') + '<button class="btn wpp peq" data-a="nfeWpp">' + I.wpp + 'DANFE no WhatsApp</button></div>';
+    } else if (n.status === 'erro') {
+      h += '<span style="color:#B3261E;font-size:14px">' + esc(n.mensagem || 'A nota foi recusada.') + '</span>' + (S.ehAdmin ? '<button class="btn sec2 peq" data-a="nfe">Corrigir e emitir de novo</button>' : '');
+    } else if (n.status === 'pedido' || n.status === 'processando') {
+      h += '<span class="dica" style="margin:0">' + esc(n.mensagem || 'O robô manda a nota em até 1 minuto, e a SEFAZ costuma responder logo depois. Esta tela atualiza sozinha.') + '</span>';
+    } else h += '<span class="dica" style="margin:0">' + esc(n.mensagem || '') + '</span>';
+    return h + '</div>';
+  }
+  const acoesNfe = (t) => ({
+    nfe: () => ir('#/nfe/' + t.id),
+    nfeWpp: () => {
+      const n = t.nfe || {};
+      const txt = 'NF-e de transferência ' + t.numero + ' (' + t.origem + ' → ' + t.destino + ')' + (n.ambiente !== 'producao' ? ' [TESTE]' : '') + '\nNº ' + n.numero + (n.serie ? ' série ' + n.serie : '') + '\nChave ' + n.chave + '\nDANFE: ' + n.danfe;
+      window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+    }
+  });
+  // Tela de conferência da nota antes de emitir
+  VIEWS.nfe = (r) => {
+    const t = S.transferencia(r.arg);
+    if (!t || !S.ehAdmin) { setTimeout(() => ir(t ? '#/transf/' + t.id : '#/transf'), 0); return { html: '', semNav: true }; }
+    const cfg = S.config().nfe;
+    if (!ui.nfeRasc || ui.nfeRasc.id !== t.id) ui.nfeRasc = { id: t.id, linhas: linhasNota(t) };
+    const linhas = ui.nfeRasc.linhas, faltas = faltasNota(t, linhas), teste = cfg.ambiente !== 'producao';
+    const li = S.lojas(), iEm = li.findIndex((l) => S.norm(l.nome) === S.norm(t.origem)), iDe = li.findIndex((l) => S.norm(l.nome) === S.norm(t.destino));
+    const lojaCard = (rot, l, i) => { const fl = faltaFiscalLoja(l), f = (l && l.fiscal) || {};
+      return '<div class="card linha"><span class="tx"><span class="t1">' + rot + ': ' + esc(l ? l.nome : '?') + '</span><span class="t2">' + (fl.length ? '<span style="color:#B3261E">Falta: ' + esc(fl.join(', ')) + '</span>' : esc(f.razao + ' · IE ' + f.ie + ' · ' + f.municipio + '/' + f.uf)) + '</span></span>' + (i >= 0 ? '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="fiscalLoja" data-i="' + i + '">Editar</button>' : '') + '</div>'; };
+    const total = linhas.reduce((a, l) => a + r2(S.num(l.qtd) * S.num(l.valor)), 0);
+    let html = '<header class="hdr sub"><a class="voltar" href="#/transf/' + t.id + '" aria-label="Voltar">' + I.voltar + '</a><h1>NF-e · ' + esc(t.numero) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      (teste ? '<div class="aviso info"><b>Modo teste (homologação).</b> A nota vai para a SEFAZ de teste e <b>não tem valor fiscal</b>. Para emitir de verdade, mude em Ajustes › Nota fiscal.</div>' : '<div class="aviso warn"><b>Nota de verdade (produção).</b> Confira tudo antes de emitir.</div>') +
+      lojaCard('Emitente', li[iEm], iEm) + lojaCard('Destinatário', li[iDe], iDe) +
+      '<p class="dica" style="margin:0">' + esc(cfg.natureza) + ' · ICMS ' + esc(cfg.icmsCst) + ' · PIS/COFINS ' + esc(cfg.pisCst) + '/' + esc(cfg.cofinsCst) + (cfg.ibsCst ? ' · IBS/CBS ' + esc(cfg.ibsCst) + ' (' + esc(cfg.ibsClass) + ')' : '') + ' · <a href="#/ajustes">mudar</a></p>' +
+      '<div class="sec-t" style="padding:8px 0 0"><h2>Itens da nota</h2></div><p class="dica" style="margin:0">NCM, unidade, valor e CFOP ficam guardados no produto para as próximas notas.</p>';
+    linhas.forEach((l, i) => {
+      const inp = (c, v, rot, w, modo) => '<label style="display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--quiet);flex:' + w + ';min-width:0">' + rot + '<input class="inp" data-nf="' + c + '" data-i="' + i + '" value="' + esc(v) + '"' + (modo ? ' inputmode="' + modo + '"' : '') + ' style="height:40px;font-size:15px;padding:0 8px"></label>';
+      html += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><b style="font-size:15px">' + esc(l.descricao) + '</b>' +
+        '<div style="display:flex;gap:6px">' + inp('ncm', l.ncm, 'NCM', 3, 'numeric') + inp('cfop', l.cfop, 'CFOP', 2, 'numeric') + inp('unidade', l.unidade, 'Unid.', 2) + '</div>' +
+        '<div style="display:flex;gap:6px">' + inp('qtd', S.fmtNum(l.qtd), 'Quantidade', 3, 'decimal') + inp('valor', l.valor ? String(l.valor).replace('.', ',') : '', 'Valor unit. (R$)', 3, 'decimal') + '<span style="flex:3;display:flex;flex-direction:column;justify-content:flex-end;font-size:14px;padding-bottom:10px">= R$ ' + esc(r2(S.num(l.qtd) * S.num(l.valor)).toFixed(2).replace('.', ',')) + '</span></div></div>';
+    });
+    html += '<div class="card linha"><span class="tx"><span class="t1">Total da nota</span></span><b>R$ ' + total.toFixed(2).replace('.', ',') + '</b></div>' +
+      (faltas.length ? '<div class="aviso warn"><b>Falta para emitir:</b><ul style="margin:6px 0 0;padding-left:18px">' + faltas.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') +
+      '<p class="dica" style="margin:0">Os códigos fiscais (CFOP, CST, NCM) devem ser confirmados com o contador.</p>' +
+      '</div><div class="rodape-fixo"><button class="btn" data-a="emitir"' + (faltas.length ? ' disabled' : '') + '>' + (teste ? 'Emitir nota de teste' : 'Emitir NF-e') + '</button></div>';
+    return { html, semNav: true, acoes: {
+      fiscalLoja: (b) => editarFiscalLoja(Number(b.dataset.i)),
+      change: (el) => {
+        if (!el.dataset.nf) return;
+        const l = linhas[Number(el.dataset.i)], c = el.dataset.nf; if (!l) return;
+        if (c === 'qtd' || c === 'valor') l[c] = S.num(el.value) || 0;
+        else if (c === 'ncm' || c === 'cfop') l[c] = soDig(el.value);
+        else l[c] = el.value.trim().toUpperCase();
+        atualizar();
+      },
+      emitir: () => {
+        const f = faltasNota(t, linhas); if (f.length) { toast(f[0]); return; }
+        const amb = S.config().nfe.ambiente === 'producao' ? 'producao' : 'homologacao';
+        const nota = montarNota(t, linhas, amb);
+        const fazer = () => {
+          linhas.forEach((l) => { if (l.produtoId) S.salvarFiscalProduto(l.produtoId, { ncm: soDig(l.ncm), unidade: l.unidade, custo: S.num(l.valor), cfop: soDig(l.cfop) }); });
+          const t2 = S.transferencia(t.id);
+          t2.nfe = { status: 'pedido', ambiente: amb, json: JSON.stringify(nota), tentativa: ((t2.nfe && t2.nfe.tentativa) || 0) + 1, pedidoEm: new Date().toISOString(), pedidoPor: S.perfil ? S.perfil.nome : '', total: nota.valor_total };
+          S.salvarTransf(t2); ui.nfeRasc = null; fecharModal(); toast('Nota enviada para emissão.'); ir('#/transf/' + t.id);
+        };
+        if (amb === 'producao') modal('<h3>Emitir a NF-e de verdade?</h3><p>' + esc(t.origem) + ' → ' + esc(t.destino) + ' · ' + plural(linhas.length, 'item', 'itens') + ' · R$ ' + nota.valor_total.toFixed(2).replace('.', ',') + '. Depois de autorizada, só dá para cancelar pelo prazo da SEFAZ.</p><button class="btn" data-m="sim">Emitir</button><button class="btn sec2" data-m="nao">Voltar</button>', { sim: fazer, nao: fecharModal });
+        else fazer();
+      }
+    } };
+  };
+  // Ajustes › Nota fiscal (só administrador)
+  function nfeAjustesHtml() {
+    if (!S.ehAdmin || S.modo !== 'nuvem') return '';
+    const c = S.config().nfe, li = S.lojas();
+    const campo = (k, rot, dica) => '<div class="campo"><label class="lbl" for="nf-' + k + '">' + rot + '</label><input id="nf-' + k + '" class="inp" data-nfc="' + k + '" value="' + esc(c[k]) + '">' + (dica ? '<span class="dica" style="margin-top:4px">' + dica + '</span>' : '') + '</div>';
+    return '<h2 style="margin:14px 0 0;font-size:17px">Nota fiscal (NF-e de transferência)</h2>' +
+      '<p class="dica" style="margin:0">Emite pela Focus NFe. O token da Focus fica guardado no robô do Google, não no celular. Confirme os códigos com o contador.</p>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Ambiente da nota"><button data-a="nfAmb" data-v="homologacao" aria-pressed="' + (c.ambiente !== 'producao') + '">Teste (homologação)</button><button data-a="nfAmb" data-v="producao" aria-pressed="' + (c.ambiente === 'producao') + '">Produção</button></div>' +
+      '<details class="card" style="padding:10px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Códigos fiscais</summary><div style="display:flex;flex-direction:column;gap:10px;margin-top:8px">' +
+      campo('natureza', 'Natureza da operação') + campo('cfopProducao', 'CFOP · produção própria (etiquetas)', '5151 dentro do estado') + campo('cfopInsumo', 'CFOP · insumos comprados', '5152 dentro do estado') +
+      '<div class="campo"><span class="lbl">Regime tributário</span><select class="inp" data-nfc="regime"><option value="1"' + (c.regime === '1' ? ' selected' : '') + '>Simples Nacional</option><option value="2"' + (c.regime === '2' ? ' selected' : '') + '>Simples (excesso de sublimite)</option><option value="3"' + (c.regime === '3' ? ' selected' : '') + '>Regime normal</option></select></div>' +
+      campo('icmsCst', 'ICMS: CST ou CSOSN', 'Simples: CSOSN (ex.: 400). Regime normal: CST (ex.: 41).') + campo('icmsOrigem', 'Origem da mercadoria', '0 = nacional') +
+      campo('pisCst', 'PIS: CST') + campo('cofinsCst', 'COFINS: CST') + campo('ibsCst', 'IBS/CBS: CST', 'Transferência entre lojas da mesma empresa: 410. Deixe vazio se o contador mandar não informar.') + campo('ibsClass', 'IBS/CBS: classificação (cClassTrib)') +
+      campo('serie', 'Série da nota (opcional)') + campo('infoCompl', 'Informações complementares (opcional)') + '</div></details>' +
+      '<div class="card" style="padding:4px 12px">' + li.map((l, i) => { const fl = faltaFiscalLoja(l);
+        return '<div class="card linha" style="box-shadow:none;border:none;padding:8px 0"><span class="tx"><span class="t1">' + esc(l.nome) + '</span><span class="t2">' + (fl.length ? '<span style="color:#B3261E">Falta: ' + esc(fl.join(', ')) + '</span>' : 'Dados fiscais completos') + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="fiscalLoja" data-i="' + i + '">Dados fiscais</button></div>'; }).join('') + '</div>' +
+      '<details class="card" style="padding:10px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como ligar a emissão (uma vez)</summary><ol style="margin:8px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
+      '<li>Crie a conta na <b>Focus NFe</b>, cadastre a empresa emitente e envie o <b>certificado A1</b> no painel deles.</li>' +
+      '<li>Copie o <b>token de homologação</b> (teste) e, quando for usar de verdade, o de <b>produção</b>.</li>' +
+      '<li>No robô do Google (script.google.com › Etiquetas), rode <code>configurarFocus(\'homologacao\', \'TOKEN\')</code> e depois <code>instalarNotas</code>. Ou me mande o token que eu configuro.</li>' +
+      '<li>Preencha os dados fiscais das lojas acima e emita uma nota de teste numa transferência.</li></ol></details>';
+  }
+  const acoesNfeAjustes = {
+    nfAmb: (b) => {
+      const c = S.config().nfe;
+      if (b.dataset.v === 'producao' && c.ambiente !== 'producao') {
+        modal('<h3>Emitir notas de verdade?</h3><p>As próximas notas vão para a SEFAZ de produção e têm valor fiscal. Faça isso depois de testar e de confirmar os códigos com o contador.</p><button class="btn" data-m="sim">Usar produção</button><button class="btn sec2" data-m="nao">Continuar em teste</button>',
+          { sim: () => { c.ambiente = 'producao'; S.salvarConfig(); fecharModal(); atualizar(); }, nao: fecharModal });
+        return;
+      }
+      c.ambiente = 'homologacao'; S.salvarConfig(); atualizar();
+    },
+    fiscalLoja: (b) => editarFiscalLoja(Number(b.dataset.i))
+  };
+
   function viewTransf(id) {
     const t = S.transferencia(id);
     if (!t) { setTimeout(() => ir('#/transf'), 0); return { html: '', semNav: true }; }
@@ -2563,6 +2793,7 @@ const BtPrinter = (() => {
       html += '<div class="sec-t" style="padding:8px 0 0"><h2>Chegou sem estar na lista</h2></div><div class="lst">' + t.extras.map((i) =>
         '<div class="card linha" style="border-left:4px solid var(--a)"><span class="tx"><span class="t1">' + esc(i.produtoNome) + '</span><span class="t2">' + esc(descrItem(i)) + '</span></span><b>' + i.qtd + '</b></div>').join('') + '</div>';
     }
+    if (t.status !== 'separando') html += nfeBlocoHtml(t);
     // ações por situação
     if (t.status === 'separando') {
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="enviar"' + (t.itens.length ? '' : ' disabled') + '>Finalizar separação e enviar</button>' +
@@ -2600,6 +2831,7 @@ const BtPrinter = (() => {
         plan: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); baixarPlanilhaTransf(t); atualizar(); },
         nao: fecharModal }),
       planilha: () => baixarPlanilhaTransf(t),
+      ...acoesNfe(t),
       usarLista: () => modal('<h3>Usar a lista como enviado?</h3><p>Os ' + plural(t.pedido.length, 'item', 'itens') + ' da lista entram como enviados, com as quantidades dela. Itens já bipados continuam.</p><button class="btn" data-m="sim">Usar a lista</button><button class="lnk" data-m="nao">Cancelar</button>', {
         sim: () => {
           t.pedido.forEach((p, k) => {
@@ -4306,7 +4538,7 @@ const BtPrinter = (() => {
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      contaHtml() + gruposEtiquetaHtml() + emailHtml() + lojasHtml() + saiposHtml() +
+      contaHtml() + gruposEtiquetaHtml() + emailHtml() + lojasHtml() + nfeAjustesHtml() + saiposHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -4330,6 +4562,7 @@ const BtPrinter = (() => {
       depois: () => { if (S.modo === 'local') mostrarCopias(); },
       acoes: {
         change: (el) => {
+          if (el.dataset.nfc) { const c = S.config().nfe; c[el.dataset.nfc] = el.value.trim(); S.salvarConfig(); toast('Nota fiscal: ajuste salvo.'); return; }
           if (el.id === 'a-rest' && el.files && el.files[0]) {
             const fr = new FileReader();
             fr.onload = async () => {
@@ -4372,6 +4605,7 @@ const BtPrinter = (() => {
         ...acoesImpressora,
         ...acoesEmail,
         ...acoesUnidades,
+        ...acoesNfeAjustes,
         lembrete: (b) => { a.lembreteBackup = b.dataset.v; S.salvarConfig(); atualizar(); },
         restCopia: (b) => {
           const dia = b.dataset.v;
@@ -4388,11 +4622,17 @@ const BtPrinter = (() => {
   // ---------- início ----------
   let downloads = null;
   window.addEventListener('resize', () => { if (rota().nome === 'imprimir') atualizar(); });
+  let ultimaNfeSig = '';
   S.aoMudar((motivo) => {
     if (motivo === 'carregado') { carregado = true; render(); return; }
     if (!carregado) return;
     const v = rota().nome;
-    if (['inicio', 'produtos', 'relatorio', 'ajustes'].includes(v) || motivo === 'erro') atualizar();
+    if (['inicio', 'produtos', 'relatorio', 'ajustes'].includes(v) || motivo === 'erro') { atualizar(); return; }
+    // tela da transferência: atualiza sozinha quando o robô responde sobre a nota fiscal
+    if (v === 'transf' && rota().arg) {
+      const t = S.transferencia(rota().arg), sig = t && t.nfe ? t.nfe.status + '|' + (t.nfe.atualizadoEm || '') + '|' + (t.nfe.mensagem || '') : '';
+      if (sig !== ultimaNfeSig) { ultimaNfeSig = sig; atualizar(); }
+    }
   });
   render();
   (async () => {

@@ -10,3 +10,8 @@
 - Depois do token: em Ajustes › Saipos, dar o nome de cada loja.
 - Atenção: na documentação da Saipos, a movimentação de estoque aparece "em manutenção". A posição vem do último registro de cada ingrediente nos últimos 90 dias; itens sem movimento nesse período não aparecem.
 - WhatsApp automático (sem tocar): só pela API oficial (Conta Comercial Oficial, grupos de até 8 pessoas, pago) — não feito.
+
+## NF-e de transferência (Focus NFe) — pronto no app, falta ligar
+- App: Ajustes › Nota fiscal (ambiente teste/produção, códigos fiscais, dados fiscais das lojas); na transferência, botão "Emitir NF-e e DANFE" → tela de conferência → pedido gravado em `transferencias/<id>.nfe`.
+- Robô: `apps-script/NotaFiscal.gs` (novo arquivo no mesmo projeto do Apps Script). Rodar `configurarFocus('homologacao','TOKEN')` e `instalarNotas()` (gatilho a cada 1 min).
+- Falta: conta na Focus NFe + empresa cadastrada + certificado A1 no painel deles; token de homologação; códigos fiscais confirmados pelo contador; NCM dos produtos.
