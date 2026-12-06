@@ -24,10 +24,12 @@ async def main():
         # ajustes: personalizado
         await pg.click('.nav a:has-text("Ajustes")')
         await pg.fill('#tx-w','70'); await pg.fill('#tx-h','45'); await pg.click('[data-a=addTam]'); await pg.wait_for_timeout(300)
-        check(await pg.locator('[data-a=tamPad][data-v="70x45"][aria-pressed=true]').count()==1, 'personalizado 70x45 adicionado e padrão')
+        check(await pg.locator('[data-tam=tamPad]').input_value()=='70x45', 'personalizado 70x45 adicionado e padrão')
         ok = await pg.evaluate("(() => { const c = document.createElement('canvas'); Label.desenhar(c, { produtoNome: 'Teste', cons: 'c', manipulacao: new Date(), validade: new Date(), lote: 'L1', responsavel: 'X', alergenicos: [] }, '70x45', Store.config().ajustes, 8); return c.width + 'x' + c.height; })()")
         check(ok=='560x360', f'personalizado desenha {ok}')
-        await pg.click('[data-a=tamPad][data-v="100x74"]')
+        await pg.select_option('[data-tam=tamPad]', '100x74'); await pg.wait_for_timeout(300)
+        check(await pg.evaluate("Store.config().ajustes.tamanhoPadrao")=='100x74', 'lista muda o padrão')
+        await pg.locator('[data-tam=tamPad]').scroll_into_view_if_needed(); await pg.screenshot(path='test/shots/tam-lista.png')
         # tela de imprimir
         await pg.click('.nav a:has-text("Início")'); await pg.wait_for_timeout(200)
         await pg.locator('a.lst-item[href^="#/nova?p="]').first.click(); await pg.wait_for_timeout(300)

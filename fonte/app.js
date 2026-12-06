@@ -173,6 +173,7 @@
   });
   document.addEventListener('change', (e) => {
     if (e.target.closest('.modal-fundo')) { if (modalAcoes.change) modalAcoes.change(e.target, e); return; }
+    if (e.target.dataset.tam && acoes[e.target.dataset.tam]) { acoes[e.target.dataset.tam]({ dataset: { v: e.target.value } }); return; }
     if (acoes.change) acoes.change(e.target, e);
   });
 
@@ -1449,8 +1450,10 @@
   }
   // Escolha do tamanho: grade de botões que quebra em linhas (cabem muitos tamanhos)
   function tamanhosHtml(acao, atual) {
-    return '<div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho">' +
-      S.TAMANHOS.map((x) => '<button data-a="' + acao + '" data-v="' + x.k + '" aria-pressed="' + (x.k === atual) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div>';
+    const base = S.TAMANHOS.filter((x) => !x.extra), extra = S.TAMANHOS.filter((x) => x.extra);
+    const op = (x) => '<option value="' + x.k + '"' + (x.k === atual ? ' selected' : '') + '>' + x.w + ' × ' + x.h + ' mm</option>';
+    return '<select class="inp" data-tam="' + acao + '" aria-label="Tamanho da etiqueta" style="height:48px;font-size:16px;font-weight:600">' +
+      base.map(op).join('') + (extra.length ? '<optgroup label="Personalizados">' + extra.map(op).join('') + '</optgroup>' : '') + '</select>';
   }
   VIEWS.imprimir = () => {
     const dados = dadosEtiqueta();
