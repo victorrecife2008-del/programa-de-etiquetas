@@ -5,8 +5,27 @@ const Label = (() => {
     '40x30': { pad: 1.6, titulo: 3.6, tag: 0, val: 4.0, corpo: 2.8, qr: 11, qrCurto: true, rodape: 0, lote: false, resp: false, hora: false },
     '50x30': { pad: 1.6, titulo: 3.6, tag: 2.2, val: 4.0, corpo: 2.7, qr: 12, qrCurto: true, rodape: 0, lote: true, resp: false, hora: false },
     '60x40': { pad: 2.0, titulo: 4.2, tag: 2.4, val: 3.6, corpo: 2.8, qr: 14, rodape: 1.9, lote: true, resp: true, hora: true },
-    '100x50': { pad: 2.6, titulo: 5.6, tag: 3.2, val: 5.2, corpo: 3.5, qr: 21, rodape: 2.6, lote: true, resp: true, hora: true }
+    '100x50': { pad: 2.6, titulo: 5.6, tag: 3.2, val: 5.2, corpo: 3.5, qr: 21, rodape: 2.6, lote: true, resp: true, hora: true },
+    '40x25': { pad: 1.3, titulo: 2.9, tag: 0, val: 3.0, corpo: 2.3, qr: 9, qrCurto: true, rodape: 0, lote: false, resp: false, hora: false },
+    '50x25': { pad: 1.4, titulo: 3.2, tag: 2.0, val: 3.6, corpo: 2.5, qr: 11, qrCurto: true, rodape: 0, lote: true, resp: false, hora: false },
+    '60x30': { pad: 1.6, titulo: 3.8, tag: 2.3, val: 4.0, corpo: 2.8, qr: 13, qrCurto: true, rodape: 0, lote: true, resp: false, hora: true },
+    '80x40': { pad: 2.0, titulo: 4.6, tag: 2.6, val: 4.2, corpo: 3.0, qr: 17, rodape: 2.0, lote: true, resp: true, hora: true },
+    '80x50': { pad: 2.2, titulo: 5.0, tag: 2.8, val: 4.6, corpo: 3.2, qr: 20, rodape: 2.2, lote: true, resp: true, hora: true },
+    '100x74': { pad: 3.0, titulo: 6.6, tag: 3.6, val: 6.0, corpo: 4.1, qr: 30, rodape: 3.0, lote: true, resp: true, hora: true },
+    '100x100': { pad: 3.4, titulo: 7.0, tag: 3.8, val: 6.0, corpo: 4.1, qr: 30, rodape: 3.2, lote: true, resp: true, hora: true },
+    '100x150': { pad: 3.4, titulo: 7.4, tag: 4.0, val: 6.0, corpo: 4.1, qr: 30, rodape: 3.2, lote: true, resp: true, hora: true }
   };
+  // Tamanho personalizado: usa o modelo mais parecido e aumenta/diminui as letras na proporção.
+  function specDe(t) {
+    if (SPEC[t.k]) return SPEC[t.k];
+    let melhor = null, dist = Infinity;
+    Object.keys(SPEC).forEach((k) => { const [bw, bh] = k.split('x').map(Number); const d = Math.abs(Math.log(t.w / bw)) + Math.abs(Math.log(t.h / bh)); if (d < dist) { dist = d; melhor = k; } });
+    const [bw, bh] = melhor.split('x').map(Number), b = SPEC[melhor], f = Math.min(t.w / bw, t.h / bh);
+    const out = Object.assign({}, b);
+    ['pad', 'titulo', 'tag', 'val', 'corpo', 'rodape'].forEach((c) => { out[c] = b[c] * f; });
+    out.qr = Math.min(b.qr * f, t.h - 2 * out.pad - out.titulo * 1.5, t.w * 0.4);
+    return out;
+  }
   const FONTE = '"DM Sans", Arial, Helvetica, sans-serif';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -45,7 +64,7 @@ const Label = (() => {
   function desenhar(canvas, d, tamanhoK, ajustes, k) {
     const S = Store;
     const t = S.TAMANHOS.find((x) => x.k === tamanhoK) || S.TAMANHOS[2];
-    const s = SPEC[t.k];
+    const s = specDe(t);
     canvas.width = Math.round(t.w * k); canvas.height = Math.round(t.h * k);
     const ctx = canvas.getContext('2d');
     const mm = (v) => v * k;
@@ -67,7 +86,7 @@ const Label = (() => {
       ctx.fillText(tagTxt, x1 - tagW + mm(0.9), y + mm(0.2) + th * 0.5 + mm(s.tag) * 0.36);
     }
     fonte('700', s.titulo);
-    const linhasTit = quebrar(ctx, d.produtoNome.toUpperCase(), x1 - x0 - (tagW ? tagW + mm(1.5) : 0), 2);
+    const linhasTit = quebrar(ctx, d.produtoNome.toUpperCase(), x1 - x0 - (tagW ? tagW + mm(1.5) : 0), t.h >= 100 ? 4 : t.h >= 70 ? 3 : 2);
     const lhT = mm(s.titulo * 1.12);
     linhasTit.forEach((l, i) => ctx.fillText(l, x0, y + lhT * (i + 1) - mm(s.titulo) * 0.2));
     y += Math.max(lhT * linhasTit.length, s.tag ? mm(s.tag * 1.35 + 0.4) : 0) + mm(s.pad * 0.45);
@@ -134,5 +153,5 @@ const Label = (() => {
     return canvas;
   }
 
-  return { desenhar, qrTexto, esc, SPEC };
+  return { desenhar, qrTexto, esc, SPEC, specDe };
 })();

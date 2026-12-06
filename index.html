@@ -445,10 +445,16 @@ const Store = (() => {
   const UNIDADES = ['kg', 'L', 'un', 'porç.'];   // 'un' e 'porç.' só em lançamentos antigos
   const UNIDADES_PESO = ['kg', 'L'];
   const ALERGENICOS = ['Glúten', 'Leite', 'Ovo', 'Soja', 'Amendoim', 'Castanhas', 'Peixe', 'Crustáceos'];
-  const TAMANHOS = [
-    { k: '40x30', w: 40, h: 30 }, { k: '50x30', w: 50, h: 30 },
-    { k: '60x40', w: 60, h: 40 }, { k: '100x50', w: 100, h: 50 }
-  ];
+  // Tamanhos de etiqueta (mm). Os personalizados (Ajustes) entram no fim desta mesma lista.
+  const TAMANHOS_BASE = [
+    [40, 25], [40, 30], [50, 25], [50, 30], [60, 30], [60, 40], [80, 40], [80, 50], [100, 50], [100, 74], [100, 100], [100, 150]
+  ].map(([w, h]) => ({ k: w + 'x' + h, w, h }));
+  const TAMANHOS = TAMANHOS_BASE.slice();
+  function syncTamanhos(extras) {
+    const lista = TAMANHOS_BASE.slice();
+    (extras || []).forEach((e) => { const w = Math.round(Number(e.w)), h = Math.round(Number(e.h)); if (w >= 20 && h >= 15 && w <= 150 && h <= 200 && !lista.some((x) => x.w === w && x.h === h)) lista.push({ k: w + 'x' + h, w, h, extra: true }); });
+    TAMANHOS.splice(0, TAMANHOS.length, ...lista);
+  }
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const p2 = (n) => String(n).padStart(2, '0');
@@ -510,6 +516,9 @@ const Store = (() => {
     out.lojas = out.lojas.filter((l) => l && l.nome);
     if (out.lojas.length && !out.lojas.some((l) => l.matriz)) out.lojas[0].matriz = true;
     out.unidades = out.lojas.map((l) => l.nome);
+    if (!Array.isArray(out.ajustes.tamanhosExtra)) out.ajustes.tamanhosExtra = [];
+    syncTamanhos(out.ajustes.tamanhosExtra);
+    if (!TAMANHOS.some((x) => x.k === out.ajustes.tamanhoPadrao)) out.ajustes.tamanhoPadrao = '60x40';
     out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
     if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
     return out;
@@ -1029,7 +1038,7 @@ const Store = (() => {
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
-    CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
+    CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, syncTamanhos, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
     config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
     calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,
@@ -1056,8 +1065,27 @@ const Label = (() => {
     '40x30': { pad: 1.6, titulo: 3.6, tag: 0, val: 4.0, corpo: 2.8, qr: 11, qrCurto: true, rodape: 0, lote: false, resp: false, hora: false },
     '50x30': { pad: 1.6, titulo: 3.6, tag: 2.2, val: 4.0, corpo: 2.7, qr: 12, qrCurto: true, rodape: 0, lote: true, resp: false, hora: false },
     '60x40': { pad: 2.0, titulo: 4.2, tag: 2.4, val: 3.6, corpo: 2.8, qr: 14, rodape: 1.9, lote: true, resp: true, hora: true },
-    '100x50': { pad: 2.6, titulo: 5.6, tag: 3.2, val: 5.2, corpo: 3.5, qr: 21, rodape: 2.6, lote: true, resp: true, hora: true }
+    '100x50': { pad: 2.6, titulo: 5.6, tag: 3.2, val: 5.2, corpo: 3.5, qr: 21, rodape: 2.6, lote: true, resp: true, hora: true },
+    '40x25': { pad: 1.3, titulo: 2.9, tag: 0, val: 3.0, corpo: 2.3, qr: 9, qrCurto: true, rodape: 0, lote: false, resp: false, hora: false },
+    '50x25': { pad: 1.4, titulo: 3.2, tag: 2.0, val: 3.6, corpo: 2.5, qr: 11, qrCurto: true, rodape: 0, lote: true, resp: false, hora: false },
+    '60x30': { pad: 1.6, titulo: 3.8, tag: 2.3, val: 4.0, corpo: 2.8, qr: 13, qrCurto: true, rodape: 0, lote: true, resp: false, hora: true },
+    '80x40': { pad: 2.0, titulo: 4.6, tag: 2.6, val: 4.2, corpo: 3.0, qr: 17, rodape: 2.0, lote: true, resp: true, hora: true },
+    '80x50': { pad: 2.2, titulo: 5.0, tag: 2.8, val: 4.6, corpo: 3.2, qr: 20, rodape: 2.2, lote: true, resp: true, hora: true },
+    '100x74': { pad: 3.0, titulo: 6.6, tag: 3.6, val: 6.0, corpo: 4.1, qr: 30, rodape: 3.0, lote: true, resp: true, hora: true },
+    '100x100': { pad: 3.4, titulo: 7.0, tag: 3.8, val: 6.0, corpo: 4.1, qr: 30, rodape: 3.2, lote: true, resp: true, hora: true },
+    '100x150': { pad: 3.4, titulo: 7.4, tag: 4.0, val: 6.0, corpo: 4.1, qr: 30, rodape: 3.2, lote: true, resp: true, hora: true }
   };
+  // Tamanho personalizado: usa o modelo mais parecido e aumenta/diminui as letras na proporção.
+  function specDe(t) {
+    if (SPEC[t.k]) return SPEC[t.k];
+    let melhor = null, dist = Infinity;
+    Object.keys(SPEC).forEach((k) => { const [bw, bh] = k.split('x').map(Number); const d = Math.abs(Math.log(t.w / bw)) + Math.abs(Math.log(t.h / bh)); if (d < dist) { dist = d; melhor = k; } });
+    const [bw, bh] = melhor.split('x').map(Number), b = SPEC[melhor], f = Math.min(t.w / bw, t.h / bh);
+    const out = Object.assign({}, b);
+    ['pad', 'titulo', 'tag', 'val', 'corpo', 'rodape'].forEach((c) => { out[c] = b[c] * f; });
+    out.qr = Math.min(b.qr * f, t.h - 2 * out.pad - out.titulo * 1.5, t.w * 0.4);
+    return out;
+  }
   const FONTE = '"DM Sans", Arial, Helvetica, sans-serif';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -1096,7 +1124,7 @@ const Label = (() => {
   function desenhar(canvas, d, tamanhoK, ajustes, k) {
     const S = Store;
     const t = S.TAMANHOS.find((x) => x.k === tamanhoK) || S.TAMANHOS[2];
-    const s = SPEC[t.k];
+    const s = specDe(t);
     canvas.width = Math.round(t.w * k); canvas.height = Math.round(t.h * k);
     const ctx = canvas.getContext('2d');
     const mm = (v) => v * k;
@@ -1118,7 +1146,7 @@ const Label = (() => {
       ctx.fillText(tagTxt, x1 - tagW + mm(0.9), y + mm(0.2) + th * 0.5 + mm(s.tag) * 0.36);
     }
     fonte('700', s.titulo);
-    const linhasTit = quebrar(ctx, d.produtoNome.toUpperCase(), x1 - x0 - (tagW ? tagW + mm(1.5) : 0), 2);
+    const linhasTit = quebrar(ctx, d.produtoNome.toUpperCase(), x1 - x0 - (tagW ? tagW + mm(1.5) : 0), t.h >= 100 ? 4 : t.h >= 70 ? 3 : 2);
     const lhT = mm(s.titulo * 1.12);
     linhasTit.forEach((l, i) => ctx.fillText(l, x0, y + lhT * (i + 1) - mm(s.titulo) * 0.2));
     y += Math.max(lhT * linhasTit.length, s.tag ? mm(s.tag * 1.35 + 0.4) : 0) + mm(s.pad * 0.45);
@@ -1185,7 +1213,7 @@ const Label = (() => {
     return canvas;
   }
 
-  return { desenhar, qrTexto, esc, SPEC };
+  return { desenhar, qrTexto, esc, SPEC, specDe };
 })();
 
 // PDF mínimo: cada página é uma imagem JPEG do tamanho exato da página.
@@ -3296,19 +3324,23 @@ const BtPrinter = (() => {
     return l && { id: l.id, produtoNome: l.produtoNome, cons: l.cons, manipulacao: new Date(l.manipulacao), validade: new Date(l.validade), lote: l.lote,
       responsavel: l.responsavel, alergenicos: l.alergenicos || [], qtdProd: l.qtdProd, unidade: l.unidade, porcoesPorEtq: l.porcoesPorEtq || 0 };
   }
+  // Escolha do tamanho: grade de botões que quebra em linhas (cabem muitos tamanhos)
+  function tamanhosHtml(acao, atual) {
+    return '<div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho">' +
+      S.TAMANHOS.map((x) => '<button data-a="' + acao + '" data-v="' + x.k + '" aria-pressed="' + (x.k === atual) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div>';
+  }
   VIEWS.imprimir = () => {
     const dados = dadosEtiqueta();
     if (!dados) { setTimeout(() => ir('#/nova'), 0); return { html: '', semNav: true }; }
     const d = S.config();
-    const tam = ui.tamanho || d.ajustes.tamanhoPadrao;
+    const tam = S.TAMANHOS.some((x) => x.k === ui.tamanho) ? ui.tamanho : d.ajustes.tamanhoPadrao;
     const t = S.TAMANHOS.find((x) => x.k === tam);
     const q = trabalho.qtd;
     const reimp = trabalho.origem === 'reimp';
     const viaPdf = !!downloads;
     let html = '<header class="hdr sub"><a class="voltar" href="' + (reimp ? '#/relatorio' : '#/nova?manter=1') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (reimp ? 'Reimprimir etiqueta' : 'Conferir e imprimir') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="previa"><canvas id="previa" role="img" aria-label="Prévia da etiqueta de ' + esc(dados.produtoNome) + '" style="box-shadow:0 2px 8px rgba(0,0,0,.15);border-radius:3px;background:#fff"></canvas><span class="dica">Prévia em escala · ' + t.w + '×' + t.h + ' mm</span></div>' +
-      '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho">' +
-      S.TAMANHOS.map((x) => '<button data-a="tam" data-v="' + x.k + '" aria-pressed="' + (x.k === tam) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
+      '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span>' + tamanhosHtml('tam', tam) + (t.w > 50 ? '<p class="dica" style="margin:4px 0 0">A NIIMBOT B1 só imprime até 50 mm de largura. Para ' + t.w + '×' + t.h + ', use uma impressora de etiqueta de ' + (t.w > 80 ? '100' : '80') + ' mm (pelo computador ou pelo PDF).</p>' : '') + '</div>' +
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
@@ -4166,7 +4198,7 @@ const BtPrinter = (() => {
       ? 'Os dados ficam guardados online e são os mesmos em todos os celulares conectados.'
       : 'Os dados ficam guardados só neste celular. Faça backup com frequência e guarde o arquivo no Drive ou no WhatsApp.';
     let html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' +
-      '<h2 style="margin:6px 0 0;font-size:17px">Estabelecimento</h2><p class="dica" style="margin:0">Sai no rodapé das etiquetas 60×40 e 100×50 e no relatório.</p>' +
+      '<h2 style="margin:6px 0 0;font-size:17px">Estabelecimento</h2><p class="dica" style="margin:0">Sai no rodapé das etiquetas a partir de 60×40 e no relatório.</p>' +
       '<div class="campo"><label class="lbl" for="a-nome">Nome</label><input id="a-nome" class="inp" value="' + esc(a.nome) + '" maxlength="40" placeholder="Ex.: Restaurante Sabor da Casa"></div>' +
       '<div class="campo"><label class="lbl" for="a-cnpj">CNPJ</label><input id="a-cnpj" class="inp" inputmode="numeric" value="' + esc(a.cnpj) + '" placeholder="00.000.000/0000-00"><div class="msg-erro" id="cnpj-err" hidden>CNPJ precisa ter 14 números.</div></div>' +
       (S.perfil ? '<h2 style="margin:14px 0 0;font-size:17px">Equipe e acessos</h2><a class="card linha" href="#/equipe" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Cadastrar e gerenciar a equipe</span><span class="t2">' + plural(S.usuarios().filter((u) => u.ativo !== false).length, 'pessoa ativa', 'pessoas ativas') + ' · administradores e responsáveis</span></span>' + I.seta + '</a>' : ('<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
@@ -4174,8 +4206,9 @@ const BtPrinter = (() => {
       '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>')) +
       impressoraBtHtml() + impressoraPcHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Impressão</h2>' +
-      '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho padrão">' +
-      S.TAMANHOS.map((x) => '<button data-a="tamPad" data-v="' + x.k + '" aria-pressed="' + (x.k === a.tamanhoPadrao) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
+      '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span>' + tamanhosHtml('tamPad', a.tamanhoPadrao) + '</div>' +
+      '<div class="campo"><span class="lbl">Outro tamanho (largura × altura, em mm)</span><div style="display:flex;gap:8px;align-items:center"><input id="tx-w" class="inp" inputmode="numeric" placeholder="Largura" aria-label="Largura em mm" style="flex:1;min-width:0"><span>×</span><input id="tx-h" class="inp" inputmode="numeric" placeholder="Altura" aria-label="Altura em mm" style="flex:1;min-width:0"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addTam">Adicionar</button></div>' +
+      (a.tamanhosExtra.length ? '<div class="chips" style="margin-top:6px">' + a.tamanhosExtra.map((e, i) => '<button class="chip" data-a="tirarTam" data-i="' + i + '" aria-label="Remover ' + e.w + '×' + e.h + '">' + e.w + '×' + e.h + ' ✕</button>').join('') + '</div>' : '') + '</div>' +
       '<div class="campo"><label class="lbl" for="a-imp">Nome da impressora (para lembrar)</label><input id="a-imp" class="inp" value="' + esc(a.impressora) + '" maxlength="40" placeholder="Ex.: Térmica da cozinha"></div>' +
       '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como imprimir na impressora térmica</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.5;font-size:14px">' +
       '<li>Instale no celular o app da sua impressora de etiquetas (o do fabricante) e pareie a impressora pelo Bluetooth.</li>' +
@@ -4235,6 +4268,17 @@ const BtPrinter = (() => {
         addResp: () => { const v = $('#a-resp').value.trim(); if (!v) return; if (!a.responsaveis.includes(v)) a.responsaveis.push(v); S.salvarConfig(); atualizar(); },
         tirarResp: (b) => { a.responsaveis.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
         tamPad: (b) => { a.tamanhoPadrao = b.dataset.v; S.salvarConfig(); atualizar(); },
+        addTam: () => {
+          const w = Math.round(S.num($('#tx-w').value)), h = Math.round(S.num($('#tx-h').value));
+          if (!(w >= 20 && w <= 150 && h >= 15 && h <= 200)) { toast('Use de 20 a 150 mm de largura e de 15 a 200 mm de altura.'); return; }
+          if (S.TAMANHOS.some((x) => x.w === w && x.h === h)) { toast(w + '×' + h + ' já está na lista.'); return; }
+          a.tamanhosExtra.push({ w, h }); S.syncTamanhos(a.tamanhosExtra); a.tamanhoPadrao = w + 'x' + h; S.salvarConfig(); toast('Tamanho ' + w + '×' + h + ' adicionado e escolhido como padrão.'); atualizar();
+        },
+        tirarTam: (b) => {
+          const e = a.tamanhosExtra.splice(Number(b.dataset.i), 1)[0]; S.syncTamanhos(a.tamanhosExtra);
+          if (e && a.tamanhoPadrao === e.w + 'x' + e.h) a.tamanhoPadrao = '60x40';
+          S.salvarConfig(); atualizar();
+        },
         backup: (b) => fazerBackup(b),
         ...acoesConta,
         ...acoesImpressora,

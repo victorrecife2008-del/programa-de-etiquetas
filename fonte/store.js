@@ -12,10 +12,16 @@ const Store = (() => {
   const UNIDADES = ['kg', 'L', 'un', 'porç.'];   // 'un' e 'porç.' só em lançamentos antigos
   const UNIDADES_PESO = ['kg', 'L'];
   const ALERGENICOS = ['Glúten', 'Leite', 'Ovo', 'Soja', 'Amendoim', 'Castanhas', 'Peixe', 'Crustáceos'];
-  const TAMANHOS = [
-    { k: '40x30', w: 40, h: 30 }, { k: '50x30', w: 50, h: 30 },
-    { k: '60x40', w: 60, h: 40 }, { k: '100x50', w: 100, h: 50 }
-  ];
+  // Tamanhos de etiqueta (mm). Os personalizados (Ajustes) entram no fim desta mesma lista.
+  const TAMANHOS_BASE = [
+    [40, 25], [40, 30], [50, 25], [50, 30], [60, 30], [60, 40], [80, 40], [80, 50], [100, 50], [100, 74], [100, 100], [100, 150]
+  ].map(([w, h]) => ({ k: w + 'x' + h, w, h }));
+  const TAMANHOS = TAMANHOS_BASE.slice();
+  function syncTamanhos(extras) {
+    const lista = TAMANHOS_BASE.slice();
+    (extras || []).forEach((e) => { const w = Math.round(Number(e.w)), h = Math.round(Number(e.h)); if (w >= 20 && h >= 15 && w <= 150 && h <= 200 && !lista.some((x) => x.w === w && x.h === h)) lista.push({ k: w + 'x' + h, w, h, extra: true }); });
+    TAMANHOS.splice(0, TAMANHOS.length, ...lista);
+  }
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const p2 = (n) => String(n).padStart(2, '0');
@@ -77,6 +83,9 @@ const Store = (() => {
     out.lojas = out.lojas.filter((l) => l && l.nome);
     if (out.lojas.length && !out.lojas.some((l) => l.matriz)) out.lojas[0].matriz = true;
     out.unidades = out.lojas.map((l) => l.nome);
+    if (!Array.isArray(out.ajustes.tamanhosExtra)) out.ajustes.tamanhosExtra = [];
+    syncTamanhos(out.ajustes.tamanhosExtra);
+    if (!TAMANHOS.some((x) => x.k === out.ajustes.tamanhoPadrao)) out.ajustes.tamanhoPadrao = '60x40';
     out.saipos = Object.assign({ lojas: {}, fator: 1 }, (c || {}).saipos || {});
     if (!out.saipos.lojas || typeof out.saipos.lojas !== 'object') out.saipos.lojas = {};
     return out;
@@ -596,7 +605,7 @@ const Store = (() => {
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
-    CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
+    CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, syncTamanhos, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
     config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
     calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,

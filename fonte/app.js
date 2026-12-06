@@ -1447,19 +1447,23 @@
     return l && { id: l.id, produtoNome: l.produtoNome, cons: l.cons, manipulacao: new Date(l.manipulacao), validade: new Date(l.validade), lote: l.lote,
       responsavel: l.responsavel, alergenicos: l.alergenicos || [], qtdProd: l.qtdProd, unidade: l.unidade, porcoesPorEtq: l.porcoesPorEtq || 0 };
   }
+  // Escolha do tamanho: grade de botões que quebra em linhas (cabem muitos tamanhos)
+  function tamanhosHtml(acao, atual) {
+    return '<div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho">' +
+      S.TAMANHOS.map((x) => '<button data-a="' + acao + '" data-v="' + x.k + '" aria-pressed="' + (x.k === atual) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div>';
+  }
   VIEWS.imprimir = () => {
     const dados = dadosEtiqueta();
     if (!dados) { setTimeout(() => ir('#/nova'), 0); return { html: '', semNav: true }; }
     const d = S.config();
-    const tam = ui.tamanho || d.ajustes.tamanhoPadrao;
+    const tam = S.TAMANHOS.some((x) => x.k === ui.tamanho) ? ui.tamanho : d.ajustes.tamanhoPadrao;
     const t = S.TAMANHOS.find((x) => x.k === tam);
     const q = trabalho.qtd;
     const reimp = trabalho.origem === 'reimp';
     const viaPdf = !!downloads;
     let html = '<header class="hdr sub"><a class="voltar" href="' + (reimp ? '#/relatorio' : '#/nova?manter=1') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (reimp ? 'Reimprimir etiqueta' : 'Conferir e imprimir') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="previa"><canvas id="previa" role="img" aria-label="Prévia da etiqueta de ' + esc(dados.produtoNome) + '" style="box-shadow:0 2px 8px rgba(0,0,0,.15);border-radius:3px;background:#fff"></canvas><span class="dica">Prévia em escala · ' + t.w + '×' + t.h + ' mm</span></div>' +
-      '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho">' +
-      S.TAMANHOS.map((x) => '<button data-a="tam" data-v="' + x.k + '" aria-pressed="' + (x.k === tam) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
+      '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span>' + tamanhosHtml('tam', tam) + (t.w > 50 ? '<p class="dica" style="margin:4px 0 0">A NIIMBOT B1 só imprime até 50 mm de largura. Para ' + t.w + '×' + t.h + ', use uma impressora de etiqueta de ' + (t.w > 80 ? '100' : '80') + ' mm (pelo computador ou pelo PDF).</p>' : '') + '</div>' +
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
@@ -2317,7 +2321,7 @@
       ? 'Os dados ficam guardados online e são os mesmos em todos os celulares conectados.'
       : 'Os dados ficam guardados só neste celular. Faça backup com frequência e guarde o arquivo no Drive ou no WhatsApp.';
     let html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' +
-      '<h2 style="margin:6px 0 0;font-size:17px">Estabelecimento</h2><p class="dica" style="margin:0">Sai no rodapé das etiquetas 60×40 e 100×50 e no relatório.</p>' +
+      '<h2 style="margin:6px 0 0;font-size:17px">Estabelecimento</h2><p class="dica" style="margin:0">Sai no rodapé das etiquetas a partir de 60×40 e no relatório.</p>' +
       '<div class="campo"><label class="lbl" for="a-nome">Nome</label><input id="a-nome" class="inp" value="' + esc(a.nome) + '" maxlength="40" placeholder="Ex.: Restaurante Sabor da Casa"></div>' +
       '<div class="campo"><label class="lbl" for="a-cnpj">CNPJ</label><input id="a-cnpj" class="inp" inputmode="numeric" value="' + esc(a.cnpj) + '" placeholder="00.000.000/0000-00"><div class="msg-erro" id="cnpj-err" hidden>CNPJ precisa ter 14 números.</div></div>' +
       (S.perfil ? '<h2 style="margin:14px 0 0;font-size:17px">Equipe e acessos</h2><a class="card linha" href="#/equipe" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Cadastrar e gerenciar a equipe</span><span class="t2">' + plural(S.usuarios().filter((u) => u.ativo !== false).length, 'pessoa ativa', 'pessoas ativas') + ' · administradores e responsáveis</span></span>' + I.seta + '</a>' : ('<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
@@ -2325,8 +2329,9 @@
       '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>')) +
       impressoraBtHtml() + impressoraPcHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Impressão</h2>' +
-      '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span><div class="seg" style="grid-template-columns:repeat(4,1fr)" role="group" aria-label="Tamanho padrão">' +
-      S.TAMANHOS.map((x) => '<button data-a="tamPad" data-v="' + x.k + '" aria-pressed="' + (x.k === a.tamanhoPadrao) + '">' + x.w + '×' + x.h + '</button>').join('') + '</div></div>' +
+      '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span>' + tamanhosHtml('tamPad', a.tamanhoPadrao) + '</div>' +
+      '<div class="campo"><span class="lbl">Outro tamanho (largura × altura, em mm)</span><div style="display:flex;gap:8px;align-items:center"><input id="tx-w" class="inp" inputmode="numeric" placeholder="Largura" aria-label="Largura em mm" style="flex:1;min-width:0"><span>×</span><input id="tx-h" class="inp" inputmode="numeric" placeholder="Altura" aria-label="Altura em mm" style="flex:1;min-width:0"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addTam">Adicionar</button></div>' +
+      (a.tamanhosExtra.length ? '<div class="chips" style="margin-top:6px">' + a.tamanhosExtra.map((e, i) => '<button class="chip" data-a="tirarTam" data-i="' + i + '" aria-label="Remover ' + e.w + '×' + e.h + '">' + e.w + '×' + e.h + ' ✕</button>').join('') + '</div>' : '') + '</div>' +
       '<div class="campo"><label class="lbl" for="a-imp">Nome da impressora (para lembrar)</label><input id="a-imp" class="inp" value="' + esc(a.impressora) + '" maxlength="40" placeholder="Ex.: Térmica da cozinha"></div>' +
       '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como imprimir na impressora térmica</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.5;font-size:14px">' +
       '<li>Instale no celular o app da sua impressora de etiquetas (o do fabricante) e pareie a impressora pelo Bluetooth.</li>' +
@@ -2386,6 +2391,17 @@
         addResp: () => { const v = $('#a-resp').value.trim(); if (!v) return; if (!a.responsaveis.includes(v)) a.responsaveis.push(v); S.salvarConfig(); atualizar(); },
         tirarResp: (b) => { a.responsaveis.splice(Number(b.dataset.i), 1); S.salvarConfig(); atualizar(); },
         tamPad: (b) => { a.tamanhoPadrao = b.dataset.v; S.salvarConfig(); atualizar(); },
+        addTam: () => {
+          const w = Math.round(S.num($('#tx-w').value)), h = Math.round(S.num($('#tx-h').value));
+          if (!(w >= 20 && w <= 150 && h >= 15 && h <= 200)) { toast('Use de 20 a 150 mm de largura e de 15 a 200 mm de altura.'); return; }
+          if (S.TAMANHOS.some((x) => x.w === w && x.h === h)) { toast(w + '×' + h + ' já está na lista.'); return; }
+          a.tamanhosExtra.push({ w, h }); S.syncTamanhos(a.tamanhosExtra); a.tamanhoPadrao = w + 'x' + h; S.salvarConfig(); toast('Tamanho ' + w + '×' + h + ' adicionado e escolhido como padrão.'); atualizar();
+        },
+        tirarTam: (b) => {
+          const e = a.tamanhosExtra.splice(Number(b.dataset.i), 1)[0]; S.syncTamanhos(a.tamanhosExtra);
+          if (e && a.tamanhoPadrao === e.w + 'x' + e.h) a.tamanhoPadrao = '60x40';
+          S.salvarConfig(); atualizar();
+        },
         backup: (b) => fazerBackup(b),
         ...acoesConta,
         ...acoesImpressora,
