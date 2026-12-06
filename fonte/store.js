@@ -51,7 +51,7 @@ const Store = (() => {
   function configPadrao() {
     return {
       ajustes: {
-        nome: '', cnpj: '', responsaveis: [], tamanhoPadrao: '60x40', impressora: '', lembreteBackup: 'semanal',
+        nome: '', cnpj: '', responsaveis: [], tamanhoPadrao: '60x40', tamanhosExtra: [], impressora: '', lembreteBackup: 'semanal',
         temp: { r: '0 °C a 4 °C', c: '−18 °C ou menos', a: 'Temperatura ambiente' }
       },
       categorias: ['Carnes', 'Guarnições', 'Molhos', 'Sobremesas'],

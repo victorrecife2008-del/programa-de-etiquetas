@@ -484,7 +484,7 @@ const Store = (() => {
   function configPadrao() {
     return {
       ajustes: {
-        nome: '', cnpj: '', responsaveis: [], tamanhoPadrao: '60x40', impressora: '', lembreteBackup: 'semanal',
+        nome: '', cnpj: '', responsaveis: [], tamanhoPadrao: '60x40', tamanhosExtra: [], impressora: '', lembreteBackup: 'semanal',
         temp: { r: '0 °C a 4 °C', c: '−18 °C ou menos', a: 'Temperatura ambiente' }
       },
       categorias: ['Carnes', 'Guarnições', 'Molhos', 'Sobremesas'],
@@ -3343,7 +3343,7 @@ const BtPrinter = (() => {
     const viaPdf = !!downloads;
     let html = '<header class="hdr sub"><a class="voltar" href="' + (reimp ? '#/relatorio' : '#/nova?manter=1') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (reimp ? 'Reimprimir etiqueta' : 'Conferir e imprimir') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="previa"><canvas id="previa" role="img" aria-label="Prévia da etiqueta de ' + esc(dados.produtoNome) + '" style="box-shadow:0 2px 8px rgba(0,0,0,.15);border-radius:3px;background:#fff"></canvas><span class="dica">Prévia em escala · ' + t.w + '×' + t.h + ' mm</span></div>' +
-      '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span>' + tamanhosHtml('tam', tam) + (t.w > 50 ? '<p class="dica" style="margin:4px 0 0">A NIIMBOT B1 só imprime até 50 mm de largura. Para ' + t.w + '×' + t.h + ', use uma impressora de etiqueta de ' + (t.w > 80 ? '100' : '80') + ' mm (pelo computador ou pelo PDF).</p>' : '') + '</div>' +
+      '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span>' + tamanhosHtml('tam', tam) + ((() => { const m = modeloImp(); return m && t.w > m.larg ? '<div class="aviso warn" style="margin-top:6px">A ' + esc(m.nome) + ' imprime até ' + m.larg + ' mm de largura: a etiqueta de ' + t.w + '×' + t.h + ' sai reduzida. Escolha um tamanho menor ou troque o modelo em Ajustes.</div>' : ''; })()) + '</div>' +
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
@@ -3557,8 +3557,9 @@ const BtPrinter = (() => {
   }
   // Escolher a impressora: o próprio app liga o Bluetooth, procura por perto e pareia.
   function usarImpressora(d, depois) {
-    const niim = BtPrinter.ehNiimbot(d.nome);
+    const niim = BtPrinter.ehNiimbot(d.nome), mid = modeloPeloNome(d.nome);
     BtPrinter.salvar(Object.assign({ endereco: d.endereco, nome: d.nome || d.endereco }, niim ? { linguagem: 'niimbot' } : {}));
+    if (mid) { const m = MODELOS_IMP.find((x) => x.id === mid); BtPrinter.salvar({ modelo: mid, linguagem: m.ling }); if (Number(S.config().ajustes.tamanhoPadrao.split('x')[0]) > m.larg) { S.config().ajustes.tamanhoPadrao = m.tam; S.salvarConfig(); } }
     if (niim && Number(S.config().ajustes.tamanhoPadrao.split('x')[0]) > 50) { S.config().ajustes.tamanhoPadrao = '50x30'; S.salvarConfig(); }
     modal('<h3>Impressora pronta</h3><p><b>' + esc(d.nome || d.endereco) + '</b> está conectada ao app' + (niim ? ' (NIIMBOT)' : '') + '. Quer imprimir uma etiqueta de teste agora?</p>' +
       '<div class="grid2"><button class="btn sec2" data-m="depois">Depois</button><button class="btn" data-m="teste">Imprimir teste</button></div>', {
@@ -3625,6 +3626,66 @@ const BtPrinter = (() => {
     });
   }
   let abaPc = null;
+  // ===== Modelos de impressora (lista suspensa) =====
+  // ling: comandos que o app manda pelo Bluetooth · larg: largura máxima de impressão (mm) · tam: tamanho sugerido
+  const MODELOS_IMP = [
+    { id: 'niimbot-b1', nome: 'NIIMBOT B1', grupo: 'NIIMBOT (rolo pequeno)', ling: 'niimbot', larg: 50, tam: '50x30' },
+    { id: 'niimbot-b21', nome: 'NIIMBOT B21', grupo: 'NIIMBOT (rolo pequeno)', ling: 'niimbot', larg: 50, tam: '50x30' },
+    { id: 'niimbot-b3s', nome: 'NIIMBOT B3S', grupo: 'NIIMBOT (rolo pequeno)', ling: 'niimbot', larg: 75, tam: '60x40' },
+    { id: 'oasis-8380b', nome: 'Oasis OIA-8380-B', grupo: 'Etiqueta grande (até 104 mm)', ling: 'tspl', larg: 104, tam: '100x74', marca: 'Oasis' },
+    { id: 'oasis-8381b', nome: 'Oasis OIA-8381-B', grupo: 'Etiqueta grande (até 104 mm)', ling: 'tspl', larg: 104, tam: '100x74', marca: 'Oasis' },
+    { id: 'xp-420b', nome: 'Xprinter XP-420B / XP-470B', grupo: 'Etiqueta grande (até 104 mm)', ling: 'tspl', larg: 104, tam: '100x50', marca: 'Xprinter' },
+    { id: 'idprt-sp410', nome: 'iDPRT SP410', grupo: 'Etiqueta grande (até 104 mm)', ling: 'tspl', larg: 104, tam: '100x50', marca: 'iDPRT' },
+    { id: 'xp-365b', nome: 'Xprinter XP-365B / XP-236B', grupo: 'Etiqueta média (até 80 mm)', ling: 'tspl', larg: 80, tam: '60x40', marca: 'Xprinter' },
+    { id: 'tspl', nome: 'Outra impressora de etiqueta (TSPL)', grupo: 'Outras', ling: 'tspl', larg: 104, tam: '60x40' },
+    { id: 'elgin-l42', nome: 'Elgin L42 Pro / L42 DT', grupo: 'Pelo computador (driver do Windows)', ling: '', larg: 104, tam: '100x50', marca: 'Elgin' },
+    { id: 'argox-os214', nome: 'Argox OS-214 / OS-2140', grupo: 'Pelo computador (driver do Windows)', ling: '', larg: 104, tam: '100x50', marca: 'Argox' },
+    { id: 'zebra', nome: 'Zebra GC420 / ZD220 / ZD230', grupo: 'Pelo computador (driver do Windows)', ling: '', larg: 104, tam: '100x50', marca: 'Zebra' },
+    { id: 'pdf', nome: 'Outra etiquetadora (pelo PDF ou app do fabricante)', grupo: 'Outras', ling: '', larg: 104, tam: '' }
+  ];
+  // Onde fica o modelo: junto da impressora Bluetooth (app/PWA) ou, sem o módulo de Bluetooth, no próprio aparelho.
+  const temModBt = () => typeof BtPrinter !== 'undefined';
+  function impCfg() {
+    if (temModBt()) return BtPrinter.config();
+    try { return JSON.parse(localStorage.getItem('etq-imp-modelo') || '{}') || {}; } catch (e) { return {}; }
+  }
+  function impSalvar(p) {
+    if (temModBt()) return BtPrinter.salvar(p);
+    try { localStorage.setItem('etq-imp-modelo', JSON.stringify(Object.assign(impCfg(), p))); } catch (e) { /* ok */ }
+  }
+  function modeloImp() {
+    const c = impCfg();
+    return MODELOS_IMP.find((m) => m.id === c.modelo) || (c.linguagem === 'niimbot' && c.endereco ? MODELOS_IMP[0] : null);
+  }
+  function modeloPeloNome(nome) {
+    const n = String(nome || '').toUpperCase();
+    if (/8380/.test(n)) return 'oasis-8380b';
+    if (/8381/.test(n)) return 'oasis-8381b';
+    if (/^B21/.test(n)) return 'niimbot-b21';
+    if (/^B3S/.test(n)) return 'niimbot-b3s';
+    if (temModBt() && BtPrinter.ehNiimbot(nome)) return 'niimbot-b1';
+    if (/XP-?(420|470)/.test(n)) return 'xp-420b';
+    if (/XP-?(365|236)/.test(n)) return 'xp-365b';
+    if (/SP410/.test(n)) return 'idprt-sp410';
+    return '';
+  }
+  function modeloImpHtml() {
+    const m = modeloImp(), grupos = [];
+    MODELOS_IMP.forEach((x) => { if (!grupos.includes(x.grupo)) grupos.push(x.grupo); });
+    return '<h2 style="margin:14px 0 0;font-size:17px">Modelo da impressora</h2>' +
+      '<select class="inp" data-tam="modeloImp" aria-label="Modelo da impressora" style="height:48px;font-size:16px;font-weight:600">' +
+      (m ? '' : '<option value="" selected>Escolha o modelo…</option>') +
+      grupos.map((g) => '<optgroup label="' + esc(g) + '">' + MODELOS_IMP.filter((x) => x.grupo === g).map((x) => '<option value="' + x.id + '"' + (m && m.id === x.id ? ' selected' : '') + '>' + esc(x.nome) + '</option>').join('') + '</optgroup>').join('') + '</select>' +
+      (m ? '<p class="dica" style="margin:0">' + (m.ling === 'niimbot' ? 'Protocolo NIIMBOT (Bluetooth direto)' : m.ling === 'tspl' ? 'Comandos TSPL (Bluetooth direto ou computador)' : m.marca ? 'Pelo computador, com o driver da ' + m.marca : 'Impressão pelo PDF') + ' · imprime até ' + m.larg + ' mm de largura' + (m.tam ? ' · tamanho indicado ' + m.tam.replace('x', '×') + ' mm' : '') + '.</p>' : '');
+  }
+  function escolherModelo(id) {
+    const m = MODELOS_IMP.find((x) => x.id === id); if (!m) return;
+    impSalvar(Object.assign({ modelo: m.id }, m.ling ? { linguagem: m.ling } : {}, m.ling === 'tspl' && m.larg > 80 ? { gap: 3 } : {}));
+    const a = S.config().ajustes, larg = Number(a.tamanhoPadrao.split('x')[0]);
+    let msg = 'Modelo: ' + m.nome + '.';
+    if (m.tam && (larg > m.larg || (m.larg >= 100 && larg < 80))) { a.tamanhoPadrao = m.tam; S.salvarConfig(); msg += ' Tamanho padrão: ' + m.tam.replace('x', '×') + ' mm.'; }
+    toast(msg); atualizar();
+  }
   function impressoraPcHtml() {
     if (!ehComputador()) return '';
     const c = pcConfig(), aba = abaPc || c.modo || 'spooler';
@@ -3636,9 +3697,9 @@ const BtPrinter = (() => {
       (c.sempre && c.modo === m ? 'Ligado: Imprimir já usa este jeito, sem perguntar' : 'Desligado') + '</span></span><input type="checkbox" data-a="pcSempre" data-v="' + m + '" style="width:24px;height:24px;accent-color:var(--green)"' + (c.sempre && c.modo === m ? ' checked' : '') + '></label>';
     if (aba === 'spooler') {
       h += usar('spooler') +
-        '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Passo a passo (NIIMBOT B1 e outras térmicas)</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
-        '<li>Instale o <b>driver da impressora</b> no computador (para a NIIMBOT B1: site da NIIMBOT › Download › driver do Windows/Mac) e ligue a impressora pelo <b>cabo USB</b> ou pareie pelo Bluetooth do computador.</li>' +
-        '<li>Em <b>Impressoras e scanners</b> do Windows, abra a impressora › <b>Preferências de impressão</b> e escolha o papel <b>50 × 30 mm</b> (o mesmo tamanho escolhido no app). Se puder, deixe ela como <b>impressora padrão</b>.</li>' +
+        '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Passo a passo (' + esc((modeloImp() || {}).nome || 'impressora térmica') + ')</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
+        '<li>Instale o <b>driver da impressora</b> no computador (' + esc(((modeloImp() || {}).marca || ((modeloImp() || {}).ling === 'niimbot' ? 'NIIMBOT' : 'site do fabricante'))) + ' › Download › driver do Windows) e ligue a impressora pelo <b>cabo USB</b> ou pareie pelo Bluetooth do computador.</li>' +
+        '<li>Em <b>Impressoras e scanners</b> do Windows, abra a impressora › <b>Preferências de impressão</b> e escolha o papel <b>' + esc(S.config().ajustes.tamanhoPadrao.replace('x', ' × ')) + ' mm</b> (o mesmo tamanho escolhido no app). Se puder, deixe ela como <b>impressora padrão</b>.</li>' +
         '<li>No app, toque em <b>Imprimir</b> › <b>Spooler do Windows</b>.</li>' +
         '<li>Na janela de impressão: <b>Destino</b> = sua impressora, <b>Margens: Nenhuma</b>, <b>Escala: 100%</b> (ou Padrão), desmarque <b>Cabeçalhos e rodapés</b>. O Chrome lembra dessas escolhas.</li>' +
         '<li>Confira se saiu uma etiqueta por página e confirme no app.</li></ol>' +
@@ -3663,17 +3724,17 @@ const BtPrinter = (() => {
   function impressoraBtHtml() {
     if (!temBt()) return '';
     const c = BtPrinter.config();
-    const niim = c.linguagem === 'niimbot', tamPad = S.config().ajustes.tamanhoPadrao, larga = Number(tamPad.split('x')[0]) > 50;
+    const mod = modeloImp(), niim = c.linguagem === 'niimbot', tamPad = S.config().ajustes.tamanhoPadrao, larga = Number(tamPad.split('x')[0]) > (mod ? mod.larg : 50);
     return '<h2 style="margin:14px 0 0;font-size:17px">Impressora Bluetooth</h2>' +
       '<div class="card linha"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1">' + esc(c.nome || 'Nenhuma escolhida') + '</span><span class="t2">' + (c.endereco ? 'Conectada ao app' : 'Ligue a impressora e toque em Conectar') + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="escolherImp">' + (c.endereco ? 'Trocar' : 'Conectar') + '</button></div>' +
-      '<div class="campo"><span class="lbl">Tipo da impressora</span><div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="group" aria-label="Tipo da impressora">' +
+      '<details class="card" style="padding:10px 14px"' + (modeloImp() ? '' : ' open') + '><summary style="font-weight:600;cursor:pointer;min-height:28px">Comandos da impressora (avançado)</summary><div class="campo" style="margin-top:8px"><div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="group" aria-label="Tipo da impressora">' +
       [['niimbot', 'NIIMBOT'], ['tspl', 'TSPL'], ['escpos', 'ESC/POS']].map(([v, t]) => '<button data-a="lingua" data-v="' + v + '" aria-pressed="' + (c.linguagem === v) + '">' + t + '</button>').join('') + '</div>' +
       '<span class="dica" style="margin-top:6px">' + (niim
         ? 'Para NIIMBOT B1, B21, D110 e parecidas. Deixe o app oficial da NIIMBOT fechado na hora de imprimir.'
-        : 'A maioria das impressoras de etiqueta usa TSPL. Se o teste sair em branco ou com símbolos estranhos, troque e teste de novo.') + '</span></div>' +
+        : 'A maioria das impressoras de etiqueta usa TSPL. Se o teste sair em branco ou com símbolos estranhos, troque e teste de novo.') + '</span></div></details>' +
       (niim
         ? '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Intensidade</span><span class="t2">1 mais clara · 5 mais escura</span></span><div class="step"><button data-a="densN" data-d="-1" aria-label="Mais clara">−</button><span class="v">' + c.densNiim + '</span><button data-a="densN" data-d="1" aria-label="Mais escura">+</button></div></div>' +
-          (larga ? '<div class="aviso warn">A B1 imprime até 50 mm de largura. Etiquetas de ' + esc(tamPad.replace('x', '×')) + ' mm saem reduzidas: em Impressão, escolha 40×30 ou 50×30 (o rolo da B1).</div>' : '')
+          (larga ? '<div class="aviso warn">A ' + esc(mod ? mod.nome : 'B1') + ' imprime até ' + (mod ? mod.larg : 50) + ' mm de largura. Etiquetas de ' + esc(tamPad.replace('x', '×')) + ' mm saem reduzidas: em Impressão, escolha um tamanho menor.</div>' : '')
         : '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Espaço entre etiquetas</span><span class="t2">medida do vão no rolo (TSPL)</span></span><div class="step"><button data-a="gap" data-d="-1" aria-label="Diminuir espaço">−</button><span class="v">' + c.gap + ' mm</span><button data-a="gap" data-d="1" aria-label="Aumentar espaço">+</button></div></div>' +
           '<label class="card linha"><span class="tx"><span class="t1">Inverter preto e branco</span><span class="t2">Use se o teste sair com o fundo preto</span></span><input type="checkbox" data-a="inverter" style="width:24px;height:24px;accent-color:var(--green)"' + (c.inverter ? ' checked' : '') + '></label>') +
       (niim ? '<button class="lnk" data-a="diagImp" style="align-self:center">Copiar diagnóstico da impressora</button>' : '') +
@@ -3697,6 +3758,7 @@ const BtPrinter = (() => {
   const acoesImpressora = {
     escolherImp: () => escolherImpressora(() => atualizar()),
     lingua: (b) => { BtPrinter.salvar({ linguagem: b.dataset.v }); atualizar(); },
+    modeloImp: (b) => escolherModelo(b.dataset.v),
     gap: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ gap: Math.max(0, Math.min(10, c.gap + Number(b.dataset.d))) }); atualizar(); },
     densN: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ densNiim: Math.max(1, Math.min(5, c.densNiim + Number(b.dataset.d))) }); atualizar(); },
     inverter: (el) => { BtPrinter.salvar({ inverter: !BtPrinter.config().inverter }); atualizar(); },
@@ -4185,7 +4247,7 @@ const BtPrinter = (() => {
   };
 
   function ajustesResponsavel() {
-    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() + impressoraBtHtml() + impressoraPcHtml() +
+    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() + modeloImpHtml() + impressoraBtHtml() + impressoraPcHtml() +
       '<p class="dica" style="margin:0">Produtos, ajustes e equipe são cuidados pelos administradores.</p>' +
       '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como imprimir na impressora térmica</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.5;font-size:14px">' +
       '<li>Toque em <b>Imprimir</b> e escolha <b>Enviar PDF para o app da impressora</b>.</li><li>Escolha o app da sua impressora e imprima.</li><li>Volte aqui e confirme quantas etiquetas saíram.</li></ol></details></div>';
@@ -4207,7 +4269,7 @@ const BtPrinter = (() => {
       (S.perfil ? '<h2 style="margin:14px 0 0;font-size:17px">Equipe e acessos</h2><a class="card linha" href="#/equipe" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Cadastrar e gerenciar a equipe</span><span class="t2">' + plural(S.usuarios().filter((u) => u.ativo !== false).length, 'pessoa ativa', 'pessoas ativas') + ' · administradores e responsáveis</span></span>' + I.seta + '</a>' : ('<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
       (a.responsaveis.length ? a.responsaveis.map((r, i) => '<button class="chip" data-a="tirarResp" data-i="' + i + '" aria-label="Remover ' + esc(r) + '">' + esc(r) + ' ✕</button>').join('') : '<span class="dica">Ninguém cadastrado. Os nomes usados nas etiquetas entram aqui sozinhos.</span>') +
       '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>')) +
-      impressoraBtHtml() + impressoraPcHtml() +
+      modeloImpHtml() + impressoraBtHtml() + impressoraPcHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Impressão</h2>' +
       '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span>' + tamanhosHtml('tamPad', a.tamanhoPadrao) + '</div>' +
       '<div class="campo"><span class="lbl">Outro tamanho (largura × altura, em mm)</span><div style="display:flex;gap:8px;align-items:center"><input id="tx-w" class="inp" inputmode="numeric" placeholder="Largura" aria-label="Largura em mm" style="flex:1;min-width:0"><span>×</span><input id="tx-h" class="inp" inputmode="numeric" placeholder="Altura" aria-label="Altura em mm" style="flex:1;min-width:0"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addTam">Adicionar</button></div>' +
