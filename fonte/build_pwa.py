@@ -57,6 +57,9 @@ manifest = {
 }
 (out/'manifest.webmanifest').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
 
+import datetime as _dt
+vfonte = hashlib.sha256((css + pwa + js).encode()).hexdigest()[:10]
+pwa = "window.__VERSAO = '" + vfonte + "'; window.__VERSAO_EM = '" + _dt.datetime.now(_dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ') + "';\n" + pwa
 html = f'''<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -134,6 +137,7 @@ self.addEventListener('fetch', (e) => {
 });
 ''' % (versao, json.dumps(arquivos))
 (out/'sw.js').write_text(sw, encoding='utf-8')
+(out/'versao.json').write_text(json.dumps({'v': vfonte}), encoding='utf-8')
 
 leia = '''ETIQUETAS DE PRODUÇÃO — app para celular (PWA)
 

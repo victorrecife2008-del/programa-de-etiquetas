@@ -178,6 +178,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
+window.__VERSAO = '80ef96a0ec'; window.__VERSAO_EM = '2026-12-07T13:15:21Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4316,6 +4317,46 @@ const BtPrinter = (() => {
       custoSug: () => { sugeriveis.forEach((l) => S.salvarFiscalProduto(l.p.id, { custo: l.saipos || l.prod })); toast(plural(sugeriveis.length, 'custo preenchido', 'custos preenchidos') + '.'); atualizar(); }
     } };
   };
+  // ===== Atualização do app =====
+  const URL_SITE = 'https://victorrecife2008-del.github.io/programa-de-etiquetas/';
+  const URL_APK = 'https://github.com/victorrecife2008-del/programa-de-etiquetas/releases/download/app-android/etiquetas.apk';
+  const ehApk = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  function atualizacaoHtml() {
+    const v = window.__VERSAO || '', em = window.__VERSAO_EM ? new Date(window.__VERSAO_EM) : null;
+    return '<h2 style="margin:14px 0 0;font-size:17px">Atualização do app</h2><div class="card linha"><span class="tx"><span class="t1">Versão ' + esc(v || '—') + '</span><span class="t2">' + (em ? 'de ' + S.fmtData(em) + ' ' + S.fmtHora(em) : '') + (ehApk() ? ' · app Android' : ' · site / app instalado') + '</span></span></div>' +
+      '<button class="btn sec2" data-a="verAtualizacao">Ver se tem atualização</button>';
+  }
+  // Compara a versão deste app com a publicada no site. No site/app instalado, atualiza na hora; no Android, oferece o APK novo.
+  async function verificarAtualizacao(botao, avisar) {
+    if (!window.__VERSAO) { if (avisar) toast('Esta versão do app já se atualiza sozinha.'); return false; }
+    if (botao) { botao.disabled = true; botao.textContent = 'Verificando…'; }
+    let nova = null;
+    try { const r = await fetch((ehApk() ? URL_SITE : './') + 'versao.json?nc=' + Date.now(), { cache: 'no-store' }); if (r.ok) nova = (await r.json()).v; } catch (e) { /* sem internet */ }
+    if (botao) { botao.disabled = false; botao.textContent = 'Ver se tem atualização'; }
+    if (!nova) { if (avisar) toast('Não consegui verificar agora. Confira a internet.'); return false; }
+    if (!window.__VERSAO || nova === window.__VERSAO) { if (avisar) toast('Você já está na versão mais nova.'); return false; }
+    if (ehApk()) {
+      modal('<h3>Tem versão nova do app</h3><p>Baixe o APK novo e instale por cima do atual. Os dados continuam (ficam guardados online).</p><button class="btn" data-m="baixar">Baixar o app novo</button><button class="btn sec2" data-m="nao">Depois</button>', {
+        baixar: () => { fecharModal(); window.open(URL_APK, '_system'); }, nao: fecharModal });
+      return true;
+    }
+    const aplicar = async () => {
+      toast('Atualizando…');
+      try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) { await reg.update().catch(() => {}); await reg.unregister(); } } catch (e) { /* ok */ }
+      try { for (const k of await caches.keys()) if (k.startsWith('etiquetas-')) await caches.delete(k); } catch (e) { /* ok */ }
+      location.reload();
+    };
+    if (avisar) aplicar();
+    else {
+      const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
+      t.innerHTML = 'Versão nova do app. <button class="lnk" style="color:#9fd6b8;min-height:0;padding:0 4px">Atualizar</button>';
+      t.querySelector('button').onclick = aplicar; document.body.appendChild(t);
+    }
+    return true;
+  }
+  // confere sozinho uma vez ao abrir (e a cada 6 horas com o app aberto)
+  setTimeout(() => verificarAtualizacao(null, false), 8000);
+  setInterval(() => verificarAtualizacao(null, false), 6 * 3600e3);
   VIEWS.inventario = (r) => viewInventario(r.q.get('etapa'), r.q.get('ver'));
   function viewInventario(etapa, ver) {
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
@@ -6233,7 +6274,7 @@ const BtPrinter = (() => {
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      contaHtml() + gruposEtiquetaHtml() + emailHtml() + avisoPedidosHtml() + lojasHtml() + nfeAjustesHtml() + saiposHtml() +
+      atualizacaoHtml() + contaHtml() + gruposEtiquetaHtml() + emailHtml() + avisoPedidosHtml() + lojasHtml() + nfeAjustesHtml() + saiposHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -6297,6 +6338,7 @@ const BtPrinter = (() => {
           S.salvarConfig(); atualizar();
         },
         backup: (b) => fazerBackup(b),
+        verAtualizacao: (b) => verificarAtualizacao(b, true),
         ...acoesConta,
         ...acoesImpressora,
         ...acoesEmail,
