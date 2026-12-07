@@ -33,7 +33,7 @@ manifest = {
   "name": "Inventory management", "short_name": "Inventory", "lang": "pt-BR",
   "description": "Etiquetas de validade para cozinha e relatório diário de produção.",
   "start_url": "./", "scope": "./", "id": "./", "display": "standalone", "orientation": "portrait",
-  "background_color": "#EDD1B9", "theme_color": "#EDD1B9", "categories": ["food", "productivity", "business"],
+  "background_color": "#FBF4EE", "theme_color": "#EDD1B9", "categories": ["food", "productivity", "business"],
   "icons": [
     {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
     {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
