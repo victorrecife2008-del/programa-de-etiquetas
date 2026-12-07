@@ -2739,7 +2739,72 @@ const BtPrinter = (() => {
   }
   VIEWS.pedidos = (r) => (!r.arg ? viewListaPedidos() : r.arg === 'novo' ? viewFormPedido(null) : r.q.get('editar') ? viewFormPedido(r.arg) : viewPedido(r.arg));
 
-  VIEWS.transf = (r) => (r.arg ? viewTransf(r.arg) : viewListaTransf());
+  VIEWS.transf = (r) => (r.arg === 'notas' ? viewNotasTransf() : r.arg ? viewTransf(r.arg) : viewListaTransf());
+  // ===== Relatório das notas fiscais de transferência: lista, totais, reimpressão da DANFE, planilha =====
+  const NFE_ROT = { autorizado: ['Autorizada', 'var(--green)'], erro: ['Recusada', '#B3261E'], pedido: ['Enviando', 'var(--quiet)'], processando: ['Aguardando SEFAZ', 'var(--quiet)'], cancelado: ['Cancelada', '#B3261E'] };
+  const valorNota = (t) => { const n = t.nfe || {}; if (n.total != null) return Number(n.total) || 0; try { return Number(JSON.parse(n.json || '{}').valor_total) || 0; } catch (e) { return 0; } };
+  const diaNota = (t) => { const n = t.nfe || {}; return String(n.autorizadoEm || n.pedidoEm || t.criadoEm || '').slice(0, 10) ? S.diaKey(new Date(n.autorizadoEm || n.pedidoEm || t.criadoEm)) : t.dia; };
+  function viewNotasTransf() {
+    if (ui.nfData == null) ui.nfData = '30';
+    if (ui.nfLoja == null) ui.nfLoja = '';
+    if (ui.nfSit == null) ui.nfSit = '';
+    if (ui.nfAmb == null) ui.nfAmb = (S.config().nfe || {}).ambiente === 'producao' ? 'producao' : 'homologacao';
+    const porData = filtroData(ui.nfData);
+    const todas = S.transferencias().filter((t) => t.nfe && t.nfe.status).map((t) => Object.assign({}, t, { dia: diaNota(t) }))
+      .filter((t) => (t.nfe.ambiente === 'producao' ? 'producao' : 'homologacao') === ui.nfAmb)
+      .sort((a, b) => String((b.nfe.autorizadoEm || b.nfe.pedidoEm || b.criadoEm)).localeCompare(String(a.nfe.autorizadoEm || a.nfe.pedidoEm || a.criadoEm)));
+    const daLoja = (t) => !ui.nfLoja || S.norm(t.origem) === S.norm(ui.nfLoja) || S.norm(t.destino) === S.norm(ui.nfLoja);
+    const doPeriodo = todas.filter(porData).filter(daLoja);
+    const lista = doPeriodo.filter((t) => !ui.nfSit || (ui.nfSit === 'pendente' ? ['pedido', 'processando'].includes(t.nfe.status) : t.nfe.status === ui.nfSit));
+    const aut = doPeriodo.filter((t) => t.nfe.status === 'autorizado'), rec = doPeriodo.filter((t) => t.nfe.status === 'erro'), pen = doPeriodo.filter((t) => ['pedido', 'processando'].includes(t.nfe.status));
+    const total = aut.reduce((a, t) => a + valorNota(t), 0);
+    const reais = (v) => 'R$ ' + v.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const chip = (a, v, t, on) => '<button class="chip" data-a="' + a + '" data-v="' + esc(v) + '" aria-pressed="' + on + '" style="white-space:nowrap">' + t + '</button>';
+    let html = '<header class="hdr sub"><a class="voltar" href="#/transf" aria-label="Voltar">' + I.voltar + '</a><h1>Notas fiscais</h1></header><div class="sec">' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Ambiente"><button data-a="nfAmbV" data-v="producao" aria-pressed="' + (ui.nfAmb === 'producao') + '">Notas de verdade</button><button data-a="nfAmbV" data-v="homologacao" aria-pressed="' + (ui.nfAmb !== 'producao') + '">Notas de teste</button></div>' +
+      filtroDataHtml(ui.nfData, 'nfData') +
+      '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('nfLoja', '', 'Todas as lojas', !ui.nfLoja) + S.lojas().map((l) => chip('nfLoja', l.nome, esc(l.nome), S.norm(ui.nfLoja) === S.norm(l.nome))).join('') + '</div>' +
+      '<div class="grid3"><button class="stat" data-a="nfSit" data-v="autorizado" style="cursor:pointer;font:inherit;text-align:left;color:inherit' + (ui.nfSit === 'autorizado' ? ';border:2px solid var(--green)' : '') + '"><b>' + aut.length + '</b><span>autorizadas</span></button>' +
+      '<button class="stat" data-a="nfSit" data-v="erro" style="cursor:pointer;font:inherit;text-align:left;color:inherit' + (ui.nfSit === 'erro' ? ';border:2px solid #B3261E' : '') + '"><b' + (rec.length ? ' style="color:#B3261E"' : '') + '>' + rec.length + '</b><span>recusadas</span></button>' +
+      '<button class="stat" data-a="nfSit" data-v="pendente" style="cursor:pointer;font:inherit;text-align:left;color:inherit' + (ui.nfSit === 'pendente' ? ';border:2px solid var(--quiet)' : '') + '"><b>' + pen.length + '</b><span>em andamento</span></button></div>' +
+      '<div class="card linha"><span class="tx"><span class="t1">Valor das notas autorizadas</span><span class="t2">' + (ui.nfSit ? 'Toque no número de novo para ver todas' : 'No período e lojas escolhidos') + '</span></span><b>' + reais(total) + '</b></div>' +
+      (lista.length ? '<button class="btn sec2 peq" data-a="nfPlanilha">' + I.pdf + 'Baixar relatório (planilha)</button>' : '') + '</div>';
+    if (lista.length) {
+      html += '<div class="sec" style="padding-top:0">';
+      lista.forEach((t) => {
+        const n = t.nfe, r = NFE_ROT[n.status] || [n.status, 'var(--quiet)'], d = new Date(n.autorizadoEm || n.pedidoEm || t.criadoEm);
+        html += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px">' +
+          '<a href="#/transf/' + t.id + '" style="color:inherit;text-decoration:none;display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><span style="display:flex;flex-direction:column;gap:2px;min-width:0">' +
+          '<b>' + (n.numero ? 'NF-e nº ' + esc(n.numero) + (n.serie ? ' · série ' + esc(n.serie) : '') : 'Transferência ' + esc(t.numero)) + '</b>' +
+          '<span class="dica" style="margin:0">' + esc(t.origem || '—') + ' → ' + esc(t.destino || '—') + ' · ' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (n.numero ? ' · transf. ' + esc(t.numero) : '') + '</span>' +
+          '<span style="font-size:13px;color:' + r[1] + ';font-weight:600">' + r[0] + (n.status === 'erro' && n.mensagem ? ': ' + esc(String(n.mensagem).slice(0, 90)) : '') + '</span></span>' +
+          '<b style="white-space:nowrap">' + reais(valorNota(t)) + '</b></a>' +
+          (n.status === 'autorizado' ? '<div style="display:flex;gap:6px;flex-wrap:wrap">' + (n.danfe ? '<a class="btn peq" style="width:auto;padding:0 14px;flex:1" href="' + esc(n.danfe) + '" target="_blank" rel="noopener">' + I.pdf + 'Reimprimir DANFE</a>' : '') +
+            (n.xml ? '<a class="btn sec2 peq" style="width:auto;padding:0 14px" href="' + esc(n.xml) + '" target="_blank" rel="noopener">XML</a>' : '') +
+            '<button class="btn wpp peq" style="width:auto;padding:0 14px" data-a="nfWpp" data-id="' + t.id + '" aria-label="Enviar DANFE pelo WhatsApp">' + I.wpp + '</button></div>' : '') + '</div>';
+      });
+      html += '</div>';
+    } else html += '<div class="sec"><div class="vazio">' + (todas.length ? 'Nenhuma nota nesse filtro.' : ui.nfAmb === 'producao' ? 'Nenhuma nota de verdade emitida ainda.' : 'Nenhuma nota de teste emitida ainda.') + '</div></div>';
+    return { html, aba: 'transf', acoes: {
+      nfAmbV: (b) => { ui.nfAmb = b.dataset.v; atualizar(); },
+      nfData: (b) => { ui.nfData = b.dataset.v; atualizar(); },
+      nfLoja: (b) => { ui.nfLoja = b.dataset.v; atualizar(); },
+      nfSit: (b) => { ui.nfSit = ui.nfSit === b.dataset.v ? '' : b.dataset.v; atualizar(); },
+      change: (el) => { if (el.dataset.dia === 'nfData') { ui.nfData = el.value || '30'; atualizar(); } },
+      nfWpp: (b) => {
+        const t = S.transferencia(b.dataset.id), n = (t && t.nfe) || {};
+        window.open('https://wa.me/?text=' + encodeURIComponent('NF-e de transferência nº ' + n.numero + (n.serie ? ' série ' + n.serie : '') + ' (' + t.origem + ' → ' + t.destino + ')' + (n.ambiente !== 'producao' ? ' [TESTE]' : '') + '\nChave ' + n.chave + '\nDANFE: ' + n.danfe), '_blank', 'noopener');
+      },
+      nfPlanilha: async () => {
+        const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const cab = ['Data', 'Hora', 'NF-e', 'Série', 'Chave de acesso', 'Situação', 'Origem', 'Destino', 'Transferência', 'Valor (R$)', 'Ambiente', 'Mensagem da SEFAZ', 'DANFE (PDF)', 'XML'];
+        const rows = lista.map((t) => { const n = t.nfe, d = new Date(n.autorizadoEm || n.pedidoEm || t.criadoEm);
+          return [S.fmtData(d), S.fmtHora(d), n.numero || '', n.serie || '', n.chave ? "'" + n.chave : '', (NFE_ROT[n.status] || [n.status])[0], t.origem, t.destino, t.numero, valorNota(t).toFixed(2).replace('.', ','), n.ambiente === 'producao' ? 'Produção' : 'Teste', n.mensagem || '', n.danfe || '', n.xml || '']; });
+        const r = await salvarArquivo('notas-fiscais-' + S.diaKey(new Date()) + '.csv', '\ufeff' + [cab].concat(rows).map((x) => x.map(q).join(';')).join('\r\n'));
+        if (r === 'ok') toast('Relatório salvo.'); else if (r !== 'recusado') toast('Não foi possível gerar a planilha.');
+      }
+    } };
+  }
   // Filtro por data (transferências e requisições): hoje, 7 dias, 30 dias, todas ou um dia escolhido
   function filtroData(valor) {
     const hoje = S.diaKey(new Date());
@@ -2776,6 +2841,8 @@ const BtPrinter = (() => {
       (S.transfBloqueada ? '<div class="aviso warn" role="alert">As transferências ainda não foram liberadas no banco de dados (Firebase). Até isso ser feito, elas não ficam salvas. Peça ao administrador para atualizar as regras.</div>' : '') +
       '<button class="btn" data-a="novaT">' + I.mais + 'Nova transferência</button>' +
       '<a class="btn sec2" href="#/req/saipos">Requisição pelo estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
+      ((() => { const comNota = S.transferencias().filter((t) => t.nfe && t.nfe.status); const rec = comNota.filter((t) => t.nfe.status === 'erro').length;
+        return comNota.length || (S.ehAdmin && S.modo === 'nuvem') ? '<a class="btn sec2" href="#/transf/notas">' + I.pdf + 'Notas fiscais emitidas' + (comNota.length ? ' · ' + comNota.length : '') + (rec ? ' · ' + rec + ' recusada(s)' : '') + '</a>' : ''; })()) +
       '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos. No destino, quem recebe confere lendo de novo.</p>' + abas + filtroDataHtml(ui.transfData, 'dataT') + '</div>';
     html += grupo('Em separação', sep) + grupo('A caminho (conferir no destino)', env) + grupo('Recebidas (últimos 60 dias)', rec.slice(0, 40));
     if (!lista.length) html += '<div class="sec"><div class="vazio">' + (ui.transfData && ui.transfData !== 'todas' ? 'Nenhuma transferência nesse período' + (ui.transfLoja ? ' para ' + esc(ui.transfLoja) : '') + '.' : ui.transfLoja ? 'Nenhuma transferência de ' + esc(ui.transfLoja) + '.' : 'Nenhuma transferência ainda.') + '</div></div>';
