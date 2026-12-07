@@ -2889,6 +2889,8 @@ const BtPrinter = (() => {
       uf_destinatario: (fd.uf || '').toUpperCase(), cep_destinatario: soDig(fd.cep), pais_destinatario: 'Brasil',
       indicador_inscricao_estadual_destinatario: fd.ie && fd.ie !== 'ISENTO' ? 1 : fd.ie === 'ISENTO' ? 2 : 9,
       valor_produtos: total, valor_total: total, valor_frete: 0, valor_seguro: 0,
+      // transferência entre lojas: sempre "90 - Sem pagamento", e com valor 0 (senão a SEFAZ recusa, rejeição 904)
+      formas_pagamento: [{ forma_pagamento: '90', valor_pagamento: 0 }],
       informacoes_adicionais_contribuinte: [cfg.infoCompl, 'Transferencia ' + t.numero + ' (' + t.origem + ' > ' + t.destino + ')'].filter(Boolean).join(' - ').slice(0, 2000),
       items: itens
     };

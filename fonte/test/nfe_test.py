@@ -62,6 +62,7 @@ async def main():
         check(it[1]['cfop']=='5152' and it[1]['unidade_comercial']=='L', 'item da lista: CFOP 5152 e unidade L')
         check(nota['valor_total']==round(5*12.5+4*12.5,2) and nota['cnpj_emitente']=='26135660000173' and nota['cnpj_destinatario']=='26135660000416', 'totais e CNPJs')
         check('HOMOLOGACAO' in nota['nome_destinatario'] and nota['local_destino']==1 and nota['inscricao_estadual_destinatario']=='987654321', 'regras de homologação, destino interno, IE')
+        check(nota.get('formas_pagamento')==[{'forma_pagamento':'90','valor_pagamento':0}], f"pagamento 90 sem pagamento {nota.get('formas_pagamento')}")
         check(it[0].get('ibs_cbs_situacao_tributaria')=='410' and it[0].get('ibs_cbs_classificacao_tributaria')=='410002', 'IBS/CBS 410/410002')
         pf = await pg.evaluate(f"Store.produto('{prod}').fiscal")
         check(pf and pf['ncm']=='16023200' and pf['custo']==12.5, f'produto aprende NCM e custo {pf}')
