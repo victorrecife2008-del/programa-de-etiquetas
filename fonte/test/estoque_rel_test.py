@@ -148,6 +148,14 @@ async def main():
         await pg.click('[data-a=prodVer][data-v=feitas]'); await pg.click('[data-a=prodDesf][data-v=lp1]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
         e = {i['id']: i for i in (await pg.evaluate("Store.estoqueRel('Boa Viagem')"))['itens']}
         check(abs(e['mussarela-peca']['atual'] - m0) < 1e-6 and e['mussarela-grande-porcao']['atual'] == p0, 'desfazer a conferência devolve o estoque')
+        # quantidade ao lado de cada produto na lista de produtos
+        await pg.evaluate("Store.salvarProduto({ nome: 'Guaraná 1L', categoria: Store.categorias()[0], dias: { r: 3, c: 0, a: 0 }, alergenicos: [], maisUsados: false, codigos: [] })"); await pg.wait_for_timeout(200)
+        g = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual")
+        await ir(pg, '#/produtos')
+        it = pg.locator('.lst-item', has_text='Guaraná 1L')
+        check(await it.count()==1 and (f'{g:g} un'.replace('.', ',')) in await it.inner_text(), f'lista de produtos mostra a quantidade em estoque ({await it.inner_text()})')
+        check('sem estoque' in await pg.inner_text('#lista-prod'), 'produto que não está no estoque aparece como "sem estoque"')
+        await pg.screenshot(path='test/shots/produtos-estoque.png')
         # relatório de outra loja → aviso
         await ir(pg, '#/estoque'); await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(300)
         await pg.set_input_files('#est-arq', 'test/fix/saipos_mov.xlsx'); await pg.wait_for_selector('.modal')

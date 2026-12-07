@@ -2151,6 +2151,18 @@
   }
 
   // ================= PRODUTOS =================
+  // quantidade do produto no estoque da loja em uso (pelo nome do item no estoque)
+  function itemEstoqueDo(nome, doc) {
+    if (!doc || !doc.itens) return null;
+    const alvo = nomeCusto(nome); if (!alvo) return null;
+    return doc.itens.find((i) => nomeCusto(i.nome) === alvo) || doc.itens.find((i) => { const n = nomeCusto(i.nome); return n.startsWith(alvo + ' ') || alvo.startsWith(n + ' '); }) || null;
+  }
+  function qtdEstoqueHtml(nome, doc) {
+    const it = itemEstoqueDo(nome, doc);
+    if (!it) return '<span class="dica" style="white-space:nowrap">sem estoque</span>';
+    const at = Number(it.atual) || 0, ab = it.controla !== false && Number(it.minimo) > 0 && at < Number(it.minimo);
+    return '<b style="white-space:nowrap;font-size:16px;color:' + (at < 0 ? '#B3261E' : ab ? 'var(--warn)' : 'var(--green)') + '">' + fmtQ(at, it.unidade) + '</b>';
+  }
   VIEWS.produtos = () => {
     const todos = S.produtos();
     const q = S.norm(ui.prodBusca);
@@ -2170,8 +2182,10 @@
     }
     if (!todos.length) html += '<div class="vazio">Nenhum produto ainda.<br><a href="#/produto/novo">Cadastrar o primeiro</a></div>';
     else if (!lista.length) html += '<div class="vazio">Nada encontrado.<br><a href="#/produto/novo">Novo produto</a></div>';
+    const est = S.estoqueRel(S.minhaLoja());
+    if (est && lista.length) html += '<p class="dica" style="margin:0 0 4px">Quantidade em estoque de <b>' + esc(S.minhaLoja()) + '</b> ao lado de cada produto.</p>';
     lista.forEach((p) => {
-      html += (S.ehAdmin ? '<a class="lst-item" href="#/produto/' + p.id + '"' : '<div class="lst-item"') + ' style="flex-direction:column;align-items:stretch;gap:8px"><span style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:15px;font-weight:600">' + esc(p.nome) + '</span><span class="dica">' + esc(p.categoria) + '</span></span>' +
+      html += (S.ehAdmin ? '<a class="lst-item" href="#/produto/' + p.id + '"' : '<div class="lst-item"') + ' style="flex-direction:column;align-items:stretch;gap:8px"><span style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:15px;font-weight:600">' + esc(p.nome) + (est ? '<br><span class="dica" style="font-weight:400">' + esc(p.categoria) + '</span>' : '') + '</span>' + (est ? qtdEstoqueHtml(p.nome, est) : '<span class="dica">' + esc(p.categoria) + '</span>') + '</span>' +
         '<span style="display:flex;gap:6px;flex-wrap:wrap">' + consPill('r', p.dias.r) + consPill('c', p.dias.c) + consPill('a', p.dias.a) +
         (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + (S.fazEtiqueta(p) ? '' : '<span class="pill off">Sem etiqueta</span>') + '</span>' + (S.ehAdmin ? '</a>' : '</div>');
     });
