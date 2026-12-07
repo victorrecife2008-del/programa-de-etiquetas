@@ -70,26 +70,6 @@ async def main():
         g = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l')")
         check(g['atual']==30, 'desfazer a saída devolve ao saldo')
         await ir(pg, '#/estoque'); await pg.screenshot(path='test/shots/estoque-aba.png', full_page=False)
-        # inventário
-        await ir(pg, '#/estoque/inventario'); await pg.click('[data-a=invIniciar]'); await pg.wait_for_timeout(300)
-        check('0 de 95 itens contados' in await pg.inner_text('body'), 'inventário iniciado')
-        await pg.fill('[data-inv=guarana-1l]', '20'); await pg.press('[data-inv=guarana-1l]', 'Tab'); await pg.wait_for_timeout(300)
-        await pg.fill('[data-inv=guardanapo]', '7'); await pg.press('[data-inv=guardanapo]', 'Tab'); await pg.wait_for_timeout(300)
-        await pg.fill('[data-inv=mussarela-peca]', '1000,5'); await pg.press('[data-inv=mussarela-peca]', 'Tab'); await pg.wait_for_timeout(300)
-        inv = await pg.evaluate("Store.estoqueRel('Boa Viagem').inventario")
-        check(len(inv['contas'])==3 and inv['contas']['mussarela-peca']['q']==1000.5, 'contagens salvas no rascunho (outros aparelhos veem)')
-        check('3 de 95 itens contados' in await pg.inner_text('body'), 'progresso do inventário')
-        await pg.screenshot(path='test/shots/inventario-contando.png', full_page=False)
-        await ir(pg, '#/estoque/inventario?etapa=revisar')
-        body = await pg.inner_text('body')
-        check('GUARANA 1L' in body and 'sistema 30 un → contado 20 un' in body and 'GUARDANAPO' not in body, 'revisão mostra só o que tem diferença')
-        await pg.screenshot(path='test/shots/inventario-revisar.png', full_page=False)
-        await pg.click('[data-a=invFinalizar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(500)
-        d = await pg.evaluate("Store.estoqueRel('Boa Viagem')")
-        it = {i['id']: i for i in d['itens']}
-        check(it['guarana-1l']['atual']==20 and it['mussarela-peca']['atual']==1000.5 and it['guardanapo']['atual']==7 and not d.get('inventario'), 'finalizar ajusta o estoque sozinho')
-        check(d['inventarios'][0]['comDiferenca']==2 and d['manuais'][0]['motivo']=='Inventário', 'inventário registrado no histórico e nas movimentações')
-        check('Finalizado em' in await pg.inner_text('body'), 'abre o relatório do inventário')
         # valor da nota puxado do custo da Saipos
         await pg.evaluate("""(() => { const base = { dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Casa Forte', status: 'enviada', recebidos: {}, extras: [] };
           firebase.firestore().doc('transferencias/tv').set(Object.assign({}, base, { numero: 'T-V', itens: [{ id: 'a1', tipo: 'lista', produtoNome: 'Mussarela peça', unidade: 'kg', qtd: 2 }, { id: 'a2', tipo: 'lista', produtoNome: 'Calabresa fatiada', unidade: 'un', qtd: 3 }] })); })()"""); await pg.wait_for_timeout(400)

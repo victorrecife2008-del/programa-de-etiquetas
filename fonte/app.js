@@ -216,6 +216,9 @@
     { const ent = S.pedidos().filter((p) => p.dia === hoje), rec = ent.filter((p) => p.status === 'recebido' || p.status === 'problema').length;
       html += '<a class="card linha" href="#/pedidos" style="text-decoration:none;color:inherit"><span style="color:var(--green)">' + I.nav.pedidos + '</span><span class="tx"><span class="t1">Pedidos da semana</span><span class="t2">' +
         (ent.length ? 'Entregas de hoje: ' + rec + ' de ' + ent.length + ' recebidas' : 'Nenhuma entrega marcada para hoje') + '</span></span>' + I.seta + '</a>'; }
+    { const de = S.estoqueRel(S.minhaLoja()), aberto = de && de.inventario && de.inventario.base === 'produtos';
+      html += '<a class="card linha" href="#/inventario" style="text-decoration:none;color:inherit"><span style="color:var(--green)">' + I.nav.estoque + '</span><span class="tx"><span class="t1">Inventário</span><span class="t2">' +
+        (aberto ? 'Em andamento · ' + Object.keys(de.inventario.contas || {}).length + ' de ' + S.produtos().length + ' produtos contados' : 'Contar todos os produtos por categoria') + '</span></span>' + I.seta + '</a>'; }
     html += '<div class="grid3">' +
       '<div class="stat"><b>' + tot.etiquetas + '</b><span>impressas hoje</span></div>' +
       '<button class="stat' + (vencem.length ? ' alerta' : '') + '" style="text-align:left" data-a="vencem"><b>' + vencem.length + '</b><span>vencem hoje</span></button>' +
@@ -1578,7 +1581,7 @@
   // ===== Estoque da loja (relatório de movimentações da Saipos + contagem) =====
   VIEWS.estoque = (rt) => {
     if (rt && rt.arg === 'contagem') return viewContagem();
-    if (rt && rt.arg === 'inventario') return viewInventario(rt.q.get('etapa'), rt.q.get('ver'));
+    if (rt && rt.arg === 'inventario') { setTimeout(() => ir('#/inventario'), 0); return { html: '', semNav: true }; }
     if (rt && rt.arg === 'movs') return viewMovsEstoque();
     if (rt && rt.arg === 'producao') return viewProducao();
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
@@ -1593,6 +1596,7 @@
     const manuais = ((doc && doc.manuais) || []).filter((m) => m.em.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
     let html = '<header class="hdr"><h1><span class="sup">Entradas, saídas e ajustes</span>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="grid3"><button class="btn" data-a="mov" data-v="entrada" style="padding:0 6px">+ Entrada</button><button class="btn" data-a="mov" data-v="saida" style="padding:0 6px;background:#9A3412;border-color:#9A3412">− Saída</button><button class="btn sec2" data-a="mov" data-v="ajuste" style="padding:0 6px">Ajuste</button></div>' +
+      '<a class="btn sec2" href="#/inventario">' + (doc && doc.inventario && doc.inventario.base === 'produtos' ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + S.produtos().length + ' contados' : 'Inventário') + '</a>' +
       (() => { const n = prodPendentes().length; return '<a class="btn sec2" href="#/estoque/producao">Conferir produção' + (n ? ' · <b style="color:var(--warn)">' + n + ' pendente' + (n > 1 ? 's' : '') + '</b>' : '') + '</a>'; })() +
       '<a class="btn sec2" href="#/estoque/movs">Movimentações feitas no app' + (manuais ? ' · ' + manuais + ' hoje' : '') + '</a>' +
       '<label class="btn sec2" style="cursor:pointer">' + I.share + 'Importar relatório da Saipos<input type="file" id="est-arq" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
@@ -1601,7 +1605,6 @@
     if (doc) {
       const semCont = itens.filter((i) => !i.contadoEm).length, neg = itens.filter((i) => Number(i.atual) < 0).length, abx = itens.filter(abaixo).length;
       if (semCont) html += '<div class="aviso warn"><b>' + plural(semCont, 'item ainda sem contagem', 'itens ainda sem contagem') + '.</b> O relatório só traz entradas e saídas; para o saldo ficar certo, conte o item uma vez (toque nele) e daí em diante o app soma as movimentações.</div>';
-      html += '<a class="btn sec2" href="#/estoque/inventario">' + (doc.inventario ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + itens.length + ' contados' : 'Inventário (contar e ajustar tudo)') + '</a>';
       const chip = (v, t) => '<button class="chip" data-a="estF" data-v="' + v + '" aria-pressed="' + (ui.estFiltro === v) + '" style="white-space:nowrap">' + t + '</button>';
       html += '<input class="inp" id="est-busca" placeholder="Buscar ingrediente ou grupo" value="' + esc(ui.estBusca) + '">' +
         '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todos · ' + itens.length) + chip('abaixo', 'Abaixo do mínimo · ' + abx) + chip('semcont', 'Sem contagem · ' + semCont) + (neg ? chip('neg', 'Negativos · ' + neg) : '') + '</div></div>';
@@ -1728,77 +1731,87 @@
     } };
   }
 
-  // ===== Inventário: contar (vários aparelhos juntos), revisar as diferenças e ajustar o estoque =====
-  const reaisInv = (v) => (v < 0 ? '−' : '') + 'R$ ' + Math.abs(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  // ===== Inventário (à parte): todos os produtos por categoria → contar → relatório PDF (faltou / bateu / sobrou) e ajuste do estoque =====
+  const SIT_INV = { bateu: ['Bateu', 'var(--green)'], faltou: ['Faltou', '#B3261E'], sobrou: ['Sobrou', '#1D4ED8'], nao: ['Não contado', 'var(--quiet)'] };
+  const difTxt = (d, un) => d == null ? '—' : (d > 0 ? '+' : d < 0 ? '−' : '') + fmtQ(Math.abs(d), un);
+  VIEWS.inventario = (r) => viewInventario(r.q.get('etapa'), r.q.get('ver'));
   function viewInventario(etapa, ver) {
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
-    const voltar = (h) => '<header class="hdr sub"><a class="voltar" href="' + h + '" aria-label="Voltar">' + I.voltar + '</a><h1>Inventário · ' + esc(loja) + '</h1></header>';
-    if (!doc) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
-    const inv = doc.inventario;
-    // relatório de um inventário já finalizado
+    const hdr = (h, t) => '<header class="hdr sub"><a class="voltar" href="' + h + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (t || 'Inventário') + ' · ' + esc(loja) + '</h1></header>';
+    const inv = doc && doc.inventario && doc.inventario.base === 'produtos' ? doc.inventario : null;
+    // relatório de um inventário finalizado
     if (ver) {
-      const r = (doc.inventarios || []).find((x) => x.id === ver);
-      if (!r) { setTimeout(() => ir('#/estoque/inventario'), 0); return { html: '', semNav: true }; }
-      const d = new Date(r.finalizadoEm), dif = r.itens.filter((i) => i.dif).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor) || Math.abs(b.dif) - Math.abs(a.dif));
-      let html = voltar('#/estoque/inventario') + '<div class="sec"><div class="card linha"><span class="tx"><span class="t1">Finalizado em ' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="t2">' + esc(r.por || '') + ' · ' + plural(r.contados, 'item contado', 'itens contados') + (r.zerados ? ' · ' + r.zerados + ' zerados' : '') + ' · ' + plural(r.comDiferenca, 'com diferença', 'com diferença') + '</span></span><b style="color:' + (r.valorDif < 0 ? '#B3261E' : 'inherit') + '">' + reaisInv(r.valorDif) + '</b></div>' +
-        '<button class="btn sec2 peq" data-a="invPlan">' + I.pdf + 'Baixar planilha do inventário</button></div><div class="sec" style="padding-top:0"><div class="lst">' +
-        (dif.length ? dif.map((i) => '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">sistema ' + fmtQ(i.sistema, i.unidade) + ' → contado ' + fmtQ(i.contado, i.unidade) + (i.valor ? ' · ' + reaisInv(i.valor) : '') + '</span></span><b style="color:' + (i.dif < 0 ? '#B3261E' : 'var(--green)') + ';white-space:nowrap">' + (i.dif > 0 ? '+' : '−') + fmtQ(Math.abs(i.dif), i.unidade) + '</b></div>').join('') : '<div class="vazio">Nenhuma diferença: o estoque bateu.</div>') + '</div></div>';
-      return { html, semNav: true, acoes: { invPlan: () => planilhaInventario(loja, r) } };
+      const r = ((doc && doc.inventarios) || []).find((x) => x.id === ver);
+      if (!r) { setTimeout(() => ir('#/inventario'), 0); return { html: '', semNav: true }; }
+      if (ui.invSit == null) ui.invSit = '';
+      const d = new Date(r.finalizadoEm), itens = r.itens.filter((i) => !ui.invSit || i.situacao === ui.invSit);
+      const chip = (v, t, n) => '<button class="chip" data-a="invSit" data-v="' + v + '" aria-pressed="' + (ui.invSit === v) + '" style="white-space:nowrap">' + t + (n != null ? ' · ' + n : '') + '</button>';
+      let html = hdr('#/inventario', 'Inventário') + '<div class="sec"><div class="card linha"><span class="tx"><span class="t1">Finalizado em ' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="t2">' + esc(r.por || '') + '</span></span></div>' +
+        '<div class="grid2"><div class="stat"><b style="color:var(--green)">' + r.bateu + '</b><span>bateram</span></div><div class="stat"><b style="color:#B3261E">' + r.faltou + '</b><span>faltaram</span></div><div class="stat"><b style="color:#1D4ED8">' + r.sobrou + '</b><span>sobraram</span></div><div class="stat"><b>' + r.naoContados + '</b><span>não contados</span></div></div>' +
+        '<button class="btn" data-a="invPdf">' + I.pdf + 'Baixar PDF do inventário</button><button class="btn sec2 peq" data-a="invPlan">Baixar planilha</button>' +
+        '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todos', r.itens.length) + chip('faltou', 'Faltou', r.faltou) + chip('sobrou', 'Sobrou', r.sobrou) + chip('bateu', 'Bateu', r.bateu) + chip('nao', 'Não contados', r.naoContados) + '</div></div><div class="sec" style="padding-top:0"><div class="lst">';
+      let cat = null;
+      itens.forEach((i) => { if (i.categoria !== cat) { cat = i.categoria; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(cat) + '</div>'; }
+        const st = SIT_INV[i.situacao];
+        html += '<div class="card linha" style="padding:8px 12px;border-left:4px solid ' + st[1] + '"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">sistema ' + fmtQ(i.sistema, i.unidade) + ' · contado ' + (i.contado == null ? '—' : fmtQ(i.contado, i.unidade)) + '</span></span><span style="text-align:right;white-space:nowrap"><b style="color:' + st[1] + '">' + st[0] + '</b><br><span class="dica">' + difTxt(i.dif, i.unidade) + '</span></span></div>'; });
+      if (!itens.length) html += '<div class="vazio">Nada nesse filtro.</div>';
+      html += '</div></div>';
+      return { html, semNav: true, acoes: { invSit: (b) => { ui.invSit = b.dataset.v; atualizar(); }, invPdf: (b) => inventarioPdf(r, b), invPlan: () => planilhaInventario(loja, r) } };
     }
-    // sem inventário aberto: começar + histórico
+    // sem inventário aberto: começar + anteriores
     if (!inv) {
-      let html = voltar('#/estoque') + '<div class="sec"><p class="dica" style="margin:0">Conte o que tem de cada item. Vários celulares podem contar ao mesmo tempo. No fim você revisa as diferenças e o app <b>ajusta o estoque sozinho</b>.</p>' +
-        '<button class="btn" data-a="invIniciar">Iniciar inventário</button></div>';
-      const hist = doc.inventarios || [];
+      const n = S.produtos().length;
+      let html = hdr('#/estoque') + '<div class="sec"><p class="dica" style="margin:0">Carrega <b>todos os ' + n + ' produtos</b>, separados por categoria. Conte cada um; vários celulares podem contar ao mesmo tempo e tudo é salvo na hora. No fim sai o <b>PDF</b> com o que faltou, bateu ou sobrou, e o estoque é ajustado.</p>' +
+        '<button class="btn" data-a="invIniciar"' + (n ? '' : ' disabled') + '>Iniciar inventário</button></div>';
+      const hist = ((doc && doc.inventarios) || []).filter((r) => r.base === 'produtos');
       if (hist.length) html += '<div class="sec-t"><h2>Inventários anteriores</h2></div><div class="sec"><div class="lst">' + hist.map((r) => { const d = new Date(r.finalizadoEm);
-        return '<a class="lst-item" href="#/estoque/inventario?ver=' + esc(r.id) + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="dica" style="margin:0">' + esc(r.por || '') + ' · ' + plural(r.contados, 'item', 'itens') + ' · ' + r.comDiferenca + ' com diferença</span></span><b style="color:' + (r.valorDif < 0 ? '#B3261E' : 'inherit') + '">' + reaisInv(r.valorDif) + '</b>' + I.seta + '</a>'; }).join('') + '</div></div>';
-      return { html, semNav: true, acoes: { invIniciar: () => { S.iniciarInventario(loja); atualizar(); } } };
+        return '<a class="lst-item" href="#/inventario?ver=' + esc(r.id) + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="dica" style="margin:0">' + esc(r.por || '') + ' · <span style="color:#B3261E">' + r.faltou + ' faltaram</span> · <span style="color:#1D4ED8">' + r.sobrou + ' sobraram</span> · ' + r.bateu + ' bateram</span></span>' + I.seta + '</a>'; }).join('') + '</div></div>';
+      return { html, semNav: true, acoes: { invIniciar: () => { S.iniciarInventario(loja); ui.invCat = ''; atualizar(); } } };
     }
-    const contas = inv.contas || {};
-    // revisão das diferenças antes de ajustar
+    const linhas = S.linhasInventario(loja);
+    // revisão
     if (etapa === 'revisar') {
-      if (ui.invZerar == null) ui.invZerar = false;
-      const difs = S.diferencasInventario(loja, ui.invZerar), com = difs.filter((d) => d.dif).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor) || Math.abs(b.dif) - Math.abs(a.dif));
-      const naoCont = doc.itens.filter((i) => contas[i.id] == null && i.controla !== false).length, total = difs.reduce((a, d) => a + d.valor, 0);
-      let html = voltar('#/estoque/inventario') + '<div class="sec">' +
-        '<div class="grid3"><div class="stat"><b>' + Object.keys(contas).length + '</b><span>contados</span></div><div class="stat"><b>' + com.length + '</b><span>com diferença</span></div><div class="stat"><b style="font-size:16px;color:' + (total < 0 ? '#B3261E' : 'inherit') + '">' + reaisInv(total) + '</b><span>valor da diferença</span></div></div>' +
-        (naoCont ? '<label class="card linha" style="cursor:pointer"><input type="checkbox" data-a="invZerar"' + (ui.invZerar ? ' checked' : '') + ' style="width:22px;height:22px;accent-color:var(--green)"><span class="tx"><span class="t1">Zerar os ' + naoCont + ' itens não contados</span><span class="t2">Marque se o que não foi contado acabou. Deixando desmarcado, eles não mudam.</span></span></label>' : '') +
+      const conta = (s) => linhas.filter((l) => l.situacao === s);
+      const dif = linhas.filter((l) => l.situacao === 'faltou' || l.situacao === 'sobrou');
+      let html = hdr('#/inventario', 'Revisar') + '<div class="sec">' +
+        '<div class="grid2"><div class="stat"><b style="color:var(--green)">' + conta('bateu').length + '</b><span>bateram</span></div><div class="stat"><b style="color:#B3261E">' + conta('faltou').length + '</b><span>faltaram</span></div><div class="stat"><b style="color:#1D4ED8">' + conta('sobrou').length + '</b><span>sobraram</span></div><div class="stat"><b>' + conta('nao').length + '</b><span>não contados</span></div></div>' +
+        (conta('nao').length ? '<div class="aviso warn" style="margin:0">' + plural(conta('nao').length, 'produto não foi contado', 'produtos não foram contados') + '. Eles saem no PDF como "não contado" e o estoque deles não muda.</div>' : '') +
         '</div><div class="sec" style="padding-top:0"><div class="lst">' +
-        (com.length ? com.map((d) => '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1">' + esc(d.item.nome) + (d.naoContado ? ' <span class="tag">zerar</span>' : '') + '</span><span class="t2">sistema ' + fmtQ(d.sistema, d.item.unidade) + ' → contado ' + fmtQ(d.contado, d.item.unidade) + (d.valor ? ' · ' + reaisInv(d.valor) : '') + '</span></span><b style="color:' + (d.dif < 0 ? '#B3261E' : 'var(--green)') + ';white-space:nowrap">' + (d.dif > 0 ? '+' : '−') + fmtQ(Math.abs(d.dif), d.item.unidade) + '</b></div>').join('') : '<div class="vazio">Nenhuma diferença: o estoque bateu com a contagem.</div>') +
-        '</div></div><div class="rodape-fixo"><button class="btn" data-a="invFinalizar"' + (difs.length ? '' : ' disabled') + '>Finalizar e ajustar o estoque</button></div>';
+        (dif.length ? dif.map((l) => '<div class="card linha" style="padding:8px 12px;border-left:4px solid ' + SIT_INV[l.situacao][1] + '"><span class="tx"><span class="t1">' + esc(l.nome) + '</span><span class="t2">sistema ' + fmtQ(l.sistema, l.unidade) + ' → contado ' + fmtQ(l.contado, l.unidade) + '</span></span><b style="color:' + SIT_INV[l.situacao][1] + ';white-space:nowrap">' + difTxt(l.dif, l.unidade) + '</b></div>').join('') : '<div class="vazio">Tudo o que foi contado bateu com o sistema.</div>') +
+        '</div></div><div class="rodape-fixo"><button class="btn" data-a="invFinalizar">Finalizar, ajustar estoque e gerar PDF</button></div>';
       return { html, semNav: true, acoes: {
-        change: (el) => { if (el.dataset.a === 'invZerar') { ui.invZerar = el.checked; atualizar(); } },
-        invFinalizar: () => modal('<h3>Finalizar o inventário?</h3><p>' + plural(com.length, 'item vai ser ajustado', 'itens vão ser ajustados') + ' para a quantidade contada' + (ui.invZerar && naoCont ? ' e ' + naoCont + ' não contados vão ficar zerados' : '') + '. Fica registrado como ajuste "Inventário" e dá para ver depois.</p><button class="btn" data-m="sim">Ajustar o estoque</button><button class="btn sec2" data-m="nao">Voltar</button>', {
-          nao: fecharModal,
-          sim: () => { const r = S.finalizarInventario(loja, ui.invZerar); ui.invZerar = false; ui.invBusca = ''; fecharModal(); toast('Inventário finalizado: ' + plural(r.comDiferenca, 'ajuste', 'ajustes') + '.'); ir('#/estoque/inventario?ver=' + r.id); }
-        })
+        invFinalizar: () => modal('<h3>Finalizar o inventário?</h3><p>O estoque de cada produto contado vira a quantidade contada. Depois abre o relatório para baixar o PDF.</p><button class="btn" data-m="sim">Finalizar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+          nao: fecharModal, sim: () => { const r = S.finalizarInventario(loja); fecharModal(); ui.invSit = ''; ui.invBusca = ''; toast('Inventário finalizado.'); ir('#/inventario?ver=' + r.id); } })
       } };
     }
-    // contando
+    // contando, por categoria
     if (ui.invBusca == null) ui.invBusca = '';
+    if (ui.invCat == null) ui.invCat = '';
     if (ui.invVer == null) ui.invVer = false;
     if (ui.invSo == null) ui.invSo = '';
+    const cats = Array.from(new Set(linhas.map((l) => l.categoria)));
     const b = S.norm(ui.invBusca);
-    const itens = doc.itens.filter((i) => (!b || S.norm(i.nome).includes(b) || S.norm(i.grupo).includes(b)) && (ui.invSo === 'falta' ? contas[i.id] == null : ui.invSo === 'feitos' ? contas[i.id] != null : true));
-    const n = Object.keys(contas).length, d0 = new Date(inv.iniciadoEm);
-    const chip = (v, t) => '<button class="chip" data-a="invSo" data-v="' + v + '" aria-pressed="' + (ui.invSo === v) + '" style="white-space:nowrap">' + t + '</button>';
-    let html = voltar('#/estoque') + '<div class="sec">' +
-      '<div class="card linha"><span class="tx"><span class="t1" id="inv-prog">' + n + ' de ' + doc.itens.length + ' itens contados</span><span class="t2">Começou ' + S.fmtData(d0, true) + ' ' + S.fmtHora(d0) + (inv.por ? ' · ' + esc(inv.por) : '') + ' · salva sozinho</span></span></div>' +
-      '<div style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div id="inv-bar" style="height:100%;width:' + Math.round(n / Math.max(1, doc.itens.length) * 100) + '%;background:var(--green)"></div></div>' +
-      '<input class="inp" id="inv-busca" placeholder="Buscar ingrediente ou grupo" value="' + esc(ui.invBusca) + '">' +
-      '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todos') + chip('falta', 'Faltam · ' + (doc.itens.length - n)) + chip('feitos', 'Contados · ' + n) + '</div>' +
-      '<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--quiet)"><input type="checkbox" data-a="invVer"' + (ui.invVer ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--green)">Mostrar o saldo do sistema (melhor contar sem olhar)</label></div><div class="sec" style="padding-top:0"><div class="lst">';
-    let grupo = null;
-    itens.forEach((i) => {
-      if (i.grupo !== grupo) { grupo = i.grupo; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(grupo || 'Sem grupo') + '</div>'; }
-      const c = contas[i.id];
-      html += '<div class="card linha" style="padding:8px 10px 8px 14px' + (c ? ';border-color:var(--green)' : '') + '"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + (ui.invVer ? 'sistema: ' + fmtQ(i.atual, i.unidade) : esc(String(i.unidade || '').toLowerCase())) + (c && c.por ? ' · ✓ ' + esc(c.por) : '') + '</span></span>' +
-        '<input class="inp" data-inv="' + esc(i.id) + '" inputmode="decimal" value="' + (c ? esc(String(c.q).replace('.', ',')) : '') + '" aria-label="Contado de ' + esc(i.nome) + '" style="width:88px;text-align:right;font-weight:700"><span class="dica" style="min-width:24px">' + esc(String(i.unidade || '').toLowerCase()) + '</span></div>';
+    const vis = linhas.filter((l) => (!ui.invCat || l.categoria === ui.invCat) && (!b || S.norm(l.nome).includes(b)) && (ui.invSo === 'falta' ? l.contado == null : ui.invSo === 'feitos' ? l.contado != null : true));
+    const n = linhas.filter((l) => l.contado != null).length, d0 = new Date(inv.iniciadoEm);
+    const nCat = (c) => { const x = linhas.filter((l) => l.categoria === c); return x.filter((l) => l.contado != null).length + '/' + x.length; };
+    let html = hdr('#/estoque') + '<div class="sec">' +
+      '<div class="card linha"><span class="tx"><span class="t1" id="inv-prog">' + n + ' de ' + linhas.length + ' produtos contados</span><span class="t2">Começou ' + S.fmtData(d0, true) + ' ' + S.fmtHora(d0) + (inv.por ? ' · ' + esc(inv.por) : '') + ' · salva sozinho</span></span></div>' +
+      '<div style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div id="inv-bar" style="height:100%;width:' + Math.round(n / Math.max(1, linhas.length) * 100) + '%;background:var(--green)"></div></div>' +
+      '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px"><button class="chip" data-a="invCat" data-v="" aria-pressed="' + !ui.invCat + '">Todas</button>' + cats.map((c) => '<button class="chip" data-a="invCat" data-v="' + esc(c) + '" aria-pressed="' + (ui.invCat === c) + '" style="white-space:nowrap">' + esc(c) + ' · ' + nCat(c) + '</button>').join('') + '</div>' +
+      '<input class="inp" id="inv-busca" placeholder="Buscar produto" value="' + esc(ui.invBusca) + '">' +
+      '<div class="chips"><button class="chip" data-a="invSo" data-v="" aria-pressed="' + !ui.invSo + '">Todos</button><button class="chip" data-a="invSo" data-v="falta" aria-pressed="' + (ui.invSo === 'falta') + '">Faltam contar · ' + (linhas.length - n) + '</button><button class="chip" data-a="invSo" data-v="feitos" aria-pressed="' + (ui.invSo === 'feitos') + '">Contados · ' + n + '</button></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--quiet)"><input type="checkbox" data-a="invVer"' + (ui.invVer ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--green)">Mostrar a quantidade do sistema (melhor contar sem olhar)</label></div><div class="sec" style="padding-top:0"><div class="lst">';
+    let cat = null;
+    vis.forEach((l) => {
+      if (l.categoria !== cat) { cat = l.categoria; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(cat) + '</div>'; }
+      html += '<div class="card linha" style="padding:8px 10px 8px 14px' + (l.contado != null ? ';border-color:var(--green)' : '') + '"><span class="tx"><span class="t1">' + esc(l.nome) + '</span><span class="t2">' + (ui.invVer ? 'sistema: ' + fmtQ(l.sistema, l.unidade) : esc(l.unidade.toLowerCase())) + (l.por ? ' · ✓ ' + esc(l.por) : '') + '</span></span>' +
+        '<input class="inp" data-inv="' + esc(l.pid) + '" inputmode="decimal" value="' + (l.contado != null ? esc(String(l.contado).replace('.', ',')) : '') + '" aria-label="Contado de ' + esc(l.nome) + '" style="width:88px;text-align:right;font-weight:700"><span class="dica" style="min-width:24px">' + esc(l.unidade.toLowerCase()) + '</span></div>';
     });
-    if (!itens.length) html += '<div class="vazio">Nada nesse filtro.</div>';
+    if (!vis.length) html += '<div class="vazio">Nada nesse filtro.</div>';
     html += '<button class="lnk perigo" data-a="invCancelar" style="margin-top:12px">Cancelar este inventário</button></div></div>' +
-      '<div class="rodape-fixo"><a class="btn" href="#/estoque/inventario?etapa=revisar"' + (n ? '' : ' aria-disabled="true" style="opacity:.5;pointer-events:none"') + '>Revisar diferenças e finalizar</a></div>';
+      '<div class="rodape-fixo"><a class="btn" href="#/inventario?etapa=revisar"' + (n ? '' : ' aria-disabled="true" style="opacity:.5;pointer-events:none"') + '>Revisar e finalizar</a></div>';
     return { html, semNav: true, acoes: {
+      invCat: (bt) => { ui.invCat = bt.dataset.v; atualizar(); },
       invSo: (bt) => { ui.invSo = bt.dataset.v; atualizar(); },
       input: (el) => { if (el.id === 'inv-busca') { ui.invBusca = el.value; atualizar(); } },
       change: (el) => {
@@ -1806,18 +1819,57 @@
         if (el.dataset.inv) { // grava sem redesenhar a tela, para não perder o campo que a pessoa já tocou
           const v = el.value.trim(); S.contarInventario(loja, el.dataset.inv, v === '' ? null : S.num(v));
           const card = el.closest('.card'); if (card) card.style.borderColor = v === '' ? '' : 'var(--green)';
-          const d2 = S.estoqueRel(loja), k = Object.keys((d2.inventario || {}).contas || {}).length;
-          const pr = $('#inv-prog'), br = $('#inv-bar'); if (pr) pr.textContent = k + ' de ' + d2.itens.length + ' itens contados'; if (br) br.style.width = Math.round(k / Math.max(1, d2.itens.length) * 100) + '%';
+          const k = Object.keys(((S.estoqueRel(loja) || {}).inventario || {}).contas || {}).length;
+          const pr = $('#inv-prog'), br = $('#inv-bar'); if (pr) pr.textContent = k + ' de ' + linhas.length + ' produtos contados'; if (br) br.style.width = Math.round(k / Math.max(1, linhas.length) * 100) + '%';
           const fim = $('.rodape-fixo .btn'); if (fim) { fim.style.opacity = k ? '' : '.5'; fim.style.pointerEvents = k ? '' : 'none'; }
         }
       },
-      invCancelar: () => modal('<h3>Cancelar o inventário?</h3><p>As contagens feitas até agora são descartadas e o estoque não muda.</p><button class="btn perigo" data-m="sim">Cancelar inventário</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.cancelarInventario(loja); fecharModal(); ui.invBusca = ''; toast('Inventário cancelado.'); ir('#/estoque'); } })
+      invCancelar: () => modal('<h3>Cancelar o inventário?</h3><p>As contagens feitas até agora são descartadas e o estoque não muda.</p><button class="btn perigo" data-m="sim">Cancelar inventário</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.cancelarInventario(loja); fecharModal(); ui.invBusca = ''; toast('Inventário cancelado.'); ir('#/inventario'); } })
     } };
   }
+  // PDF A4: todos os produtos por categoria com sistema, contado, diferença e situação
+  async function inventarioPdf(r, botao) {
+    if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
+    const K = 5, W = 210, H = 297, M = 12, pags = [];
+    let c, ctx, y;
+    const mm = (v) => v * K, f = (peso, t) => { ctx.font = peso + ' ' + mm(t).toFixed(1) + 'px "DM Sans", Arial, sans-serif'; };
+    const cortar = (t, max) => { t = String(t == null ? '' : t); if (ctx.measureText(t).width <= mm(max)) return t; while (t.length > 1 && ctx.measureText(t + '…').width > mm(max)) t = t.slice(0, -1); return t + '…'; };
+    const d = new Date(r.finalizadoEm);
+    const nova = () => { c = document.createElement('canvas'); c.width = mm(W); c.height = mm(H); ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.fillStyle = '#000'; pags.push(c); y = M;
+      if (pags.length > 1) { f('400', 2.8); ctx.fillStyle = '#555'; ctx.fillText('Inventário ' + (r.loja || '') + ' · ' + S.fmtData(d) + ' (continuação)', mm(M), mm(y + 3)); ctx.fillStyle = '#000'; y += 8; } };
+    const cols = [['Produto', 70], ['Unid.', 14], ['Sistema', 24, true], ['Contado', 24, true], ['Diferença', 24, true], ['Situação', 30]];
+    const cab = () => { ctx.fillStyle = '#eee'; ctx.fillRect(mm(M), mm(y), mm(W - 2 * M), mm(6.5)); ctx.fillStyle = '#000'; f('700', 2.7); let x = M;
+      cols.forEach((co) => { ctx.textAlign = co[2] ? 'right' : 'left'; ctx.fillText(co[0], mm(co[2] ? x + co[1] - 1.5 : x + 1.5), mm(y + 4.4)); x += co[1]; }); ctx.textAlign = 'left'; y += 6.5; };
+    nova();
+    f('700', 7); ctx.fillText('INVENTÁRIO', mm(M), mm(y + 7)); ctx.textAlign = 'right'; f('700', 4.5); ctx.fillText(r.loja || '', mm(W - M), mm(y + 6)); f('400', 2.8); ctx.fillText('Finalizado em ' + S.fmtData(d) + ' ' + S.fmtHora(d) + (r.por ? ' · ' + r.por : ''), mm(W - M), mm(y + 11)); ctx.textAlign = 'left';
+    y += 16;
+    const res = [['BATERAM', r.bateu, '#1E7F4F'], ['FALTARAM', r.faltou, '#B3261E'], ['SOBRARAM', r.sobrou, '#1D4ED8'], ['NÃO CONTADOS', r.naoContados, '#555']], bw = (W - 2 * M - 9) / 4;
+    res.forEach(([t, n, cor], k) => { const x = M + k * (bw + 3); ctx.strokeStyle = '#000'; ctx.lineWidth = mm(0.25); ctx.strokeRect(mm(x), mm(y), mm(bw), mm(13)); ctx.fillStyle = cor; f('700', 6); ctx.fillText(String(n), mm(x + 3), mm(y + 7.5)); f('700', 2.4); ctx.fillText(t, mm(x + 3), mm(y + 11.2)); ctx.fillStyle = '#000'; });
+    y += 18;
+    let cat = null;
+    r.itens.forEach((i) => {
+      if (i.categoria !== cat) { if (y + 16 > H - M - 6) nova(); cat = i.categoria; y += 2; f('700', 3.6); ctx.fillText(cat, mm(M), mm(y + 4)); y += 6; cab(); }
+      if (y + 6.5 > H - M - 6) { nova(); cab(); }
+      const st = SIT_INV[i.situacao], cor = { bateu: '#1E7F4F', faltou: '#B3261E', sobrou: '#1D4ED8', nao: '#666' }[i.situacao];
+      const vals = [i.nome, i.unidade.toLowerCase(), S.fmtNum(i.sistema), i.contado == null ? '—' : S.fmtNum(i.contado), i.dif == null ? '—' : (i.dif > 0 ? '+' : i.dif < 0 ? '−' : '') + S.fmtNum(Math.abs(i.dif)), st[0]];
+      let x = M; f('400', 2.9);
+      vals.forEach((v, j) => { const co = cols[j]; if (j >= 4) { ctx.fillStyle = cor; if (j === 5) f('700', 2.9); } ctx.textAlign = co[2] ? 'right' : 'left'; ctx.fillText(cortar(v, co[1] - 3), mm(co[2] ? x + co[1] - 1.5 : x + 1.5), mm(y + 4.4)); ctx.fillStyle = '#000'; x += co[1]; });
+      ctx.textAlign = 'left'; ctx.fillStyle = '#ccc'; ctx.fillRect(mm(M), mm(y + 6.3), mm(W - 2 * M), 1); ctx.fillStyle = '#000';
+      y += 6.5;
+    });
+    if (y > H - M - 30) nova();
+    y += 10; const sw = (W - 2 * M - 8) / 2;
+    [['Responsável pela contagem', r.por || ''], ['Conferido por (gerente)', '']].forEach(([t, nome], k) => { const x = M + k * (sw + 8); ctx.fillRect(mm(x), mm(y + 12), mm(sw), mm(0.25)); f('400', 2.7); ctx.fillText(t, mm(x), mm(y + 16)); if (nome) { f('400', 3); ctx.fillText(nome, mm(x), mm(y + 10)); } });
+    pags.forEach((pc, i) => { const cx = pc.getContext('2d'); cx.font = '400 ' + mm(2.4) + 'px "DM Sans", Arial, sans-serif'; cx.fillStyle = '#555'; cx.fillText('Inventário ' + (r.loja || '') + ' · ' + S.fmtData(d) + ' · página ' + (i + 1) + ' de ' + pags.length, mm(M), mm(H - M + 2)); });
+    const bytes = Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.9);
+    const x = await salvarArquivo('inventario-' + nomeArquivo(r.loja || 'loja') + '-' + S.diaKey(d) + '.pdf', bytes);
+    if (botao) atualizar();
+    if (x === 'ok') toast('PDF do inventário salvo.'); else if (x === 'recusado') toast('PDF não salvo.');
+  }
   async function planilhaInventario(loja, r) {
-    const q = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"', n = (x) => String(Number(x) || 0).replace('.', ',');
-    const rows = [['Loja', 'Item', 'Grupo', 'Unidade', 'Sistema', 'Contado', 'Diferença', 'Custo unit. (R$)', 'Valor da diferença (R$)']].concat(r.itens.map((i) => [loja, i.nome, i.grupo, i.unidade, n(i.sistema), n(i.contado), n(i.dif), n(i.custo), n(i.valor)]));
-    const res = await salvarArquivo('inventario-' + nomeArquivo(loja) + '-' + S.diaKey(new Date(r.finalizadoEm)) + '.csv', '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n'));
+    const q = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"', n = (x) => x == null ? '' : String(Number(x) || 0).replace('.', ',');
+    const rows = [['Loja', 'Categoria', 'Produto', 'Unidade', 'Sistema', 'Contado', 'Diferença', 'Situação', 'Contado por']].concat(r.itens.map((i) => [loja, i.categoria, i.nome, i.unidade, n(i.sistema), n(i.contado), n(i.dif), SIT_INV[i.situacao][0], i.por || '']));
+    const res = await salvarArquivo('inventario-' + nomeArquivo(loja) + '-' + S.diaKey(new Date(r.finalizadoEm)) + '.csv', '﻿' + rows.map((x) => x.map(q).join(';')).join('\r\n'));
     if (res === 'ok') toast('Planilha salva.');
   }
 
@@ -3688,7 +3740,7 @@
     const v = rota().nome;
     if (['inicio', 'produtos', 'relatorio', 'ajustes'].includes(v) || motivo === 'erro') { atualizar(); return; }
     // estoque/inventário: mostra o que outros aparelhos lançaram, mas não enquanto a pessoa digita
-    if (v === 'estoque' && !document.querySelector('.modal-fundo') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) { atualizar(); return; }
+    if ((v === 'estoque' || v === 'inventario') && !document.querySelector('.modal-fundo') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) { atualizar(); return; }
     // tela da transferência: atualiza sozinha quando o robô responde sobre a nota fiscal
     if (v === 'transf' && rota().arg) {
       const t = S.transferencia(rota().arg), sig = t && t.nfe ? t.nfe.status + '|' + (t.nfe.atualizadoEm || '') + '|' + (t.nfe.mensagem || '') : '';
