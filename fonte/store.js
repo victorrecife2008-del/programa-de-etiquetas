@@ -390,6 +390,7 @@ const Store = (() => {
     if (p.aClassificar) novo.aClassificar = true;
     if (de('fiscal')) novo.fiscal = Object.assign({}, de('fiscal'));
     if (de('estoque')) novo.estoque = Object.assign({}, de('estoque'));
+    if (de('semEtiqueta')) novo.semEtiqueta = true; // produto só com código de barras (não imprime etiqueta)
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;
@@ -933,6 +934,18 @@ const Store = (() => {
     gravarLanc(l);
     return true;
   }
+  // guarda mais um código de barras no produto (muda só o campo códigos; qualquer pessoa da equipe pode)
+  function adicionarCodigo(id, codigo) {
+    const c = String(codigo || '').trim(), p = mem.produtos.find((x) => x.id === id);
+    if (!p || !c) return { ok: false, erro: 'Produto não encontrado.' };
+    const outro = mem.produtos.find((x) => !x.arquivado && x.id !== id && (x.codigos || []).includes(c));
+    if (outro) return { ok: false, erro: 'Esse código já está no produto ' + outro.nome + '.' };
+    if ((p.codigos || []).includes(c)) return { ok: true, ja: true };
+    p.codigos = (p.codigos || []).concat(c);
+    const { id: _i, ...corpo } = p;
+    escrever('produtos/' + id, corpo);
+    return { ok: true };
+  }
   // lembra no produto qual insumo bruto ele usa e como entra no estoque
   function salvarEstoqueProduto(id, f) {
     const p = mem.produtos.find((x) => x.id === id); if (!p) return;
@@ -974,7 +987,7 @@ const Store = (() => {
     return v + (unidade === 'kg' ? ' g' : ' ml') + ' por porção';
   }
   const vencemHoje = () => { const k = diaKey(new Date()); return lancs().filter((l) => l.status !== 'cancelado' && l.validadeDia === k); };
-  const fazEtiqueta = (p) => !!p && !(mem.config.semEtiqueta || []).some((c) => norm(c) === norm(p.categoria));
+  const fazEtiqueta = (p) => !!p && !p.semEtiqueta && !(mem.config.semEtiqueta || []).some((c) => norm(c) === norm(p.categoria));
   const produtosEtiqueta = () => produtos().filter(fazEtiqueta);
   function maisUsados() {
     const desde = diaKey(addDias(new Date(), -30));
@@ -1058,7 +1071,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

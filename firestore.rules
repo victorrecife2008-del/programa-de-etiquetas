@@ -22,6 +22,8 @@ service cloud.firestore {
     match /produtos/{id} {
       allow read: if ativo();
       allow write: if admin();
+      // qualquer pessoa da equipe pode guardar um código de barras novo no produto (só o campo códigos muda)
+      allow update: if ativo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['codigos']);
     }
     match /config/{id} {
       allow read: if ativo();

@@ -369,15 +369,15 @@
     return { erro: (ex.produtoNome || 'Item') + ' não estava na transferência' };
   }
   function codigoDesconhecido(t, codigo) {
-    const prods = S.produtos();
-    if (S.ehAdmin) {
+    const prods = S.produtos().slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    if (true) {
       modal('<h3>Código novo</h3><p>O código <b>' + esc(codigo) + '</b> ainda não está em nenhum produto. A qual produto ele pertence?</p>' +
         '<select id="cd-prod" class="inp"><option value="">Escolha o produto…</option>' + prods.map((p) => '<option value="' + p.id + '">' + esc(p.nome) + '</option>').join('') + '</select>' +
         '<button class="btn" data-m="vincular">Guardar código e adicionar</button><button class="btn sec2" data-m="avulso">Adicionar sem cadastrar</button><button class="lnk" data-m="nao">Ignorar</button>', {
         vincular: (b, m) => {
           const p = S.produto($('#cd-prod', m).value); if (!p) { toast('Escolha o produto.'); return; }
-          const res = S.salvarProduto(Object.assign({}, p, { codigos: (p.codigos || []).concat(codigo) }));
-          if (!res.ok) { toast(Object.values(res.erros)[0]); return; }
+          const res = S.adicionarCodigo(p.id, codigo);
+          if (!res.ok) { toast(res.erro); return; }
           fecharModal(); lerNaSeparacao(t, codigo).then(() => toast('Código guardado em ' + p.nome + '.'));
         },
         avulso: () => { fecharModal(); avulso(t, codigo); },
@@ -2612,13 +2612,14 @@
       ((f.codigos || []).length ? '<div class="chips">' + f.codigos.map((c, i) => '<button class="chip" data-a="tirarCod" data-i="' + i + '" aria-label="Remover código ' + esc(c) + '">' + esc(c) + ' ✕</button>').join('') + '</div>' : '') +
       '<div style="display:flex;gap:8px"><input id="p-cod" class="inp" inputmode="numeric" autocomplete="off" placeholder="Digite ou leia o código"><button class="btn sec2 peq" style="width:auto;padding:0 12px;flex:none" data-a="lerCod" aria-label="Ler código com a câmera">' + I.camera + '</button><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-a="addCod">Adicionar</button></div>' + err('codigos') + '</div>' +
       fiscalProdHtml(f) +
+      '<label class="card linha"><span class="tx"><span class="t1">Não faz etiqueta</span><span class="t2">Produto só com código de barras (bebidas, descartáveis, limpeza…)</span></span><input id="p-semetq" type="checkbox" style="width:24px;height:24px;accent-color:var(--green)"' + (f.semEtiqueta ? ' checked' : '') + '></label>' +
       '<label class="card linha"><span class="tx"><span class="t1">Mostrar nos "Mais usados"</span><span class="t2">Atalho na tela de início</span></span><input id="p-mais" type="checkbox" style="width:24px;height:24px;accent-color:var(--green)"' + (f.maisUsados ? ' checked' : '') + '></label>' +
       '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar produto</button>' + (novo ? '' : '<button class="lnk perigo" data-a="excluir">Excluir produto</button>') + '</div>';
     return {
       html, semNav: true,
       acoes: {
         input: (el) => { if (el.id === 'p-nome') { f.nome = el.value; if (e.nome) { delete e.nome; } } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
-        change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
+        change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; if (el.id === 'p-semetq') { f.semEtiqueta = el.checked; f._semEtqMudou = true; } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
         dia: (b) => { const k = b.dataset.k; f.dias[k] = Math.max(0, Math.min(365, f.dias[k] + Number(b.dataset.d))); delete e.dias; atualizar(); },
         addCod: () => { const v = ($('#p-cod').value || '').trim(); if (!v) return; f.codigos = (f.codigos || []).filter((c) => c !== v).concat(v); delete e.codigos; atualizar(); },
         tirarCod: (b) => { f.codigos.splice(Number(b.dataset.i), 1); atualizar(); },
@@ -2631,6 +2632,7 @@
         salvar: () => {
           f.nome = $('#p-nome').value;
           const dadosP = { id: novo ? null : f._id, nome: f.nome, categoria: f.categoria, dias: f.dias, alergenicos: f.alergenicos, maisUsados: f.maisUsados, codigos: f.codigos || [] };
+          if (f._semEtqMudou) dadosP.semEtiqueta = !!f.semEtiqueta;
           if (f._fiscalMudou) { const fz = Object.assign({}, f.fiscal); ['ncm', 'cest', 'cfop', 'cfopExterno'].forEach((k) => { if (fz[k] != null) fz[k] = soDig(fz[k]); }); if (fz.unidade) fz.unidade = String(fz.unidade).toUpperCase(); dadosP.fiscal = fz; }
           const res = S.salvarProduto(dadosP);
           if (!res.ok) { f._erros = res.erros; atualizar(); toast('Confira os campos destacados.'); return; }
