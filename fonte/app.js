@@ -1794,6 +1794,50 @@
       }
     } };
   };
+  // ===== Custo de cada produto (R$ por unidade): digitado, ou sugerido pela Saipos ou pela produção =====
+  function custoProducao(p) { // última produção conferida: custo do insumo × kg usados ÷ porções
+    const l = S.lancs().filter((x) => x.produtoId === p.id && x.conferido && !x.conferido.desfeito && x.conferido.insumo && x.conferido.qtdEntra > 0).sort((a, b) => String(b.conferido.em).localeCompare(String(a.conferido.em)))[0];
+    if (!l) return 0;
+    const doc = S.estoqueRel(l.conferido.loja), ins = doc && doc.itens.find((i) => S.norm(i.nome) === S.norm(l.conferido.insumo));
+    return ins && Number(ins.custo) > 0 ? Math.round(Number(ins.custo) * l.conferido.kg / l.conferido.qtdEntra * 100) / 100 : 0;
+  }
+  VIEWS.custos = () => {
+    if (!S.ehAdmin) { setTimeout(() => ir('#/produtos'), 0); return { html: '', semNav: true }; }
+    const doc = S.estoqueRel(S.minhaLoja()) || S.estoqueRel((S.matriz() || {}).nome);
+    if (ui.custoBusca == null) ui.custoBusca = '';
+    if (ui.custoSo == null) ui.custoSo = '';
+    const R2 = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+    const linhas = S.produtos().map((p) => { const it = itemEstoqueDo(p.nome, doc), sai = it ? Number(it.custo) || 0 : 0, pr = custoProducao(p), c = (p.fiscal && Number(p.fiscal.custo)) || 0;
+      return { p, custo: c, saipos: sai, prod: pr, un: String((p.fiscal && p.fiscal.unidade) || (it && it.unidade) || 'UN').toLowerCase() }; })
+      .sort((a, b) => String(a.p.categoria).localeCompare(String(b.p.categoria), 'pt-BR') || a.p.nome.localeCompare(b.p.nome, 'pt-BR'));
+    const semCusto = linhas.filter((l) => !(l.custo > 0));
+    const sugeriveis = semCusto.filter((l) => l.saipos > 0 || l.prod > 0);
+    const b = S.norm(ui.custoBusca);
+    const vis = linhas.filter((l) => (!b || S.norm(l.p.nome).includes(b)) && (ui.custoSo !== 'sem' || !(l.custo > 0)));
+    let html = '<header class="hdr sub"><a class="voltar" href="#/produtos" aria-label="Voltar">' + I.voltar + '</a><h1>Custo dos produtos</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0">Custo por unidade de cada produto. Ele é usado no <b>valor da nota fiscal</b>, no <b>inventário</b> e no <b>CMV</b> (quando o item não tem custo da Saipos).</p>' +
+      '<div class="grid2"><div class="stat"><b>' + (linhas.length - semCusto.length) + '</b><span>com custo</span></div><div class="stat"><b style="color:' + (semCusto.length ? 'var(--warn)' : 'inherit') + '">' + semCusto.length + '</b><span>sem custo</span></div></div>' +
+      (sugeriveis.length ? '<button class="btn sec2" data-a="custoSug">Preencher ' + plural(sugeriveis.length, 'produto sem custo', 'produtos sem custo') + ' com a sugestão</button>' : '') +
+      '<input class="inp" id="custo-busca" placeholder="Buscar produto" value="' + esc(ui.custoBusca) + '">' +
+      '<div class="chips"><button class="chip" data-a="custoSo" data-v="" aria-pressed="' + !ui.custoSo + '">Todos</button><button class="chip" data-a="custoSo" data-v="sem" aria-pressed="' + (ui.custoSo === 'sem') + '">Sem custo · ' + semCusto.length + '</button></div></div><div class="sec" style="padding-top:0"><div class="lst">';
+    let cat = null;
+    vis.forEach((l) => {
+      if (l.p.categoria !== cat) { cat = l.p.categoria; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(cat) + '</div>'; }
+      const sug = [l.saipos > 0 && Math.abs(l.saipos - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.saipos + '" style="min-height:0;padding:0;font-size:13px">Saipos: ' + R2(l.saipos) + '</button>' : '',
+        l.prod > 0 && Math.abs(l.prod - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.prod + '" style="min-height:0;padding:0;font-size:13px">Produção: ' + R2(l.prod) + '</button>' : ''].filter(Boolean).join(' · ');
+      html += '<div class="card linha" style="padding:8px 10px 8px 14px' + (l.custo > 0 ? '' : ';border-left:4px solid var(--warn)') + '"><span class="tx"><span class="t1">' + esc(l.p.nome) + '</span><span class="t2">por ' + esc(l.un) + (sug ? ' · usar ' + sug : '') + '</span></span>' +
+        '<span class="dica" style="margin:0">R$</span><input class="inp" data-custo="' + l.p.id + '" inputmode="decimal" value="' + (l.custo > 0 ? String(l.custo).replace('.', ',') : '') + '" aria-label="Custo de ' + esc(l.p.nome) + '" style="width:96px;text-align:right;font-weight:700"></div>';
+    });
+    if (!vis.length) html += '<div class="vazio">Nada nesse filtro.</div>';
+    html += '</div></div>';
+    return { html, semNav: true, acoes: {
+      custoSo: (bt) => { ui.custoSo = bt.dataset.v; atualizar(); },
+      input: (el) => { if (el.id === 'custo-busca') { ui.custoBusca = el.value; atualizar(); } },
+      change: (el) => { if (el.dataset.custo) { S.salvarFiscalProduto(el.dataset.custo, { custo: S.num(el.value) || 0 }); const c = el.closest('.card'); if (c) c.style.borderLeft = S.num(el.value) > 0 ? '' : '4px solid var(--warn)'; } },
+      custoUsar: (bt) => { S.salvarFiscalProduto(bt.dataset.id, { custo: Number(bt.dataset.v) }); toast('Custo atualizado.'); atualizar(); },
+      custoSug: () => { sugeriveis.forEach((l) => S.salvarFiscalProduto(l.p.id, { custo: l.saipos || l.prod })); toast(plural(sugeriveis.length, 'custo preenchido', 'custos preenchidos') + '.'); atualizar(); }
+    } };
+  };
   VIEWS.inventario = (r) => viewInventario(r.q.get('etapa'), r.q.get('ver'));
   function viewInventario(etapa, ver) {
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
@@ -2301,7 +2345,7 @@
         '<span style="display:flex;gap:6px;flex-wrap:wrap">' + consPill('r', p.dias.r) + consPill('c', p.dias.c) + consPill('a', p.dias.a) +
         (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + (S.fazEtiqueta(p) ? '' : '<span class="pill off">Sem etiqueta</span>') + '</span>' + (S.ehAdmin ? '</a>' : '</div>');
     });
-    html += '</div>' + (S.ehAdmin ? '<button class="btn sec2" data-a="importar">' + I.share + 'Importar planilha (nome e código de barras)</button>' : '') +
+    html += '</div>' + (S.ehAdmin ? '<a class="btn sec2" href="#/custos">Custo dos produtos' + (() => { const n = S.produtos().filter((p) => !(p.fiscal && Number(p.fiscal.custo) > 0)).length; return n ? ' · <b style="color:var(--warn)">' + n + ' sem custo</b>' : ''; })() + '</a><button class="btn sec2" data-a="importar">' + I.share + 'Importar planilha (nome e código de barras)</button>' : '') +
       '<p class="dica" style="text-align:center">Confira os prazos com o manual de boas práticas do seu estabelecimento.</p></div>';
     return {
       html,
