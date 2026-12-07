@@ -1227,7 +1227,9 @@
       if (y + 7 > H - M - 50) { novaPagina(); cab(); }
       const q = qtdItem(i); if (i.tipo === 'etiqueta') { etq += q; porc += q * (i.porcoesPorEtq || 0); } valor += q * valorDe(i);
       let x = M; f('400', 2.9);
-      [String(k + 1), i.produtoNome, descrItem(i), unItem(i, q), ''].forEach((tx, j) => { const col = cols[j]; ctx.textAlign = col[2] ? 'right' : 'left'; ctx.fillText(cortar(tx, col[1] - 3), mm(col[2] ? x + col[1] - 1.5 : x + 1.5), mm(y + 4.6)); x += col[1]; });
+      const detRom = i.tipo === 'etiqueta' ? 'Lote ' + i.lote + ' · val. ' + S.fmtData(new Date(i.validade), true) : descrItem(i);
+      const qtdRom = i.tipo === 'etiqueta' ? S.fmtNum(q) + ' un' : unItem(i, q);
+      [String(k + 1), i.produtoNome, detRom, qtdRom, ''].forEach((tx, j) => { const col = cols[j]; ctx.textAlign = col[2] ? 'right' : 'left'; ctx.fillText(cortar(tx, col[1] - 3), mm(col[2] ? x + col[1] - 1.5 : x + 1.5), mm(y + 4.6)); x += col[1]; });
       ctx.textAlign = 'left';
       ctx.strokeStyle = '#000'; ctx.lineWidth = mm(0.2); ctx.strokeRect(mm(M + 9 + 62 + 52 + 26 + 3), mm(y + 1.2), mm(4.5), mm(4.5)); // quadradinho p/ marcar
       ctx.fillStyle = '#bbb'; ctx.fillRect(mm(M), mm(y + 6.8), mm(W - 2 * M), 1); ctx.fillStyle = '#000';
@@ -1235,7 +1237,7 @@
     });
     y += 3;
     f('700', 3.4);
-    ctx.fillText(plural(t.itens.length, 'item', 'itens') + (etq ? '   ·   ' + plural(etq, 'etiqueta', 'etiquetas') : '') + (porc ? '   ·   ' + plural(porc, 'porção', 'porções') : '') + (valor > 0 ? '   ·   valor estimado R$ ' + valor.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') : ''), mm(M), mm(y + 3));
+    ctx.fillText(plural(t.itens.length, 'item', 'itens') + (porc ? '   ·   ' + plural(porc, 'porção', 'porções') : '') + (valor > 0 ? '   ·   valor estimado R$ ' + valor.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') : ''), mm(M), mm(y + 3));
     y += 8;
     // observação e assinaturas
     if (y > H - M - 48) novaPagina();
