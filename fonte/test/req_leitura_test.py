@@ -60,7 +60,7 @@ async def main():
         r2 = await pg.evaluate("Store.requisicoes()[0]")
         check(r2['tipo']=='requisicao' and r2['itens'][0]['produtoNome']=='Caixa de tomate', 'código desconhecido entra como item avulso')
         await pg.click('[aria-label=Voltar]'); await pg.click('[data-a=filtro][data-v="Olinda"]'); await pg.get_by_text('Nenhuma requisição ainda').first.wait_for()
-        await pg.click('[data-a=filtro][data-v="Boa Viagem"]'); await pg.get_by_text('Em andamento').first.wait_for(); check(True, 'abas por loja')
+        await pg.click('[data-a=filtro][data-v=""]'); await pg.get_by_text('Em andamento').first.wait_for(); check(True, 'abas por loja')
         await pg.screenshot(path='test/shots/requisicoes.png', full_page=True)
         check(not erros, f'sem erros: {erros}')
         await b.close()

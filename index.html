@@ -672,8 +672,11 @@ const Store = (() => {
       mem.config = normConfig(s.exists ? s.data() : null);
       if (cnpjCompletado) { cnpjCompletado = false; if (!s.metadata.fromCache && (!perfil || perfil.papel === 'admin' || perfil.dono)) { try { salvarConfig(); } catch (e) { /* sem permissão: fica só na tela */ } } }
       if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
+      if (!assinado) { assinado = true; assinarDados(); }
+      if (!s.metadata.fromCache && ehAdm() && perfil && (mem.config.matrizNome !== ((matriz() || {}).nome || '') || !mem.config.lojasMigradas)) migrarLojas();
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
+    let assinado = false;
     if (opcoes && opcoes.usuarios) {
       rdb.doc('config/emailStatus').onSnapshot((s) => { mem.emailStatus = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
       rdb.doc('config/pedidosAviso').onSnapshot((s) => { mem.pedidosAviso = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
@@ -688,51 +691,101 @@ const Store = (() => {
       if (!s.metadata.fromCache || aceitaCache) chegou.produtos = true;
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
-    const desde = diaKey(addDias(new Date(), -35));
-    const aplicar = (s) => {
-      s.docChanges().forEach((ch) => {
-        if (ch.type === 'removed' && !ch.doc.exists) return;
-        if (ch.type === 'removed') return; // saiu da janela de datas: mantém em memória
-        mem.lanc.set(ch.doc.id, completar(Object.assign(clone(ch.doc.data()), { id: ch.doc.id })));
-      });
-    };
-    rdb.collection('lancamentos').where('dia', '>=', desde).onSnapshot((s) => {
-      aplicar(s);
-      for (let i = 0; i <= 35; i++) mem.diasCarregados.add(diaKey(addDias(new Date(), -i)));
-      if (!s.metadata.fromCache || aceitaCache) chegou.recentes = true;
-      pronto(); if (mem.pronto) emitir('dados');
-    }, erroSub);
-    rdb.collection('lancamentos').where('validadeDia', '==', diaKey(new Date())).onSnapshot((s) => {
-      aplicar(s); if (mem.pronto) emitir('dados');
-    }, erroSub);
-    rdb.collection('transferencias').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
-      s.docChanges().forEach((ch) => {
-        if (ch.type === 'removed') { mem.transf.delete(ch.doc.id); return; }
-        mem.transf.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id }));
-      });
-      if (mem.pronto) emitir('dados');
-      mem.transfBloq = false;
-    }, (e) => { mem.transfBloq = !!(e && /permission/i.test(e.code || e.message || '')); if (mem.pronto) emitir('dados'); });
-    // Estoque das lojas (vem da Saipos pelo robô do Google) e requisições
-    rdb.collection('estoqueSaipos').onSnapshot((s) => {
-      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
-      if (mem.pronto) emitir('dados');
-    }, () => {});
-    rdb.collection('pedidos').where('dia', '>=', diaKey(addDias(new Date(), -120))).onSnapshot((s) => {
-      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.pedidos.delete(ch.doc.id); else mem.pedidos.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
-      if (mem.pronto) emitir('dados');
-    }, () => {});
-    rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
-      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.req.delete(ch.doc.id); else mem.req.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
-      if (mem.pronto) emitir('dados');
-    }, () => {});
+    // Multiloja com bloqueio no banco: o responsável só consegue LISTAR os dados da loja dele (regras do Firestore).
+    // Por isso as consultas dele já vêm filtradas pela loja; a busca dos dias usa "in" (até 30 dias por consulta).
+    function assinarDados() {
+      const restrito = !!perfil && !ehAdm();
+      const L = restrito ? lojaDoCadastro() : '', M = (matriz() || {}).nome || '', naMatriz = !restrito || norm(L) === norm(M);
+      const dias = (de, ate) => { const out = []; for (let i = de; i <= ate; i++) out.push(diaKey(addDias(new Date(), i))); return out; };
+      // ouve "col" filtrada por campo == L e dia dentro da janela (em blocos de 30); se faltar índice, cai para só a loja
+      const ouvirLoja = (col, campo, de, ate, cb, erro) => {
+        const lista = dias(de, ate), blocos = [];
+        for (let i = 0; i < lista.length; i += 30) blocos.push(lista.slice(i, i + 30));
+        blocos.forEach((b) => rdb.collection(col).where(campo, '==', L).where('dia', 'in', b).onSnapshot(cb, (e) => {
+          if (e && /failed-precondition|index/i.test(e.code + ' ' + e.message)) rdb.collection(col).where(campo, '==', L).onSnapshot(cb, erro || (() => {}));
+          else if (erro) erro(e);
+        }));
+      };
+      const desde = diaKey(addDias(new Date(), -35));
+      const aplicar = (s) => {
+        s.docChanges().forEach((ch) => {
+          if (ch.type === 'removed') return; // saiu da janela de datas: mantém em memória
+          mem.lanc.set(ch.doc.id, completar(Object.assign(clone(ch.doc.data()), { id: ch.doc.id })));
+        });
+      };
+      const lancsOk = (s) => {
+        aplicar(s);
+        for (let i = 0; i <= 35; i++) mem.diasCarregados.add(diaKey(addDias(new Date(), -i)));
+        if (!s.metadata.fromCache || aceitaCache) chegou.recentes = true;
+        pronto(); if (mem.pronto) emitir('dados');
+      };
+      if (restrito) ouvirLoja('lancamentos', 'loja', -35, 3, lancsOk, erroSub);
+      else rdb.collection('lancamentos').where('dia', '>=', desde).onSnapshot(lancsOk, erroSub);
+      (restrito ? rdb.collection('lancamentos').where('loja', '==', L) : rdb.collection('lancamentos')).where('validadeDia', '==', diaKey(new Date())).onSnapshot((s) => {
+        aplicar(s); if (mem.pronto) emitir('dados');
+      }, erroSub);
+      const transfOk = (s) => {
+        s.docChanges().forEach((ch) => {
+          if (ch.type === 'removed') { mem.transf.delete(ch.doc.id); return; }
+          mem.transf.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id }));
+        });
+        if (mem.pronto) emitir('dados');
+        mem.transfBloq = false;
+      };
+      const transfErro = (e) => { mem.transfBloq = !!(e && /permission/i.test(e.code || e.message || '')); if (mem.pronto) emitir('dados'); };
+      if (restrito) { ouvirLoja('transferencias', 'origem', -60, 3, transfOk, transfErro); ouvirLoja('transferencias', 'destino', -60, 3, transfOk, transfErro); }
+      else rdb.collection('transferencias').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot(transfOk, transfErro);
+      // Estoque das lojas (vem da Saipos pelo robô do Google): a matriz vê todas; a loja, só o dela
+      const estoqueOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); }); if (mem.pronto) emitir('dados'); };
+      if (naMatriz) rdb.collection('estoqueSaipos').onSnapshot(estoqueOk, () => {});
+      else {
+        const um = (id) => rdb.doc('estoqueSaipos/' + id).onSnapshot((d) => { if (d.exists) mem.estoque.set(id, Object.assign(clone(d.data()), { id })); else mem.estoque.delete(id); if (mem.pronto) emitir('dados'); }, () => {});
+        um('_status');
+        Object.entries((mem.config.saipos || {}).lojas || {}).filter(([, n]) => norm(n) === norm(L)).forEach(([id]) => um(id));
+      }
+      const pedOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.pedidos.delete(ch.doc.id); else mem.pedidos.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); }); if (mem.pronto) emitir('dados'); };
+      if (restrito) ouvirLoja('pedidos', 'loja', -120, 35, pedOk);
+      else rdb.collection('pedidos').where('dia', '>=', diaKey(addDias(new Date(), -120))).onSnapshot(pedOk, () => {});
+      // Requisições: a matriz separa as de todas as lojas
+      const reqOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.req.delete(ch.doc.id); else mem.req.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); }); if (mem.pronto) emitir('dados'); };
+      if (!naMatriz) ouvirLoja('requisicoes', 'lojaNome', -60, 3, reqOk);
+      else rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot(reqOk, () => {});
+    }
+  }
+
+  // Uma vez (feito pelo dono/administrador): grava o nome da matriz na configuração e marca a loja
+  // nos registros antigos, para que as regras do banco consigam separar o que é de cada loja.
+  let migrando = false;
+  async function migrarLojas() {
+    if (migrando || modo !== 'nuvem') return; migrando = true;
+    try {
+      const M = (matriz() || {}).nome || '';
+      if (!mem.config.lojasMigradas) {
+        const lotes = []; let lote = rdb.batch(), n = 0;
+        const add = (ref, dados) => { lote.update(ref, dados); if (++n % 400 === 0) { lotes.push(lote); lote = rdb.batch(); } };
+        const sl = await rdb.collection('lancamentos').get();
+        sl.docs.forEach((d) => { if (!d.data().loja) add(rdb.doc('lancamentos/' + d.id), { loja: M }); });
+        const sp = await rdb.collection('pedidos').get();
+        sp.docs.forEach((d) => { if (!d.data().loja) add(rdb.doc('pedidos/' + d.id), { loja: M }); });
+        const sr = await rdb.collection('requisicoes').get();
+        sr.docs.forEach((d) => { const r = d.data(); if (!r.lojaNome) add(rdb.doc('requisicoes/' + d.id), { lojaNome: nomeEstoque(r.loja) || (lojaPorNome(r.loja) ? lojaPorNome(r.loja).nome : M) }); });
+        lotes.push(lote);
+        for (const b of lotes) await b.commit();
+        sl.docs.forEach((d) => { const l = mem.lanc.get(d.id); if (l && !l.loja) l.loja = M; });
+        mem.config.lojasMigradas = true;
+      }
+      mem.config.matrizNome = M;
+      await escrever('config/app', mem.config);
+    } catch (e) { /* tenta de novo na próxima abertura */ }
+    migrando = false;
   }
 
   async function carregarDia(k) {
     if (modo !== 'nuvem' || mem.diasCarregados.has(k)) return;
     mem.diasCarregados.add(k);
     try {
-      const s = await rdb.collection('lancamentos').where('dia', '==', k).get();
+      const q = perfil && !ehAdm() ? rdb.collection('lancamentos').where('loja', '==', lojaDoCadastro()) : rdb.collection('lancamentos');
+      const s = await q.where('dia', '==', k).get();
       s.docs.forEach((d) => mem.lanc.set(d.id, completar(Object.assign(clone(d.data()), { id: d.id }))));
       emitir('dados');
     } catch (e) { mem.diasCarregados.delete(k); avisoNuvem = 'Não foi possível carregar esse dia.'; emitir('erro'); }
@@ -740,7 +793,7 @@ const Store = (() => {
 
   // ---------- produtos ----------
   const config = () => mem.config;
-  const salvarConfig = () => escrever('config/app', mem.config);
+  const salvarConfig = () => { mem.config.matrizNome = (matriz() || {}).nome || ''; return escrever('config/app', mem.config); };
   function produtos(incluirArquivados) {
     return mem.produtos.filter((p) => incluirArquivados || !p.arquivado).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   }
@@ -845,7 +898,7 @@ const Store = (() => {
     const agora = new Date();
     const n = Array.from(mem.req.values()).filter((x) => x.dia === diaKey(agora)).length + 1;
     const r = { id: uid(), numero: 'R' + p2(agora.getDate()) + p2(agora.getMonth() + 1) + String(agora.getFullYear()).slice(2) + '-' + p2(n),
-      criadoEm: agora.toISOString(), dia: diaKey(agora), loja, itens, status: 'aberta', criadoPor: perfil ? perfil.nome : '' };
+      criadoEm: agora.toISOString(), dia: diaKey(agora), loja, lojaNome: nomeEstoque(loja) || (lojaPorNome(loja) ? lojaPorNome(loja).nome : String(loja || '')), itens, status: 'aberta', criadoPor: perfil ? perfil.nome : '' };
     salvarReq(r);
     return r;
   }
@@ -1009,7 +1062,7 @@ const Store = (() => {
       manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
       lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade, porcoes: num(r.porcoes), porcoesPorEtq: num(r.porcoesPorEtq),
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
-      registradoPor: perfil ? perfil.nome : '', loja: minhaLoja()
+      registradoPor: perfil ? perfil.nome : '', loja: perfil && !ehAdm() ? lojaDoCadastro() : minhaLoja()
     });
     mem.lanc.set(l.id, l);
     gravarLanc(l);

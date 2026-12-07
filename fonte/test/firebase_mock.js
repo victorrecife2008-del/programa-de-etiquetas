@@ -14,7 +14,7 @@
     for (const [p, d] of ler()) {
       const s = seg(p);
       if (s.length !== seg(col).length + 1 || !p.startsWith(col + '/')) continue;
-      if (filtros.every(([f, op, v]) => op === '==' ? d[f] === v : op === '>=' ? d[f] >= v : true)) out.push([s[s.length - 1], d]);
+      if (filtros.every(([f, op, v]) => op === '==' ? d[f] === v : op === '>=' ? d[f] >= v : op === 'in' ? v.includes(d[f]) : true)) out.push([s[s.length - 1], d]);
     }
     return out.sort((a, b) => a[0].localeCompare(b[0]));
   }
@@ -26,6 +26,7 @@
       get: async () => snapDoc(seg(path).pop(), ler().get(path)),
       set: async (d) => { const m = ler(); m.set(path, clone(d)); gravar(m); notificar(); },
       delete: async () => { const m = ler(); m.delete(path); gravar(m); notificar(); },
+      update: async (d) => { const m = ler(); m.set(path, Object.assign(m.get(path) || {}, clone(d))); gravar(m); notificar(); },
       onSnapshot: (cb) => { const s = { run: () => cb(snapDoc(seg(path).pop(), ler().get(path))) }; subs.push(s); setTimeout(s.run, 20); return () => {}; }
     };
   }
@@ -49,7 +50,8 @@
       }
     };
   }
-  const db = { doc: docRef, collection: (c) => colRef(c), enablePersistence: async () => {} };
+  const db = { doc: docRef, collection: (c) => colRef(c), enablePersistence: async () => {},
+    batch: () => { const ops = []; return { update: (ref, d) => ops.push(() => ref.update(d)), set: (ref, d) => ops.push(() => ref.set(d)), commit: async () => { for (const o of ops) await o(); } }; } };
   const KUS = '__mockusers';
   const contas = () => JSON.parse(localStorage.getItem(KUS) || '{"victorrecife2008@gmail.com":{"senha":"senha-teste","uid":"uid-dono"}}');
   const salvarContas = (c) => localStorage.setItem(KUS, JSON.stringify(c));

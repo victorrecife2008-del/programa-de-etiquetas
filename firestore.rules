@@ -6,6 +6,12 @@ service cloud.firestore {
     function perfil() { return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data; }
     function ativo() { return dono() || (logado() && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) && perfil().ativo == true); }
     function admin() { return dono() || (ativo() && perfil().papel == 'admin'); }
+    // Multiloja: o responsável só enxerga a loja do cadastro dele (sem loja = matriz). A matriz separa as requisições de todas.
+    function cfg() { return get(/databases/$(database)/documents/config/app).data; }
+    function matrizNome() { return cfg().get('matrizNome', ''); }
+    function lojaDe() { return perfil().get('loja', '') != '' ? perfil().get('loja', '') : matrizNome(); }
+    function daLoja(n) { return ativo() && n == lojaDe(); }
+    function veMatriz() { return admin() || (ativo() && lojaDe() == matrizNome()); }
 
     match /usuarios/{uid} {
       allow read: if ativo() || (logado() && request.auth.uid == uid);
@@ -20,32 +26,40 @@ service cloud.firestore {
       allow write: if admin();
     }
     match /lancamentos/{id} {
-      allow read, create: if ativo();
-      allow update: if admin() || (ativo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimpressoes']));
+      allow get: if ativo(); // a etiqueta (QR) é lida em outra loja na transferência
+      allow list: if admin() || daLoja(resource.data.loja);
+      allow create: if admin() || daLoja(request.resource.data.loja);
+      allow update: if admin() || (daLoja(resource.data.get('loja', '')) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimpressoes']));
       allow delete: if admin();
     }
     // Transferências entre unidades: quem tem acesso separa, envia e confere; só administrador apaga.
     match /transferencias/{id} {
-      allow read, create, update: if ativo();
+      allow read: if admin() || daLoja(resource.data.origem) || daLoja(resource.data.destino);
+      allow create: if admin() || daLoja(request.resource.data.origem);
+      allow update: if admin() || daLoja(resource.data.origem) || daLoja(resource.data.destino);
       allow delete: if admin();
     }
     // Estoque das lojas vindo da Saipos (gravado pelo robô do Google): só leitura no app
     match /estoqueSaipos/{id} {
-      allow read: if ativo();
+      allow list: if veMatriz();
+      allow get: if veMatriz() || (ativo() && (id == '_status' || cfg().get('saipos', {}).get('lojas', {}).get(id, '') == lojaDe()));
       allow write: if admin();
     }
     // Pedidos de fornecedores (entregas da semana): quem tem acesso cadastra e confere; só administrador apaga
     match /pedidos/{id} {
-      allow read, create, update: if ativo();
+      allow read: if admin() || daLoja(resource.data.loja);
+      allow create: if admin() || daLoja(request.resource.data.loja);
+      allow update: if admin() || (daLoja(resource.data.loja) && daLoja(request.resource.data.loja));
       allow delete: if admin();
     }
     // Romaneios (PDF/foto) dos pedidos, guardados em partes
     match /anexos/{id} {
-      allow read, create, delete: if ativo();
+      allow get, create, delete: if ativo(); // lidos só pelo código guardado no pedido
     }
     // Requisições de estoque: quem tem acesso cria e ajusta; só administrador apaga
     match /requisicoes/{id} {
-      allow read, create, update: if ativo();
+      allow read, update: if veMatriz() || daLoja(resource.data.get('lojaNome', ''));
+      allow create: if veMatriz() || daLoja(request.resource.data.get('lojaNome', ''));
       allow delete: if admin();
     }
   }
