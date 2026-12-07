@@ -481,6 +481,20 @@ const Store = (() => {
     const corte = doc.ultimoMov || '';
     let novas = 0, puladas = 0, maior = corte;
     const vendas = {}; let ini = '', fim = '';
+    // histórico por dia e por item (variação líquida que entrou no saldo), para ver o estoque de um dia que já passou
+    const arqDia = {}; let arqIni = '', arqFim = '';
+    movs.forEach((m) => {
+      const idH = idItemEst(m.nome), itH = idH && por.get(idH), dH = diaKey(new Date(m.em));
+      if (!arqIni || dH < arqIni) arqIni = dH; if (dH > arqFim) arqFim = dH;
+      const x = arqDia[dH] = arqDia[dH] || { n: 0, i: {} }; x.n++;
+      if (idH && !(itH && itH.contadoEm && m.em <= itH.contadoEm)) x.i[idH] = Math.round(((x.i[idH] || 0) + m.qtd) * 10000) / 10000;
+    });
+    if (arqIni) {
+      const h = doc.histDia = doc.histDia || {};
+      for (let d = deKey(arqIni); diaKey(d) <= arqFim; d = addDias(d, 1)) { const k = diaKey(d), novo = arqDia[k] || { n: 0, i: {} }; if (!h[k] || novo.n >= (h[k].n || 0)) h[k] = novo; }
+      const limite = diaKey(addDias(new Date(), -200)); Object.keys(h).forEach((k) => { if (k < limite) delete h[k]; });
+      doc.histDe = Object.keys(h).sort()[0] || arqIni;
+    }
     movs.forEach((m) => {
       if (corte && m.em <= corte) { puladas++; return; }
       const id = idItemEst(m.nome); if (!id) return;
@@ -509,6 +523,25 @@ const Store = (() => {
     doc.importacoes = [{ em: new Date().toISOString(), por: perfil ? perfil.nome : '', de: info.de || '', ate: info.ate || '', arquivo: info.arquivo || '', linhas: movs.length, novas, puladas }].concat(doc.importacoes || []).slice(0, 20);
     salvarEstoqueRel(nome, doc);
     return { novas, puladas, itens: doc.itens.length };
+  }
+  // Estoque de um dia que já passou: saldo atual "voltando" tudo o que entrou e saiu depois daquele momento.
+  // momento 'abertura' = início do dia (antes de abastecer e vender); 'fechamento' = fim do dia.
+  function estoqueNoDia(loja, dia, momento) {
+    const doc = estoqueRel(loja); if (!doc) return null;
+    const fech = momento === 'fechamento', corte = fech ? diaKey(addDias(deKey(dia), 1)) : dia, corteIso = deKey(corte).toISOString();
+    const h = doc.histDia || {}, volta = {};
+    Object.keys(h).filter((k) => k >= corte).forEach((k) => { const i = h[k].i || {}; Object.keys(i).forEach((id) => { volta[id] = (volta[id] || 0) + i[id]; }); });
+    let manuaisDepois = 0;
+    (doc.manuais || []).filter((m) => m.em >= corteIso).forEach((m) => { volta[m.itemId] = (volta[m.itemId] || 0) + m.qtd; manuaisDepois++; });
+    const custoProd = new Map(produtos().filter((p) => p.fiscal && Number(p.fiscal.custo) > 0).map((p) => [idItemEst(p.nome), Number(p.fiscal.custo)]));
+    const itens = (doc.itens || []).filter((i) => i.controla !== false).map((i) => {
+      const q = r4((Number(i.atual) || 0) - (volta[i.id] || 0)), c = custoProd.get(i.id) || Number(i.custo) || 0;
+      return { id: i.id, nome: i.nome, grupo: i.grupo || 'SEM CATEGORIA', unidade: i.unidade || '', qtd: q, atual: Number(i.atual) || 0, custo: c, valor: Math.round(q * c * 100) / 100, minimo: Number(i.minimo) || 0 };
+    });
+    const ultimo = doc.ultimoMov ? diaKey(new Date(doc.ultimoMov)) : '';
+    return { loja, dia, momento: fech ? 'fechamento' : 'abertura', itens, histDe: doc.histDe || '', saiposAte: ultimo,
+      semHistorico: !doc.histDe || dia < doc.histDe, depoisDoSaipos: !!ultimo && dia > ultimo, manuaisDepois,
+      valor: Math.round(itens.reduce((a, i) => a + (i.qtd > 0 ? i.valor : 0), 0) * 100) / 100 };
   }
   // ----- Movimentações feitas no app (entrada, saída e ajuste), guardadas no próprio documento da loja -----
   const r4 = (v) => Math.round(Number(v) * 10000) / 10000;
@@ -1167,7 +1200,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, estoqueNoDia, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,

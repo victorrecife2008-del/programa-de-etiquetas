@@ -1717,6 +1717,7 @@
     if (rt && rt.arg === 'contagem') return viewContagem();
     if (rt && rt.arg === 'inventario') { setTimeout(() => ir('#/inventario'), 0); return { html: '', semNav: true }; }
     if (rt && rt.arg === 'movs') return viewMovsEstoque();
+    if (rt && rt.arg === 'dia') return viewEstoqueDia();
     if (rt && rt.arg === 'producao') return viewProducao();
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
     if (ui.estBusca == null) ui.estBusca = '';
@@ -1733,6 +1734,7 @@
       '<a class="btn sec2" href="#/cmv">CMV por loja</a>' +
       '<a class="btn sec2" href="#/inventario">' + (doc && doc.inventario && doc.inventario.base === 'produtos' ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + S.produtos().length + ' contados' : 'Inventário') + '</a>' +
       (() => { const n = prodPendentes().length; return '<a class="btn sec2" href="#/estoque/producao">Conferir produção' + (n ? ' · <b style="color:var(--warn)">' + n + ' pendente' + (n > 1 ? 's' : '') + '</b>' : '') + '</a>'; })() +
+      '<a class="btn sec2" href="#/estoque/dia">' + I.pdf + 'Estoque de um dia (abertura ou fechamento)</a>' +
       '<a class="btn sec2" href="#/estoque/movs">Movimentações feitas no app' + (manuais ? ' · ' + manuais + ' hoje' : '') + '</a>' +
       '<label class="btn sec2" style="cursor:pointer">' + I.share + 'Importar relatório da Saipos<input type="file" id="est-arq" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
       '<p class="dica" style="margin:0">Na Saipos: <b>Estoque › Movimentação de estoque</b>, escolha o período, <b>Todos</b> os ingredientes e motivos, e exporte em Excel. Importe sempre de onde parou — movimentos já importados são ignorados.</p>' +
@@ -1835,6 +1837,54 @@
         atualizar();
       }
     });
+  }
+  // ===== Relatório: estoque de um dia específico (abertura = antes de abastecer e vender; fechamento = fim do dia) =====
+  function viewEstoqueDia() {
+    const loja = S.minhaLoja(), hoje = S.diaKey(new Date());
+    if (!ui.edDia) ui.edDia = hoje;
+    if (!ui.edMom) ui.edMom = 'abertura';
+    if (ui.edCat == null) ui.edCat = '';
+    if (ui.edBusca == null) ui.edBusca = '';
+    const r = S.estoqueNoDia(loja, ui.edDia, ui.edMom);
+    const hdr = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Estoque do dia · ' + esc(loja) + '</h1></header>';
+    if (!r) return { html: hdr + '<div class="sec"><div class="vazio">Esta loja ainda não tem estoque. Importe o relatório de movimentações da Saipos na tela de Estoque.</div></div>', semNav: true };
+    const R = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const cats = Array.from(new Set(r.itens.map((i) => i.grupo))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    if (ui.edCat && !cats.includes(ui.edCat)) ui.edCat = '';
+    const b = S.norm(ui.edBusca);
+    const vis = r.itens.filter((i) => (!ui.edCat || i.grupo === ui.edCat) && (!b || S.norm(i.nome).includes(b)));
+    const valorVis = Math.round(vis.reduce((a, i) => a + (i.qtd > 0 ? i.valor : 0), 0) * 100) / 100, neg = vis.filter((i) => i.qtd < 0).length;
+    const dd = S.deKey(ui.edDia), quando = (r.momento === 'abertura' ? 'Abertura de ' : 'Fechamento de ') + S.fmtData(dd);
+    let html = hdr + '<div class="sec">' +
+      '<div class="campo"><label class="lbl" for="ed-dia">Dia</label><input id="ed-dia" type="date" class="inp" value="' + ui.edDia + '" max="' + hoje + '"></div>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Momento"><button data-a="edMom" data-v="abertura" aria-pressed="' + (ui.edMom === 'abertura') + '">Abertura (manhã)</button><button data-a="edMom" data-v="fechamento" aria-pressed="' + (ui.edMom === 'fechamento') + '">Fechamento (noite)</button></div>' +
+      '<p class="dica" style="margin:0">' + (r.momento === 'abertura' ? '<b>Abertura</b>: como estava no começo do dia, antes de abastecer e vender.' : '<b>Fechamento</b>: como ficou no fim do dia, depois das vendas e entradas.') + '</p>' +
+      (r.semHistorico ? '<div class="aviso warn">O histórico desta loja começa em ' + (r.histDe ? S.fmtData(S.deKey(r.histDe)) : '— (nenhum relatório importado com histórico)') + '. Para ver dias antes disso, importe na tela de Estoque o relatório de movimentações da Saipos que cobre o período desde ' + S.fmtData(dd) + '.</div>' : '') +
+      (r.depoisDoSaipos ? '<div class="aviso info">As vendas e entradas da Saipos estão importadas até ' + S.fmtData(S.deKey(r.saiposAte)) + '. Para este dia ficar completo, importe o relatório mais novo.</div>' : '') +
+      '<div class="grid2"><div class="stat ok"><b>' + R(valorVis) + '</b><span>valor em estoque' + (ui.edCat || b ? ' (filtro)' : '') + '</span></div><div class="stat"><b' + (neg ? ' style="color:#B3261E"' : '') + '>' + vis.length + '</b><span>itens' + (neg ? ' · ' + neg + ' negativos' : '') + '</span></div></div>' +
+      '<div class="grid2"><div class="campo"><label class="lbl" for="ed-cat">Categoria</label><select id="ed-cat" class="inp"><option value="">Todas</option>' + cats.map((c) => '<option' + (ui.edCat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
+      '<div class="campo"><label class="lbl" for="ed-busca">Item</label><input id="ed-busca" class="inp" type="search" placeholder="Buscar item" value="' + esc(ui.edBusca) + '" autocomplete="off"></div></div>' +
+      (vis.length ? '<button class="btn sec2 peq" data-a="edPlan">' + I.pdf + 'Baixar planilha · ' + esc(quando) + '</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
+    let cat = null;
+    vis.forEach((i) => {
+      if (i.grupo !== cat) { cat = i.grupo; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(cat) + '</div>'; }
+      const mudou = Math.abs(i.qtd - i.atual) > 1e-9;
+      html += '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + (mudou ? 'hoje: ' + fmtQ(i.atual, i.unidade) : 'igual a hoje') + (i.custo ? ' · ' + R(i.valor) : '') + '</span></span>' +
+        '<b style="white-space:nowrap' + (i.qtd < 0 ? ';color:#B3261E' : '') + '">' + fmtQ(i.qtd, i.unidade) + '</b></div>';
+    });
+    if (!vis.length) html += '<div class="vazio">Nenhum item nesse filtro.</div>';
+    html += '</div></div>';
+    return { html, semNav: true, acoes: {
+      edMom: (bt) => { ui.edMom = bt.dataset.v; atualizar(); },
+      input: (el) => { if (el.id === 'ed-busca') { ui.edBusca = el.value; atualizar(); } },
+      change: (el) => { if (el.id === 'ed-dia' && el.value) { ui.edDia = el.value > hoje ? hoje : el.value; atualizar(); } if (el.id === 'ed-cat') { ui.edCat = el.value; atualizar(); } },
+      edPlan: async () => {
+        const q = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"', n = (x) => String(Number(x) || 0).replace('.', ',');
+        const rows = [['Loja', 'Dia', 'Momento', 'Categoria', 'Item', 'Quantidade', 'Unidade', 'Custo unitário', 'Valor', 'Saldo hoje']].concat(vis.map((i) => [loja, S.fmtData(dd), r.momento === 'abertura' ? 'Abertura' : 'Fechamento', i.grupo, i.nome, n(i.qtd), i.unidade, n(i.custo), n(i.valor), n(i.atual)]));
+        const res = await salvarArquivo('estoque-' + nomeArquivo(loja) + '-' + ui.edDia + '-' + r.momento + '.csv', '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n'));
+        if (res === 'ok') toast('Planilha salva.');
+      }
+    } };
   }
   function viewMovsEstoque() {
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
