@@ -2296,25 +2296,34 @@
   function viewProducao() {
     const loja = S.minhaLoja();
     if (ui.prodVer == null) ui.prodVer = 'pend';
-    const pend = prodPendentes();
-    const feitas = S.lancs().filter((l) => l.conferido && !l.conferido.desfeito && S.norm(lojaDoLanc(l)) === S.norm(loja) && l.dia >= S.diaKey(S.addDias(new Date(), -7))).sort((a, b) => String(b.conferido.em).localeCompare(String(a.conferido.em)));
-    const lista = ui.prodVer === 'pend' ? pend : feitas;
+    if (ui.prodData == null) ui.prodData = '7';
+    const porData = filtroData(ui.prodData), desde30 = S.diaKey(S.addDias(new Date(), -30));
+    const daLoja = (l) => l.status !== 'cancelado' && S.norm(lojaDoLanc(l)) === S.norm(loja) && l.dia >= desde30;
+    const pend = S.lancs().filter((l) => daLoja(l) && (!l.conferido || l.conferido.desfeito)).filter(porData).sort((a, b) => String(b.manipulacao).localeCompare(String(a.manipulacao)));
+    const feitas = S.lancs().filter((l) => daLoja(l) && l.conferido && !l.conferido.desfeito).filter(porData).sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.conferido.em).localeCompare(String(a.conferido.em)));
+    const lista = ui.prodVer === 'pend' ? pend : feitas, hojeK = S.diaKey(new Date());
     const comMapa = pend.filter((l) => { const p = S.produto(l.produtoId); return p && p.estoque && p.estoque.insumo; });
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Conferir produção · ' + esc(loja) + '</h1></header><div class="sec">' +
-      '<p class="dica" style="margin:0">Para cada produção (etiquetas impressas), confira o que foi usado: sai o <b>insumo bruto em kg</b> e entram as <b>porções</b> no estoque. Últimos 7 dias.</p>' +
+      '<p class="dica" style="margin:0">Para cada produção (etiquetas impressas), confira o que foi usado: sai o <b>insumo bruto em kg</b> e entram as <b>porções</b> no estoque. Separado pelo dia da produção (até 30 dias).</p>' +
+      filtroDataHtml(ui.prodData, 'prodD') +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group"><button data-a="prodVer" data-v="pend" aria-pressed="' + (ui.prodVer === 'pend') + '">Pendentes · ' + pend.length + '</button><button data-a="prodVer" data-v="feitas" aria-pressed="' + (ui.prodVer === 'feitas') + '">Conferidas · ' + feitas.length + '</button></div>' +
       (ui.prodVer === 'pend' && comMapa.length > 1 ? '<button class="btn sec2" data-a="prodTodos">Conferir de uma vez as ' + comMapa.length + ' que já têm insumo definido</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
+    let diaAt = '';
     html += lista.length ? lista.map((l) => {
       const d = new Date(l.manipulacao), c = l.conferido;
-      return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(l.produtoNome) + '</b><span class="dica" style="margin:0;white-space:nowrap">' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + '</span></span>' +
+      let cab = '';
+      if (l.dia !== diaAt) { diaAt = l.dia; const nD = lista.filter((x) => x.dia === l.dia).length; cab = '<div class="sec-t" style="padding:10px 0 0"><h2>' + fmtDia(l.dia) + (l.dia === hojeK ? ' · hoje' : '') + '</h2><span class="dica">' + plural(nD, ui.prodVer === 'pend' ? 'pendente' : 'conferida', ui.prodVer === 'pend' ? 'pendentes' : 'conferidas') + '</span></div>'; }
+      return cab + '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(l.produtoNome) + '</b><span class="dica" style="margin:0;white-space:nowrap">' + S.fmtHora(d) + '</span></span>' +
         '<span class="dica" style="margin:0">Lote ' + esc(l.lote) + ' · ' + fmtQ(l.qtdProd, l.unidade) + (l.porcoes ? ' → ' + plural(l.porcoes, 'porção', 'porções') : '') + (l.responsavel ? ' · ' + esc(l.responsavel) : '') + '</span>' +
         (c && !c.desfeito ? '<span style="font-size:14px">' + (c.insumo ? '<span style="color:#9A3412">−' + fmtQ(c.kg, c.unidadeInsumo) + ' ' + esc(c.insumo) + '</span> · ' : '') + '<span style="color:var(--green)">+' + fmtQ(c.qtdEntra, c.unidadeEntra) + ' ' + esc(c.entraComo) + '</span><br><span class="dica">Conferido por ' + esc(c.por || '') + ' ' + S.fmtHora(new Date(c.em)) + '</span></span>' +
           (S.ehAdmin ? '<button class="lnk perigo" data-a="prodDesf" data-v="' + l.id + '" style="align-self:flex-start;min-height:0;padding:2px 0">Desfazer conferência</button>' : '')
           : '<button class="btn peq" data-a="prodConf" data-v="' + l.id + '">Conferir</button>') + '</div>';
-    }).join('') : '<div class="vazio">' + (ui.prodVer === 'pend' ? 'Nenhuma produção pendente de conferência.' : 'Nenhuma conferida nos últimos 7 dias.') + '</div>';
+    }).join('') : '<div class="vazio">' + (ui.prodVer === 'pend' ? 'Nenhuma produção pendente de conferência nesse período.' : 'Nenhuma conferida nesse período.') + '</div>';
     html += '</div></div>';
     return { html, semNav: true, acoes: {
       prodVer: (b) => { ui.prodVer = b.dataset.v; atualizar(); },
+      prodD: (b) => { ui.prodData = b.dataset.v; atualizar(); },
+      change: (el) => { if (el.dataset.dia === 'prodD') { ui.prodData = el.value || '7'; atualizar(); } },
       prodConf: (b) => { const l = S.lancamento(b.dataset.v); if (l) conferirLancModal(l); },
       prodDesf: (b) => modal('<h3>Desfazer a conferência?</h3><p>O insumo volta e as porções saem do estoque.</p><button class="btn perigo" data-m="sim">Desfazer</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.desfazerConferencia(b.dataset.v); fecharModal(); toast('Conferência desfeita.'); atualizar(); } }),
       prodTodos: () => modal('<h3>Conferir ' + comMapa.length + ' produções?</h3><p>Usa o insumo já definido em cada produto e as quantidades das etiquetas (kg usado e porções).</p><button class="btn" data-m="sim">Conferir todas</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => {
