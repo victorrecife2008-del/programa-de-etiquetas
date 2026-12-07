@@ -28,6 +28,9 @@ icone(512).save(out/'icons/icon-512.png')
 icone(512, True).save(out/'icons/maskable-512.png')
 icone(180, True).convert('RGB').save(out/'icons/apple-touch-icon.png')
 icone(32).save(out/'icons/favicon-32.png')
+# nomes novos (o computador/celular troca o ícone do app instalado quando o endereço do ícone muda)
+for v, n in [('icon-192', 'matuta-192'), ('icon-512', 'matuta-512'), ('maskable-512', 'matuta-maskable-512'), ('apple-touch-icon', 'matuta-apple'), ('favicon-32', 'matuta-32')]:
+    shutil.copy(out/'icons'/(v + '.png'), out/'icons'/(n + '.png'))
 
 manifest = {
   "name": "Inventory management", "short_name": "Inventory", "lang": "pt-BR",
@@ -35,9 +38,9 @@ manifest = {
   "start_url": "./", "scope": "./", "id": "./", "display": "standalone", "orientation": "portrait",
   "background_color": "#FBF4EE", "theme_color": "#EDD1B9", "categories": ["food", "productivity", "business"],
   "icons": [
-    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    {"src": "icons/matuta-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/matuta-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/matuta-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ]
 }
 (out/'manifest.webmanifest').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -58,8 +61,8 @@ html = f'''<!DOCTYPE html>
 <meta name="apple-mobile-web-app-title" content="Inventory">
 <title>Inventory management</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/matuta-32.png">
+<link rel="apple-touch-icon" href="icons/matuta-apple.png">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js">
 <link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js">
