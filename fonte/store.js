@@ -857,7 +857,7 @@ const Store = (() => {
     const sai = c.insumo && Number(c.kg) > 0 ? baixaEstoque(loja, [{ nome: c.insumo, qtd: Number(c.kg), unidade: c.unidadeInsumo || '' }], 'Produção', obs) : { movs: [], feitos: [], faltaram: [] };
     if (c.insumo && Number(c.kg) > 0 && !sai.movs.length) return { ok: false, erro: 'Não achei o insumo "' + c.insumo + '" no estoque de ' + loja + '.' };
     const ent = Number(c.qtdEntra) > 0 ? entradaEstoque(loja, [{ nome: c.entraComo || l.produtoNome, qtd: Number(c.qtdEntra), unidade: c.unidadeEntra || 'UN' }], 'Produção', 'Lote ' + l.lote) : { movs: [], faltaram: [] };
-    l.conferido = { em: new Date().toISOString(), por: perfil ? perfil.nome : '', loja, insumo: c.insumo || '', kg: Number(c.kg) || 0, unidadeInsumo: c.unidadeInsumo || '', entraComo: c.entraComo || l.produtoNome, qtdEntra: Number(c.qtdEntra) || 0, unidadeEntra: c.unidadeEntra || 'UN', movs: sai.movs.concat(ent.movs) };
+    l.conferido = { em: new Date().toISOString(), por: perfil ? perfil.nome : '', loja, insumo: c.insumo || '', kg: Number(c.kg) || 0, unidadeInsumo: c.unidadeInsumo || '', entraComo: c.entraComo || l.produtoNome, qtdEntra: Number(c.qtdEntra) || 0, unidadeEntra: c.unidadeEntra || 'UN', gPorPorcao: Number(c.gPorPorcao) || 0, movs: sai.movs.concat(ent.movs) };
     gravarLanc(l);
     return { ok: true, saiu: sai.movs.length, entrou: ent.movs.length };
   }
