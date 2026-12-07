@@ -678,11 +678,25 @@
       });
       html += '</div>';
     });
+    const pend = lista.filter((p) => !pedRecebido(p)), prob = lista.filter((p) => p.status === 'problema');
+    if (pend.length || prob.length) {
+      const diaAviso = Number(S.config().avisoPedidos.dia), ehDia = ui.pedSem === 0 && new Date().getDay() === diaAviso;
+      html += '<div class="sec" style="padding-top:0"><div class="aviso ' + (ehDia && pend.length ? 'warn' : 'info') + '" style="display:flex;flex-direction:column;gap:8px"><span>' +
+        (pend.length ? '<b>' + plural(pend.length, 'pedido ainda não entregue', 'pedidos ainda não entregues') + '</b>' : '') + (pend.length && prob.length ? ' e ' : '') + (prob.length ? '<b>' + plural(prob.length, 'com problema', 'com problema') + '</b>' : '') +
+        (ehDia ? ' — hoje é dia do aviso semanal.' : ' nesta semana.') + '</span><button class="btn wpp peq" data-a="wppPend">' + I.wpp + 'Avisar no WhatsApp</button></div></div>';
+    }
     if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhum pedido ' + (ui.pedLoja ? 'para ' + esc(ui.pedLoja) + ' ' : '') + 'nesta semana. Toque em <b>Novo pedido</b> para cadastrar uma entrega.</div></div>';
     return { html, aba: 'pedidos', acoes: {
       sem: (b) => { ui.pedSem += Number(b.dataset.v); atualizar(); },
       lojaP: (b) => { ui.pedLoja = b.dataset.v; atualizar(); },
-      receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); }
+      receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); },
+      wppPend: () => {
+        const li = (p) => '• ' + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' + (p.numero ? ' nº ' + p.numero : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
+        const txt = '*Pedidos da semana ' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + (ui.pedLoja ? ' · ' + ui.pedLoja : '') + '*\n\n' +
+          (pend.length ? '*Não entregues (' + pend.length + '):*\n' + pend.map(li).join('\n') + '\n\n' : 'Todos entregues ✓\n\n') +
+          (prob.length ? '*Com problema (' + prob.length + '):*\n' + prob.map(li).join('\n') : '');
+        window.open('https://wa.me/?text=' + encodeURIComponent(txt.trim()), '_blank', 'noopener');
+      }
     } };
   }
   function viewFormPedido(id) {
@@ -2786,6 +2800,26 @@
       '<button class="btn sec2 peq" data-a="emailAgora"' + (pedido || !marcados ? ' disabled' : '') + '>' +
       (pedido ? 'Envio pedido · chega em até 15 min' : 'Enviar o relatório de hoje agora') + '</button>';
   }
+  // Aviso semanal dos pedidos não entregues (e-mail pelo robô, mesma lista do relatório)
+  function avisoPedidosHtml() {
+    if (!S.perfil || !S.ehAdmin) return '';
+    const a = S.config().avisoPedidos, st = S.pedidosAviso;
+    const fmt = (iso) => { const d = new Date(iso); return S.fmtData(d) + ' às ' + S.fmtHora(d); };
+    const pedido = a.pedidoEnvio && (!st || !st.ultimoEnvio || st.ultimoEnvio < a.pedidoEnvio);
+    const nDest = destinosEmail().length;
+    return '<h2 style="margin:14px 0 0;font-size:17px">Aviso de pedidos não entregues</h2>' +
+      '<label class="card linha"><span class="tx"><span class="t1">E-mail semanal</span><span class="t2">Lista os pedidos da semana que não chegaram e os que chegaram com problema</span></span>' +
+      '<input type="checkbox" data-a="avPedAtivo" aria-label="Aviso semanal de pedidos" style="width:24px;height:24px;accent-color:var(--green)"' + (a.ativo ? ' checked' : '') + '></label>' +
+      (a.ativo ? '<div class="grid2"><div class="campo"><label class="lbl" for="av-dia">Dia</label><select id="av-dia" class="inp" data-avp="dia">' + DIAS_SEM.map((d, i) => '<option value="' + i + '"' + (Number(a.dia) === i ? ' selected' : '') + '>' + d + '</option>').join('') + '</select></div>' +
+        '<div class="campo"><label class="lbl" for="av-hora">A partir de</label><select id="av-hora" class="inp" data-avp="hora">' + Array.from({ length: 17 }, (_, i) => i + 6).map((h) => '<option value="' + h + '"' + (Number(a.hora) === h ? ' selected' : '') + '>' + h + 'h</option>').join('') + '</select></div></div>' : '') +
+      '<p class="dica" style="margin:0">Vai para as mesmas ' + plural(nDest, 'pessoa', 'pessoas') + ' do relatório por e-mail (lista acima).' +
+      (st && st.ultimoEnvio ? ' Último aviso: ' + fmt(st.ultimoEnvio) + (st.pendentes != null ? ' · ' + plural(st.pendentes, 'pendente', 'pendentes') : '') + '.' : '') + (st && st.erro ? ' Último erro: ' + esc(st.erro) : '') + '</p>' +
+      '<button class="btn sec2 peq" data-a="avPedAgora"' + (pedido || !nDest ? ' disabled' : '') + '>' + (pedido ? 'Envio pedido · chega em até 15 min' : 'Enviar o aviso agora') + '</button>';
+  }
+  const acoesAvisoPed = {
+    avPedAtivo: () => { const a = S.config().avisoPedidos; a.ativo = !a.ativo; S.salvarConfig(); atualizar(); },
+    avPedAgora: () => { S.config().avisoPedidos.pedidoEnvio = new Date().toISOString(); S.salvarConfig(); atualizar(); toast('Pedido feito. O e-mail chega em até 15 minutos.'); }
+  };
   const acoesEmail = {
     emailAtivo: () => { const r = S.config().relatorioEmail; r.ativo = !r.ativo; S.salvarConfig(); atualizar(); },
     emailPessoa: (b) => { const e = b.dataset.e; mudarDestinos((l) => l.includes(e) ? l.filter((x) => x !== e) : l.concat(e)); },
@@ -2835,7 +2869,7 @@
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      contaHtml() + gruposEtiquetaHtml() + emailHtml() + lojasHtml() + nfeAjustesHtml() + saiposHtml() +
+      contaHtml() + gruposEtiquetaHtml() + emailHtml() + avisoPedidosHtml() + lojasHtml() + nfeAjustesHtml() + saiposHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -2859,6 +2893,7 @@
       depois: () => { if (S.modo === 'local') mostrarCopias(); },
       acoes: {
         change: (el) => {
+          if (el.dataset.avp) { S.config().avisoPedidos[el.dataset.avp] = Number(el.value); S.salvarConfig(); toast('Aviso de pedidos: ajuste salvo.'); return; }
           if (el.dataset.nfc) { const c = S.config().nfe; c[el.dataset.nfc] = el.value.trim(); S.salvarConfig(); toast('Nota fiscal: ajuste salvo.'); return; }
           if (el.id === 'a-rest' && el.files && el.files[0]) {
             const fr = new FileReader();
@@ -2903,6 +2938,7 @@
         ...acoesEmail,
         ...acoesUnidades,
         ...acoesNfeAjustes,
+        ...acoesAvisoPed,
         lembrete: (b) => { a.lembreteBackup = b.dataset.v; S.salvarConfig(); atualizar(); },
         restCopia: (b) => {
           const dia = b.dataset.v;

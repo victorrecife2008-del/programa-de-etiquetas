@@ -27,6 +27,7 @@ function instalar() {
 function testarEnvio() {
   const hoje = Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd');
   const cfg = lerDoc_('config/app') || {};
+  try { verificarPedidos_(cfg, agora); } catch (e) { Logger.log('Pedidos: ' + e); }
   const r = ajustesEmail_(cfg);
   const enviados = enviar_(hoje, cfg, r);
   Logger.log('Relatório enviado para: ' + (enviados.join(', ') || 'ninguém (nenhum destinatário marcado)'));

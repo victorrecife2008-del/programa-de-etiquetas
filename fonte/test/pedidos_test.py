@@ -40,6 +40,10 @@ async def main():
         body = await pg.inner_text('body')
         check('Ceasa Hortifrúti' in body and '0 de 1 recebidos' in body, 'lista da semana mostra o pedido')
         await pg.screenshot(path='test/shots/pedidos-lista.png', full_page=True)
+        check('1 pedido ainda não entregue' in await pg.inner_text('body'), 'aviso de pendentes na lista')
+        await pg.click('[data-a=wppPend]'); ab = await pg.evaluate('window.__abertos')
+        import urllib.parse
+        check(ab and 'wa.me' in ab[-1] and 'Ceasa' in urllib.parse.unquote(ab[-1]) and 'entregues (1)' in urllib.parse.unquote(ab[-1]), 'WhatsApp com os não entregues')
         # conferir pela marca ✓
         await pg.click('[data-a=receber]'); await pg.wait_for_timeout(200)
         check(await pg.input_value('#rc-nome') != '', 'quem recebeu vem preenchido')
@@ -76,6 +80,14 @@ async def main():
         await pg.click('[data-a=sem][data-v="-1"]'); await pg.click('a[href^="#/pedidos/"].tx'); await pg.click('[data-a=apagar]'); await pg.click('[data-m=sim]'); await pg.wait_for_timeout(300)
         n3 = await pg.evaluate("Array.from(__store.keys()).filter(k => k.includes('anexos/') && __store.get(k)).length")
         check(await pg.evaluate("Store.pedidos().length")==0 and n3==0, 'apagar pedido apaga o romaneio')
+        # Ajustes: aviso semanal
+        await pg.click('.nav a:has-text("Ajustes")'); await pg.wait_for_timeout(200)
+        check('Aviso de pedidos não entregues' in await pg.inner_text('body'), 'Ajustes mostra o aviso semanal')
+        await pg.select_option('#av-hora', '18'); await pg.wait_for_timeout(200)
+        check(await pg.evaluate("Store.config().avisoPedidos.hora")==18 and await pg.evaluate("Store.config().avisoPedidos.dia")==5, 'sexta às 18h salvo')
+        await pg.click('[data-a=avPedAgora]'); await pg.wait_for_timeout(200)
+        check(await pg.evaluate("!!Store.config().avisoPedidos.pedidoEnvio"), 'pedido de envio agora')
+        await pg.locator('#av-hora').scroll_into_view_if_needed(); await pg.screenshot(path='test/shots/aviso-pedidos.png')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

@@ -64,6 +64,7 @@ const Store = (() => {
       exemplo: false,
       ultimoBackup: null,
       relatorioEmail: { ativo: true, destinatarios: [], hora: 22, pedidoEnvio: null },
+      avisoPedidos: { ativo: true, dia: 5, hora: 16, pedidoEnvio: null },
       unidades: LOJAS_PADRAO.map((l) => l.nome),
       lojas: LOJAS_PADRAO.map((l) => Object.assign({}, l)),
       saipos: { lojas: {}, fator: 1 },
@@ -79,6 +80,7 @@ const Store = (() => {
     if (!Array.isArray(out.categorias)) out.categorias = configPadrao().categorias;
     out.relatorioEmail = Object.assign(configPadrao().relatorioEmail, (c || {}).relatorioEmail || {});
     if (!Array.isArray(out.relatorioEmail.destinatarios)) out.relatorioEmail.destinatarios = [];
+    out.avisoPedidos = Object.assign(configPadrao().avisoPedidos, (c || {}).avisoPedidos || {});
     if (!Array.isArray(out.unidades)) out.unidades = [];
     // classificações que NÃO aparecem para fazer etiqueta (o administrador escolhe)
     if (!Array.isArray(out.semEtiqueta)) out.semEtiqueta = ['A classificar', 'Descartáveis', 'Limpeza'];
@@ -237,6 +239,7 @@ const Store = (() => {
     }, erroSub);
     if (opcoes && opcoes.usuarios) {
       rdb.doc('config/emailStatus').onSnapshot((s) => { mem.emailStatus = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
+      rdb.doc('config/pedidosAviso').onSnapshot((s) => { mem.pedidosAviso = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
       rdb.collection('usuarios').onSnapshot((s) => {
         mem.usuarios = s.docs.map((d) => Object.assign({}, clone(d.data()), { uid: d.id }));
         if (perfil) { const eu = mem.usuarios.find((u) => u.uid === perfil.uid); if (eu && !perfil.dono) perfil = Object.assign({}, perfil, { papel: eu.papel, nome: eu.nome, ativo: eu.ativo }); }
@@ -696,6 +699,7 @@ const Store = (() => {
     definirPerfil(p) { perfil = p ? Object.assign({}, p) : null; },
     get perfil() { return perfil; },
     get emailStatus() { return mem.emailStatus || null; },
+    get pedidosAviso() { return mem.pedidosAviso || null; },
     get ehAdmin() { return !perfil || perfil.papel === 'admin'; },
     usuarios: () => mem.usuarios.slice().sort((a, b) => (b.dono ? 1 : 0) - (a.dono ? 1 : 0) || (a.nome || '').localeCompare(b.nome || '', 'pt-BR')),
     salvarUsuario(uid, dados) { const i = mem.usuarios.findIndex((u) => u.uid === uid); const { uid: _u, ...corpo } = dados; if (i >= 0) mem.usuarios[i] = Object.assign({}, dados, { uid }); emitir('dados'); return escrever('usuarios/' + uid, corpo); },

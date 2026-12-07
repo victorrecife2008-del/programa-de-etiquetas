@@ -15,3 +15,7 @@
 - App: Ajustes › Nota fiscal (ambiente teste/produção, códigos fiscais, dados fiscais das lojas); na transferência, botão "Emitir NF-e e DANFE" → tela de conferência → pedido gravado em `transferencias/<id>.nfe`.
 - Robô: `apps-script/NotaFiscal.gs` (novo arquivo no mesmo projeto do Apps Script). Rodar `configurarFocus('homologacao','TOKEN')` e `instalarNotas()` (gatilho a cada 1 min).
 - Falta: conta na Focus NFe + empresa cadastrada + certificado A1 no painel deles; token de homologação; códigos fiscais confirmados pelo contador; NCM dos produtos.
+
+## Pedidos da semana — falta publicar no Google/Firebase
+- Regras do Firestore: publicar `firestore.rules` (novas coleções `pedidos` e `anexos`). Sem isso, o site/app não salva pedidos.
+- Robô do Google: adicionar os arquivos `Pedidos.gs` e `NotaFiscal.gs` e atualizar `Codigo.gs` (chama `verificarPedidos_`). O aviso semanal sai no gatilho de 15 min que já existe.
