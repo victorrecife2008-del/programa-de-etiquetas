@@ -235,12 +235,12 @@ public class BluetoothPrinterPlugin extends Plugin {
         }, segundos * 1000L);
     }
 
-    /** Pareia com o aparelho. Se pedir PIN, tenta 0000 (padrão das impressoras); se pedir confirmação, o Android mostra a janelinha. */
+    /** Pareia com o aparelho. Se pedir PIN, usa 1234 (a senha da impressora da cozinha); se pedir confirmação, o Android mostra a janelinha. */
     @PluginMethod
     public void parear(final PluginCall call) {
         if (precisaPermissao()) { requestPermissionForAlias("bluetooth", call, "aposPermissao"); return; }
         final String endereco = call.getString("endereco");
-        final String pin = call.getString("pin", "0000");
+        final String pin = call.getString("pin", "1234");
         final BluetoothAdapter a = adaptador();
         if (a == null) { call.reject("SEM_BLUETOOTH"); return; }
         if (endereco == null) { call.reject("Falta o aparelho"); return; }
