@@ -820,11 +820,13 @@ const Store = (() => {
     const novo = { id: p.id || uid(), nome, categoria: p.categoria.trim(), dias: { r: d.r, c: d.c, a: d.a },
       alergenicos: (p.alergenicos || []).slice(), maisUsados: !!p.maisUsados, arquivado: false,
       codigos: (p.codigos || []).map((c) => String(c).trim()).filter(Boolean) };
-    if (p.unidadeEstoque) novo.unidadeEstoque = p.unidadeEstoque;
-    if (p.grupoSaipos) novo.grupoSaipos = p.grupoSaipos;
+    // campos que a tela de produto não mostra continuam como estavam (não apaga dados fiscais, estoque etc.)
+    const ant = p.id ? mem.produtos.find((x) => x.id === p.id) : null, de = (k) => (p[k] !== undefined ? p[k] : ant ? ant[k] : undefined);
+    if (de('unidadeEstoque')) novo.unidadeEstoque = de('unidadeEstoque');
+    if (de('grupoSaipos')) novo.grupoSaipos = de('grupoSaipos');
     if (p.aClassificar) novo.aClassificar = true;
-    if (p.fiscal) novo.fiscal = Object.assign({}, p.fiscal);
-    if (p.estoque) novo.estoque = Object.assign({}, p.estoque);
+    if (de('fiscal')) novo.fiscal = Object.assign({}, de('fiscal'));
+    if (de('estoque')) novo.estoque = Object.assign({}, de('estoque'));
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;
@@ -4642,6 +4644,23 @@ const BtPrinter = (() => {
   };
 
   // ================= EDITAR PRODUTO =================
+  // Dados fiscais do produto (usados na NF-e de transferência)
+  const ORIGENS = [['0', '0 · Nacional'], ['1', '1 · Estrangeira (importação direta)'], ['2', '2 · Estrangeira (mercado interno)'], ['3', '3 · Nacional, conteúdo importado 40–70%'], ['4', '4 · Nacional (processo produtivo básico)'], ['5', '5 · Nacional, conteúdo importado até 40%'], ['6', '6 · Estrangeira sem similar (importação direta)'], ['7', '7 · Estrangeira sem similar (mercado interno)'], ['8', '8 · Nacional, conteúdo importado acima de 70%']];
+  function fiscalProdHtml(f) {
+    const fz = f.fiscal || {}, cfg = S.config().nfe || {};
+    const ok = soDig(fz.ncm).length === 8 && Number(fz.custo) > 0;
+    const campo = (k, rot, v, ph, modo, dica) => '<div class="campo" style="gap:4px"><label class="lbl" for="fz-' + k + '" style="font-size:13px">' + rot + '</label><input id="fz-' + k + '" data-fz="' + k + '" class="inp" value="' + esc(v == null ? '' : String(v)) + '" placeholder="' + esc(ph || '') + '"' + (modo ? ' inputmode="' + modo + '"' : '') + ' style="height:44px">' + (dica ? '<span class="dica" style="margin:0">' + dica + '</span>' : '') + '</div>';
+    return '<details class="card" style="padding:10px 14px"' + (ok ? '' : ' open') + '><summary style="cursor:pointer;font-weight:600;min-height:32px;display:flex;justify-content:space-between;gap:8px;align-items:center">Dados fiscais (nota fiscal)' +
+      '<span class="tag" style="' + (ok ? '' : 'background:var(--warn-bg);color:var(--warn)') + '">' + (ok ? 'NCM ' + esc(fz.ncm) + ' · CFOP ' + esc(fz.cfop || cfg.cfopInsumo || '') : 'incompleto') + '</span></summary>' +
+      '<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">' +
+      '<div class="grid2">' + campo('ncm', 'NCM', fz.ncm, '8 números', 'numeric') + campo('cest', 'CEST', fz.cest, 'Se tiver', 'numeric') + '</div>' +
+      '<div class="grid2">' + campo('cfop', 'CFOP (dentro de PE)', fz.cfop, cfg.cfopInsumo || '5152', 'numeric') + campo('cfopExterno', 'CFOP (fora de PE)', fz.cfopExterno, '6152', 'numeric') + '</div>' +
+      '<div class="grid2">' + campo('unidade', 'Unidade na nota', fz.unidade, 'UN, KG, L') + campo('custo', 'Valor unitário (R$)', fz.custo ? String(fz.custo).replace('.', ',') : '', 'Ex.: 12,50', 'decimal') + '</div>' +
+      '<div class="campo" style="gap:4px"><label class="lbl" for="fz-origem" style="font-size:13px">Origem da mercadoria</label><select id="fz-origem" data-fz="origem" class="inp" style="height:44px">' + ORIGENS.map(([v, t]) => '<option value="' + v + '"' + (String(fz.origem == null ? cfg.icmsOrigem || '0' : fz.origem) === v ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></div>' +
+      '<div class="grid2">' + campo('ibsCst', 'IBS/CBS · CST', fz.ibsCst, cfg.ibsCst || '410', 'numeric') + campo('ibsClass', 'IBS/CBS · Classificação', fz.ibsClass, cfg.ibsClass || '410002', 'numeric') + '</div>' +
+      (fz.atualizadoEmitte ? '<span class="dica" style="margin:0">Veio do Emitte' + (fz.emitteNome ? ' (' + esc(fz.emitteNome) + ')' : '') + ' em ' + S.fmtData(new Date(fz.atualizadoEmitte)) + '.</span>' : '') +
+      '<span class="dica" style="margin:0">Campos em branco usam o padrão de Ajustes › Nota fiscal. Confirme os códigos com o contador.</span></div></details>';
+  }
   VIEWS.produto = (r) => {
     if (!S.ehAdmin) { setTimeout(() => ir('#/produtos'), 0); return { html: '', semNav: true }; }
     if (!formProd || formProd._id !== r.arg) {
@@ -4669,13 +4688,14 @@ const BtPrinter = (() => {
       '<div class="campo"><span class="lbl">Códigos de barras do fornecedor <span class="dica" style="font-weight:400">(para ler na transferência)</span></span>' +
       ((f.codigos || []).length ? '<div class="chips">' + f.codigos.map((c, i) => '<button class="chip" data-a="tirarCod" data-i="' + i + '" aria-label="Remover código ' + esc(c) + '">' + esc(c) + ' ✕</button>').join('') + '</div>' : '') +
       '<div style="display:flex;gap:8px"><input id="p-cod" class="inp" inputmode="numeric" autocomplete="off" placeholder="Digite ou leia o código"><button class="btn sec2 peq" style="width:auto;padding:0 12px;flex:none" data-a="lerCod" aria-label="Ler código com a câmera">' + I.camera + '</button><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-a="addCod">Adicionar</button></div>' + err('codigos') + '</div>' +
+      fiscalProdHtml(f) +
       '<label class="card linha"><span class="tx"><span class="t1">Mostrar nos "Mais usados"</span><span class="t2">Atalho na tela de início</span></span><input id="p-mais" type="checkbox" style="width:24px;height:24px;accent-color:var(--green)"' + (f.maisUsados ? ' checked' : '') + '></label>' +
       '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar produto</button>' + (novo ? '' : '<button class="lnk perigo" data-a="excluir">Excluir produto</button>') + '</div>';
     return {
       html, semNav: true,
       acoes: {
-        input: (el) => { if (el.id === 'p-nome') { f.nome = el.value; if (e.nome) { delete e.nome; } } },
-        change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; },
+        input: (el) => { if (el.id === 'p-nome') { f.nome = el.value; if (e.nome) { delete e.nome; } } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
+        change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
         dia: (b) => { const k = b.dataset.k; f.dias[k] = Math.max(0, Math.min(365, f.dias[k] + Number(b.dataset.d))); delete e.dias; atualizar(); },
         addCod: () => { const v = ($('#p-cod').value || '').trim(); if (!v) return; f.codigos = (f.codigos || []).filter((c) => c !== v).concat(v); delete e.codigos; atualizar(); },
         tirarCod: (b) => { f.codigos.splice(Number(b.dataset.i), 1); atualizar(); },
@@ -4687,7 +4707,9 @@ const BtPrinter = (() => {
           nao: fecharModal }),
         salvar: () => {
           f.nome = $('#p-nome').value;
-          const res = S.salvarProduto({ id: novo ? null : f._id, nome: f.nome, categoria: f.categoria, dias: f.dias, alergenicos: f.alergenicos, maisUsados: f.maisUsados, codigos: f.codigos || [] });
+          const dadosP = { id: novo ? null : f._id, nome: f.nome, categoria: f.categoria, dias: f.dias, alergenicos: f.alergenicos, maisUsados: f.maisUsados, codigos: f.codigos || [] };
+          if (f._fiscalMudou) { const fz = Object.assign({}, f.fiscal); ['ncm', 'cest', 'cfop', 'cfopExterno'].forEach((k) => { if (fz[k] != null) fz[k] = soDig(fz[k]); }); if (fz.unidade) fz.unidade = String(fz.unidade).toUpperCase(); dadosP.fiscal = fz; }
+          const res = S.salvarProduto(dadosP);
           if (!res.ok) { f._erros = res.erros; atualizar(); toast('Confira os campos destacados.'); return; }
           formProd = null; toast('Produto salvo.'); ir('#/produtos');
         },

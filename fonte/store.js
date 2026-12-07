@@ -383,11 +383,13 @@ const Store = (() => {
     const novo = { id: p.id || uid(), nome, categoria: p.categoria.trim(), dias: { r: d.r, c: d.c, a: d.a },
       alergenicos: (p.alergenicos || []).slice(), maisUsados: !!p.maisUsados, arquivado: false,
       codigos: (p.codigos || []).map((c) => String(c).trim()).filter(Boolean) };
-    if (p.unidadeEstoque) novo.unidadeEstoque = p.unidadeEstoque;
-    if (p.grupoSaipos) novo.grupoSaipos = p.grupoSaipos;
+    // campos que a tela de produto não mostra continuam como estavam (não apaga dados fiscais, estoque etc.)
+    const ant = p.id ? mem.produtos.find((x) => x.id === p.id) : null, de = (k) => (p[k] !== undefined ? p[k] : ant ? ant[k] : undefined);
+    if (de('unidadeEstoque')) novo.unidadeEstoque = de('unidadeEstoque');
+    if (de('grupoSaipos')) novo.grupoSaipos = de('grupoSaipos');
     if (p.aClassificar) novo.aClassificar = true;
-    if (p.fiscal) novo.fiscal = Object.assign({}, p.fiscal);
-    if (p.estoque) novo.estoque = Object.assign({}, p.estoque);
+    if (de('fiscal')) novo.fiscal = Object.assign({}, de('fiscal'));
+    if (de('estoque')) novo.estoque = Object.assign({}, de('estoque'));
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;
