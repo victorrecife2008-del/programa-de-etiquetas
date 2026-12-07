@@ -19,6 +19,7 @@
     camera: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/></svg>',
     share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
     nav: {
+      estoque: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><rect x="8" y="3" width="8" height="8" rx="1"/></svg>',
       pedidos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6h13v10H1z"/><path d="M14 9h4l3 3v4h-7z"/><circle cx="5.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>',
       inicio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
       produtos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
@@ -161,7 +162,7 @@
     return S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '';
   }
   function navHtml(aba) {
-    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['pedidos', 'Pedidos'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
+    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['estoque', 'Estoque'], ['pedidos', 'Pedidos'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
     return '<div class="nav-in">' + it.map(([k, t]) =>
       '<a href="#/' + k + '"' + (k === aba ? ' aria-current="page"' : '') + '>' + I.nav[k] + t + '</a>').join('') + '</div>';
   }
@@ -1444,6 +1445,7 @@
   // ===== Estoque da loja (relatório de movimentações da Saipos + contagem) =====
   VIEWS.estoque = (rt) => {
     if (rt && rt.arg === 'contagem') return viewContagem();
+    if (rt && rt.arg === 'movs') return viewMovsEstoque();
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
     if (ui.estBusca == null) ui.estBusca = '';
     if (ui.estFiltro == null) ui.estFiltro = '';
@@ -1453,8 +1455,11 @@
     const lista = itens.filter((i) => (!b || S.norm(i.nome).includes(b) || S.norm(i.grupo).includes(b)) &&
       (ui.estFiltro === 'abaixo' ? abaixo(i) : ui.estFiltro === 'semcont' ? !i.contadoEm : ui.estFiltro === 'neg' ? Number(i.atual) < 0 : true));
     const ult = doc && doc.importacoes && doc.importacoes[0];
-    let html = '<header class="hdr sub"><a class="voltar" href="#/req" aria-label="Voltar">' + I.voltar + '</a><h1>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
-      '<label class="btn" style="cursor:pointer">' + I.share + 'Importar relatório da Saipos<input type="file" id="est-arq" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
+    const manuais = ((doc && doc.manuais) || []).filter((m) => m.em.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
+    let html = '<header class="hdr"><h1><span class="sup">Entradas, saídas e ajustes</span>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
+      '<div class="grid3"><button class="btn" data-a="mov" data-v="entrada" style="padding:0 6px">+ Entrada</button><button class="btn" data-a="mov" data-v="saida" style="padding:0 6px;background:#9A3412;border-color:#9A3412">− Saída</button><button class="btn sec2" data-a="mov" data-v="ajuste" style="padding:0 6px">Ajuste</button></div>' +
+      '<a class="btn sec2" href="#/estoque/movs">Movimentações feitas no app' + (manuais ? ' · ' + manuais + ' hoje' : '') + '</a>' +
+      '<label class="btn sec2" style="cursor:pointer">' + I.share + 'Importar relatório da Saipos<input type="file" id="est-arq" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
       '<p class="dica" style="margin:0">Na Saipos: <b>Estoque › Movimentação de estoque</b>, escolha o período, <b>Todos</b> os ingredientes e motivos, e exporte em Excel. Importe sempre de onde parou — movimentos já importados são ignorados.</p>' +
       (ult ? '<div class="card linha"><span class="tx"><span class="t1">Última importação</span><span class="t2">' + esc(ult.de) + ' a ' + esc(ult.ate) + ' · ' + plural(ult.novas, 'movimento novo', 'movimentos novos') + (ult.puladas ? ' · ' + ult.puladas + ' já importados' : '') + '<br>' + S.fmtData(new Date(ult.em)) + ' ' + S.fmtHora(new Date(ult.em)) + (ult.por ? ' · ' + esc(ult.por) : '') + '</span></span></div>' : '');
     if (doc) {
@@ -1470,7 +1475,7 @@
           '<span class="dica" style="margin:0">' + esc(i.grupo || '') + (Number(i.minimo) > 0 ? ' · mín. ' + fmtQ(i.minimo, i.unidade) : '') + (i.vendaDia ? ' · vende ~' + fmtQ(i.vendaDia, i.unidade) + '/dia' : '') + (i.contadoEm ? '' : ' · <span style="color:var(--warn)">sem contagem</span>') + (i.controla === false ? ' · não controla' : '') + '</span></span>' +
           '<b style="white-space:nowrap;color:' + (at < 0 ? '#B3261E' : ab ? 'var(--warn)' : 'inherit') + '">' + fmtQ(at, i.unidade) + '</b></button>';
       }).join('') : '<div class="vazio">Nada nesse filtro.</div>') + '</div></div>';
-    } else html += '<div class="vazio">Ainda não há estoque desta loja. Importe o relatório de movimentações da Saipos.</div></div>';
+    } else html += '<div class="vazio">Ainda não há estoque desta loja. Importe o relatório de movimentações da Saipos ou lance uma entrada.</div></div>';
     const abrirItem = (id) => {
       const i = itens.find((x) => x.id === id); if (!i) return;
       modal('<h3>' + esc(i.nome) + '</h3><p class="dica" style="margin:0">' + esc(loja) + ' · saldo no app: <b>' + fmtQ(i.atual, i.unidade) + '</b>' + (i.contadoEm ? '<br>Contado em ' + S.fmtData(new Date(i.contadoEm)) + ' ' + S.fmtHora(new Date(i.contadoEm)) + (i.contadoPor ? ' por ' + esc(i.contadoPor) : '') : '<br>Ainda sem contagem.') + '</p>' +
@@ -1478,8 +1483,10 @@
         '<div class="campo"><label class="lbl" for="ei-min">Estoque mínimo (' + esc(String(i.unidade || '').toLowerCase()) + ')</label><input id="ei-min" class="inp" inputmode="decimal" value="' + (Number(i.minimo) ? String(i.minimo).replace('.', ',') : '') + '"></div>' +
         (i.vendaDia ? '<p class="dica" style="margin:0">Pelo último relatório, sai em média ' + fmtQ(i.vendaDia, i.unidade) + ' por dia em vendas.</p>' : '') +
         '<label style="display:flex;gap:10px;align-items:center;font-size:15px"><input type="checkbox" id="ei-ctl"' + (i.controla === false ? '' : ' checked') + ' style="width:22px;height:22px;accent-color:var(--green)">Entra na sugestão de requisição</label>' +
-        '<button class="btn" data-m="ok">Salvar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        '<button class="btn" data-m="ok">Salvar</button><div class="grid2"><button class="btn sec2" data-m="ent">+ Entrada</button><button class="btn sec2" data-m="sai">− Saída</button></div><button class="btn sec2" data-m="nao">Cancelar</button>', {
         nao: fecharModal,
+        ent: () => movModal('entrada', i.id),
+        sai: () => movModal('saida', i.id),
         ok: (bb, m) => {
           const c = $('#ei-cont', m).value.trim(), mi = $('#ei-min', m).value.trim();
           S.ajustarItemEstoque(loja, i.id, { contado: c === '' ? null : S.num(c), minimo: mi === '' ? 0 : S.num(mi), controla: $('#ei-ctl', m).checked });
@@ -1487,7 +1494,8 @@
         }
       });
     };
-    return { html, aba: 'req', acoes: {
+    return { html, aba: 'estoque', acoes: {
+      mov: (bt) => movModal(bt.dataset.v, ''),
       estF: (bt) => { ui.estFiltro = bt.dataset.v; atualizar(); },
       estItem: (bt) => abrirItem(bt.dataset.v),
       input: (el) => { if (el.id === 'est-busca') { ui.estBusca = el.value; atualizar(); } },
@@ -1514,6 +1522,75 @@
       }
     } };
   };
+
+  // ===== Entrada / saída / ajuste manual de estoque =====
+  const MOTIVOS_MOV = { entrada: ['Compra', 'Produção', 'Recebido de outra loja', 'Devolução', 'Outro'], saida: ['Perda / quebra', 'Vencido', 'Consumo interno', 'Enviado para outra loja', 'Outro'], ajuste: ['Contagem', 'Correção', 'Outro'] };
+  const TIT_MOV = { entrada: 'Entrada manual', saida: 'Saída manual', ajuste: 'Ajuste de estoque', estorno: 'Estorno' };
+  function movModal(tipo, itemId, v) {
+    const loja = S.minhaLoja(), doc = S.estoqueRel(loja), itens = (doc && doc.itens) || [];
+    v = v || { busca: '', itemId, qtd: '', motivo: MOTIVOS_MOV[tipo][0], obs: '', unidade: 'UN', grupo: '' };
+    const it = itens.find((x) => x.id === v.itemId);
+    const b = S.norm(v.busca), achados = !it && b ? itens.filter((x) => S.norm(x.nome).includes(b)).slice(0, 8) : [];
+    const novo = tipo === 'entrada' && !it && v.busca.trim().length >= 2 && !itens.some((x) => S.norm(x.nome) === b);
+    const un = it ? String(it.unidade || '').toLowerCase() : v.unidade.toLowerCase();
+    const ler = (m) => Object.assign(v, { busca: ($('#mv-busca', m) || {}).value != null ? $('#mv-busca', m).value : v.busca, qtd: $('#mv-qtd', m).value, obs: $('#mv-obs', m).value, unidade: ($('#mv-un', m) || {}).value || v.unidade, grupo: ($('#mv-grupo', m) || {}).value != null ? $('#mv-grupo', m).value : v.grupo });
+    modal('<h3>' + TIT_MOV[tipo] + ' · ' + esc(loja) + '</h3>' +
+      (it ? '<div class="card linha"><span class="tx"><span class="t1">' + esc(it.nome) + '</span><span class="t2">Saldo no app: ' + fmtQ(it.atual, it.unidade) + '</span></span>' + (itemId ? '' : '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-m="trocar">Trocar</button>') + '</div>'
+        : '<div class="campo"><label class="lbl" for="mv-busca">Item</label><input id="mv-busca" class="inp" autocomplete="off" placeholder="Digite o nome do item" value="' + esc(v.busca) + '"></div>' +
+          (achados.length ? '<div class="lst">' + achados.map((x) => '<button class="lst-item" data-m="escolher" data-v="' + esc(x.id) + '" style="padding:8px 12px"><span style="flex:1;text-align:left">' + esc(x.nome) + '</span><span class="dica">' + fmtQ(x.atual, x.unidade) + '</span></button>').join('') + '</div>' : '') +
+          (novo ? '<div class="aviso info" style="margin:0">Item novo: <b>' + esc(v.busca.trim().toUpperCase()) + '</b></div><div class="grid2"><div class="campo"><label class="lbl" for="mv-un">Unidade</label><select id="mv-un" class="inp">' + ['UN', 'KG', 'L', 'CX', 'PCT'].map((u) => '<option' + (u === v.unidade ? ' selected' : '') + '>' + u + '</option>').join('') + '</select></div><div class="campo"><label class="lbl" for="mv-grupo">Grupo</label><input id="mv-grupo" class="inp" value="' + esc(v.grupo) + '" placeholder="Opcional"></div></div>' : '') +
+          (!achados.length && !novo && b ? '<p class="dica" style="margin:0">Nenhum item com esse nome.' + (tipo === 'entrada' ? '' : ' Para item novo, use Entrada.') + '</p>' : '')) +
+      '<div class="campo"><label class="lbl" for="mv-qtd">' + (tipo === 'ajuste' ? 'Quantidade que tem agora (contada)' : 'Quantidade') + (un ? ' (' + esc(un) + ')' : '') + '</label><input id="mv-qtd" class="inp" inputmode="decimal" value="' + esc(v.qtd) + '"' + (it ? ' autofocus' : '') + '></div>' +
+      '<div class="campo"><span class="lbl">Motivo</span><div class="chips">' + MOTIVOS_MOV[tipo].map((x) => '<button class="chip" data-m="motivo" data-v="' + esc(x) + '" aria-pressed="' + (v.motivo === x) + '">' + esc(x) + '</button>').join('') + '</div></div>' +
+      '<div class="campo"><label class="lbl" for="mv-obs">Observação</label><input id="mv-obs" class="inp" maxlength="120" value="' + esc(v.obs) + '" placeholder="Opcional (ex.: nº da nota, quem levou)"></div>' +
+      '<div class="msg-erro" id="mv-err" hidden></div>' +
+      '<button class="btn" data-m="ok"' + (tipo === 'saida' ? ' style="background:#9A3412;border-color:#9A3412"' : '') + '>Lançar ' + (tipo === 'entrada' ? 'entrada' : tipo === 'saida' ? 'saída' : 'ajuste') + '</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+      nao: fecharModal,
+      input: (el, m) => { if (el.id === 'mv-busca') { ler(m); const pos = el.selectionStart; movModal(tipo, itemId, v); const n = $('#mv-busca'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } } },
+      escolher: (bb, m) => { ler(m); v.itemId = bb.dataset.v; movModal(tipo, itemId, v); },
+      trocar: (bb, m) => { ler(m); v.itemId = ''; movModal(tipo, itemId, v); },
+      motivo: (bb, m) => { ler(m); v.motivo = bb.dataset.v; movModal(tipo, itemId, v); },
+      ok: (bb, m) => {
+        ler(m);
+        const q = S.num(v.qtd);
+        const r = S.movimentarEstoque(loja, { itemId: v.itemId, nome: it ? '' : v.busca, grupo: v.grupo, unidade: v.unidade, tipo, qtd: v.qtd === '' ? NaN : q, motivo: v.motivo, obs: v.obs.trim() });
+        if (!r.ok) { const e = $('#mv-err', m); e.textContent = r.erro; e.hidden = false; return; }
+        fecharModal();
+        toast(TIT_MOV[tipo] + ': ' + r.item.nome + ' ' + (r.delta >= 0 ? '+' : '−') + fmtQ(Math.abs(r.delta), r.item.unidade) + ' · saldo ' + fmtQ(r.item.atual, r.item.unidade) + '.');
+        atualizar();
+      }
+    });
+  }
+  function viewMovsEstoque() {
+    const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
+    if (ui.movData == null) ui.movData = '7';
+    if (ui.movTipo == null) ui.movTipo = '';
+    const porData = filtroData(ui.movData);
+    const lista = ((doc && doc.manuais) || []).map((m) => Object.assign({}, m, { dia: S.diaKey(new Date(m.em)) })).filter(porData).filter((m) => !ui.movTipo || m.tipo === ui.movTipo);
+    const chip = (v, t) => '<button class="chip" data-a="movT" data-v="' + v + '" aria-pressed="' + (ui.movTipo === v) + '" style="white-space:nowrap">' + t + '</button>';
+    let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Movimentações · ' + esc(loja) + '</h1></header><div class="sec">' +
+      '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todas') + chip('entrada', 'Entradas') + chip('saida', 'Saídas') + chip('ajuste', 'Ajustes') + chip('estorno', 'Estornos') + '</div>' +
+      filtroDataHtml(ui.movData, 'movD') + (lista.length ? '<button class="btn sec2 peq" data-a="movPlan">' + I.pdf + 'Baixar planilha</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
+    html += lista.length ? lista.map((m) => { const d = new Date(m.em), cor = m.qtd > 0 ? 'var(--green)' : m.qtd < 0 ? '#9A3412' : 'var(--quiet)';
+      return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:4px' + (m.estornado ? ';opacity:.55' : '') + '"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(m.nome) + '</b><b style="color:' + cor + ';white-space:nowrap">' + (m.qtd > 0 ? '+' : m.qtd < 0 ? '−' : '') + fmtQ(Math.abs(m.qtd), m.unidade) + '</b></span>' +
+        '<span class="dica" style="margin:0">' + TIT_MOV[m.tipo] + (m.motivo ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (m.por ? ' · ' + esc(m.por) : '') + ' · saldo ficou ' + fmtQ(m.saldo, m.unidade) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
+        (S.ehAdmin && !m.estornado && m.tipo !== 'estorno' ? '<button class="lnk perigo" data-a="estornar" data-v="' + esc(m.id) + '" style="align-self:flex-start;min-height:0;padding:2px 0">Desfazer</button>' : '') + '</div>'; }).join('')
+      : '<div class="vazio">Nenhuma movimentação nesse filtro.</div>';
+    html += '</div></div>';
+    return { html, semNav: true, acoes: {
+      movT: (b) => { ui.movTipo = b.dataset.v; atualizar(); },
+      movD: (b) => { ui.movData = b.dataset.v; atualizar(); },
+      change: (el) => { if (el.dataset.dia === 'movD') { ui.movData = el.value || '7'; atualizar(); } },
+      estornar: (b) => { const m = lista.find((x) => x.id === b.dataset.v); if (!m) return;
+        modal('<h3>Desfazer esta movimentação?</h3><p>' + esc(m.nome) + ' · ' + TIT_MOV[m.tipo] + ' ' + (m.qtd >= 0 ? '+' : '−') + fmtQ(Math.abs(m.qtd), m.unidade) + '. O saldo volta e fica registrado o estorno.</p><button class="btn perigo" data-m="sim">Desfazer</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.estornarMov(loja, m.id); fecharModal(); toast('Movimentação desfeita.'); atualizar(); } }); },
+      movPlan: async () => {
+        const q = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"', n = (x) => String(Number(x) || 0).replace('.', ',');
+        const rows = [['Data', 'Hora', 'Loja', 'Tipo', 'Item', 'Quantidade', 'Unidade', 'Saldo depois', 'Motivo', 'Observação', 'Quem', 'Estornada']].concat(lista.map((m) => { const d = new Date(m.em); return [S.fmtData(d), S.fmtHora(d), loja, TIT_MOV[m.tipo], m.nome, n(m.qtd), m.unidade, n(m.saldo), m.motivo, m.obs, m.por, m.estornado ? 'sim' : '']; }));
+        const r = await salvarArquivo('movimentacoes-estoque-' + nomeArquivo(loja) + '-' + S.diaKey(new Date()) + '.csv', '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n'));
+        if (r === 'ok') toast('Planilha salva.');
+      }
+    } };
+  }
 
   // Contagem geral: digita o que contou em cada item e salva tudo de uma vez
   const rascCont = {};
@@ -1639,7 +1716,7 @@
     const abertasL = lista.filter((r) => r.status === 'aberta' || r.status === 'separando'), feitas = lista.filter((r) => !(r.status === 'aberta' || r.status === 'separando'));
     let html = '<header class="hdr"><h1><span class="sup">Bipe o QR ou o código de barras</span>Requisições</h1></header><div class="sec">' +
       '<div class="grid2"><button class="btn" data-a="nova" data-v="requisicao">' + I.camera + 'Requisição</button><button class="btn" data-a="nova" data-v="retirada">' + I.camera + 'Retirada</button></div>' +
-      '<div class="grid2"><a class="btn sec2" href="#/estoque">Estoque da loja</a><a class="btn sec2" href="#/req/saipos">Sugestão pelo estoque</a></div>' +
+      '<a class="btn sec2" href="#/req/saipos">Sugestão pelo estoque</a>' +
       '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos que estão saindo. No fim, envie a lista por WhatsApp ou e-mail.</p>' + abas + filtroDataHtml(ui.reqData, 'dataR') + '</div>';
     if (abertasL.length) html += '<div class="sec-t"><h2>Em andamento</h2></div><div class="sec"><div class="lst">' + abertasL.map(item).join('') + '</div></div>';
     if (feitas.length) html += '<div class="sec-t"><h2>Enviadas (60 dias)</h2></div><div class="sec"><div class="lst">' + feitas.slice(0, 50).map(item).join('') + '</div></div>';

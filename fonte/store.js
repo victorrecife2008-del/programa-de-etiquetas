@@ -498,21 +498,54 @@ const Store = (() => {
     salvarEstoqueRel(nome, doc);
     return { novas, puladas, itens: doc.itens.length };
   }
+  // ----- Movimentações feitas no app (entrada, saída e ajuste), guardadas no próprio documento da loja -----
+  const r4 = (v) => Math.round(Number(v) * 10000) / 10000;
+  const docEstoque = (nome) => { const a = estoqueRel(nome); const d = a ? JSON.parse(JSON.stringify(a)) : { itens: [], importacoes: [], ultimoMov: '' }; delete d.id; if (!Array.isArray(d.manuais)) d.manuais = []; return d; };
+  const registrarMov = (doc, it, tipo, delta, motivo, obs) => {
+    doc.manuais.unshift({ id: uid(), em: new Date().toISOString(), tipo, itemId: it.id, nome: it.nome, unidade: it.unidade || '', qtd: r4(delta), saldo: r4(it.atual), motivo: motivo || '', obs: obs || '', por: perfil ? perfil.nome : '' });
+    doc.manuais = doc.manuais.slice(0, 500);
+  };
+  // m: { itemId? , nome (para item novo), grupo, unidade, tipo: 'entrada'|'saida'|'ajuste', qtd (positiva; no ajuste é o saldo contado), motivo, obs }
+  function movimentarEstoque(loja, m) {
+    const qtd = Number(m.qtd);
+    if (!(qtd >= 0) || (m.tipo !== 'ajuste' && !(qtd > 0))) return { ok: false, erro: 'Informe a quantidade.' };
+    const doc = docEstoque(loja);
+    let it = m.itemId ? doc.itens.find((i) => i.id === m.itemId) : null;
+    if (!it && m.nome) { const id = idItemEst(m.nome); it = doc.itens.find((i) => i.id === id); if (!it) { if (m.tipo !== 'entrada') return { ok: false, erro: 'Escolha um item da lista.' }; it = { id, nome: String(m.nome).trim().toUpperCase(), grupo: (m.grupo || '').trim().toUpperCase(), unidade: (m.unidade || 'UN').toUpperCase(), atual: 0, minimo: 0, custo: 0, controla: true, contadoEm: new Date().toISOString() }; doc.itens.push(it); doc.itens.sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR')); } }
+    if (!it) return { ok: false, erro: 'Escolha um item.' };
+    let delta;
+    if (m.tipo === 'ajuste') { delta = qtd - (Number(it.atual) || 0); it.atual = r4(qtd); it.contadoEm = new Date().toISOString(); it.contadoPor = perfil ? perfil.nome : ''; }
+    else { delta = m.tipo === 'entrada' ? qtd : -qtd; it.atual = r4((Number(it.atual) || 0) + delta); }
+    registrarMov(doc, it, m.tipo, delta, m.motivo, m.obs);
+    salvarEstoqueRel(loja, doc);
+    return { ok: true, item: it, delta };
+  }
+  // Desfaz uma movimentação feita no app (devolve a diferença ao saldo)
+  function estornarMov(loja, movId) {
+    const doc = docEstoque(loja), mv = doc.manuais.find((x) => x.id === movId);
+    if (!mv || mv.estornado) return false;
+    const it = doc.itens.find((i) => i.id === mv.itemId); if (!it) return false;
+    it.atual = r4((Number(it.atual) || 0) - mv.qtd);
+    mv.estornado = { em: new Date().toISOString(), por: perfil ? perfil.nome : '' };
+    registrarMov(doc, it, 'estorno', -mv.qtd, 'Estorno de ' + mv.tipo, mv.nome);
+    salvarEstoqueRel(loja, doc);
+    return true;
+  }
   // Contagem geral: { itemId: quantidade contada }
   function contagemEstoque(nome, contas) {
     const atual = estoqueRel(nome); if (!atual) return 0;
-    const doc = JSON.parse(JSON.stringify(atual)); delete doc.id;
+    const doc = docEstoque(nome);
     const agora = new Date().toISOString(); let n = 0;
-    doc.itens.forEach((it) => { if (contas[it.id] != null) { it.atual = Number(contas[it.id]) || 0; it.contadoEm = agora; it.contadoPor = perfil ? perfil.nome : ''; n++; } });
+    doc.itens.forEach((it) => { if (contas[it.id] != null) { const d = (Number(contas[it.id]) || 0) - (Number(it.atual) || 0); it.atual = Number(contas[it.id]) || 0; it.contadoEm = agora; it.contadoPor = perfil ? perfil.nome : ''; registrarMov(doc, it, 'ajuste', d, 'Contagem', ''); n++; } });
     if (n) salvarEstoqueRel(nome, doc);
     return n;
   }
   // Contagem / mínimo de um item. contado: número ou null (não mexe); minimo: número ou null.
   function ajustarItemEstoque(nome, itemId, { contado, minimo, controla }) {
-    const atual = estoqueRel(nome); if (!atual) return false;
-    const doc = JSON.parse(JSON.stringify(atual)); delete doc.id;
+    if (!estoqueRel(nome)) return false;
+    const doc = docEstoque(nome);
     const it = doc.itens.find((i) => i.id === itemId); if (!it) return false;
-    if (contado != null) { it.atual = Number(contado) || 0; it.contadoEm = new Date().toISOString(); it.contadoPor = perfil ? perfil.nome : ''; }
+    if (contado != null) { const d = (Number(contado) || 0) - (Number(it.atual) || 0); it.atual = Number(contado) || 0; it.contadoEm = new Date().toISOString(); it.contadoPor = perfil ? perfil.nome : ''; registrarMov(doc, it, 'ajuste', d, 'Contagem', ''); }
     if (minimo != null) it.minimo = Math.max(0, Number(minimo) || 0);
     if (controla != null) it.controla = !!controla;
     salvarEstoqueRel(nome, doc);
@@ -834,7 +867,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
