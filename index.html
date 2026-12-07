@@ -178,7 +178,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '315b2eb85e'; window.__VERSAO_EM = '2026-12-07T18:46:41Z';
+window.__VERSAO = 'b5d5c1a0fc'; window.__VERSAO_EM = '2026-12-07T19:43:34Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -3216,6 +3216,7 @@ const BtPrinter = (() => {
     const base = /^\d{4}-\d{2}-\d{2}$/.test(p.dia) ? S.deKey(p.dia) : new Date();
     return ns.map((n) => S.addDias(base, n));
   }
+  const valorPedTxt = (p) => Number(p.valor) > 0 ? 'R$ ' + Number(p.valor).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
   function prazoPedTxt(p) {
     const t = String(p.prazo || '').trim();
     if (!t) return '';
@@ -3307,7 +3308,7 @@ const BtPrinter = (() => {
       abasPedidos('rec') +
       '<a class="btn" href="#/pedidos/novo">' + I.mais + 'Novo pedido</a>' +
       '<div class="card linha" style="padding:6px"><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="-1" aria-label="Semana anterior">‹</button>' +
-      '<span class="tx" style="text-align:center"><span class="t1">' + (ui.pedSem === 0 ? 'Esta semana' : ui.pedSem === 1 ? 'Próxima semana' : ui.pedSem === -1 ? 'Semana passada' : 'Semana') + '</span><span class="t2">' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + ' · ' + plural(lista.length, 'a receber', 'a receber') + (rec ? ' · ' + rec + ' conferido' + (rec > 1 ? 's' : '') : '') + '</span></span>' +
+      '<span class="tx" style="text-align:center"><span class="t1">' + (ui.pedSem === 0 ? 'Esta semana' : ui.pedSem === 1 ? 'Próxima semana' : ui.pedSem === -1 ? 'Semana passada' : 'Semana') + '</span><span class="t2">' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + ' · ' + plural(lista.length, 'a receber', 'a receber') + (lista.some((p) => p.valor > 0) ? ' · ' + valorPedTxt({ valor: lista.reduce((a, p) => a + (Number(p.valor) || 0), 0) }) : '') + (rec ? ' · ' + rec + ' conferido' + (rec > 1 ? 's' : '') : '') + '</span></span>' +
       '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="1" aria-label="Próxima semana">›</button></div>' + abas + '</div>';
     dias.forEach((k) => {
       const doDia = lista.filter((p) => p.dia === k);
@@ -3317,7 +3318,7 @@ const BtPrinter = (() => {
         const ok = pedRecebido(p);
         html += '<div class="card linha" style="gap:10px"><a href="#/pedidos/' + p.id + '" class="tx" style="color:inherit;text-decoration:none;min-width:0"><span class="t1">' + esc(p.fornecedor || 'Sem empresa') + '</span>' +
           '<span class="t2">' + esc(p.loja || '—') + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · ' + I.pdf.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' romaneio' : ' · sem romaneio') + '</span>' +
-          (p.prazo ? '<span class="t2">' + prazoPedTxt(p) + '</span>' : '') +
+          (p.valor || p.prazo ? '<span class="t2">' + [valorPedTxt(p) ? '<b style="color:var(--ink,inherit)">' + valorPedTxt(p) + '</b>' : '', p.prazo ? prazoPedTxt(p) : ''].filter(Boolean).join(' · ') + '</span>' : '') +
           '<span class="t2">' + statusPedTxt(p) + '</span></a>' +
           '<button class="marca ' + (p.status === 'problema' ? 'x' : 'ok') + '" data-a="receber" data-id="' + p.id + '" aria-pressed="' + ok + '" aria-label="' + (ok ? 'Recebido' : 'Marcar como recebido') + ': ' + esc(p.fornecedor) + '">' + (ok ? (p.status === 'problema' ? '!' : '✓') : '') + '</button></div>';
       });
@@ -3337,7 +3338,7 @@ const BtPrinter = (() => {
       lojaP: (b) => { ui.pedLoja = b.dataset.v; atualizar(); },
       receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); },
       wppPend: () => {
-        const li = (p) => '• ' + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' + (p.numero ? ' nº ' + p.numero : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
+        const li = (p) => '• ' + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' + (p.numero ? ' nº ' + p.numero : '') + (valorPedTxt(p) ? ' · ' + valorPedTxt(p) : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
         const txt = '*Pedidos da semana ' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + (ui.pedLoja ? ' · ' + ui.pedLoja : '') + '*\n\n' +
           (pend.length ? '*Não entregues (' + pend.length + '):*\n' + pend.map(li).join('\n') + '\n\n' : 'Todos entregues ✓\n\n') +
           (prob.length ? '*Com problema (' + prob.length + '):*\n' + prob.map(li).join('\n') : '');
@@ -3362,12 +3363,13 @@ const BtPrinter = (() => {
     const venc = todos.map((x) => vencimentosPed(x.p).map((d) => S.diaKey(d))).reduce((a, v) => a.concat(v), []).filter((k) => k >= hoje && k <= S.diaKey(S.addDias(new Date(), 7))).length;
     let html = '<header class="hdr"><h1><span class="sup">Entregas de fornecedores</span>Pedidos conferidos</h1></header><div class="sec">' + abasPedidos('conf') +
       filtroDataHtml(ui.pedConfData, 'pedConfData') +
-      '<div class="grid3"><div class="stat ok"><b>' + todos.length + '</b><span>conferidos</span></div><div class="stat"><b' + (prob ? ' style="color:#B3261E"' : '') + '>' + prob + '</b><span>com problema</span></div><div class="stat"><b>' + venc + '</b><span>vencem em 7 dias</span></div></div></div>';
+      '<div class="grid3"><div class="stat ok"><b>' + todos.length + '</b><span>conferidos</span></div><div class="stat"><b' + (prob ? ' style="color:#B3261E"' : '') + '>' + prob + '</b><span>com problema</span></div><div class="stat"><b>' + venc + '</b><span>vencem em 7 dias</span></div></div>' +
+      (todos.some((x) => x.p.valor > 0) ? '<div class="card linha"><span class="tx"><span class="t1">Valor dos romaneios conferidos</span><span class="t2">no período escolhido</span></span><b>' + valorPedTxt({ valor: todos.reduce((a, x) => a + (Number(x.p.valor) || 0), 0) }) + '</b></div>' : '') + '</div>';
     let atual = '';
     todos.forEach(({ p, dia }) => {
       if (dia !== atual) { if (atual) html += '</div>'; atual = dia; html += '<div class="sec-t"><h2>' + fmtDia(dia) + (dia === hoje ? ' · hoje' : '') + '</h2></div><div class="sec" style="padding-top:0">'; }
       html += '<a class="card" href="#/pedidos/' + p.id + '" style="display:flex;flex-direction:column;gap:3px;padding:10px 14px;color:inherit;text-decoration:none;border-left:4px solid ' + (p.status === 'problema' ? '#B3261E' : 'var(--green)') + '">' +
-        '<b>' + esc(p.fornecedor || 'Sem empresa') + '</b>' +
+        '<span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(p.fornecedor || 'Sem empresa') + '</b>' + (valorPedTxt(p) ? '<b style="white-space:nowrap">' + valorPedTxt(p) + '</b>' : '') + '</span>' +
         '<span class="dica" style="margin:0">' + esc(p.loja || '—') + ' · entrega ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · romaneio' : '') + '</span>' +
         (p.prazo ? '<span class="dica" style="margin:0">' + prazoPedTxt(p) + '</span>' : '') +
         '<span style="font-size:13px">' + statusPedTxt(p) + '</span>' + (p.obsRecebimento ? '<span class="dica" style="margin:0">' + esc(p.obsRecebimento) + '</span>' : '') + '</a>';
@@ -3393,6 +3395,7 @@ const BtPrinter = (() => {
       '<div class="campo"><label class="lbl" for="pd-forn">Empresa que vai entregar</label><input id="pd-forn" class="inp" list="pd-forns" value="' + esc(p.fornecedor) + '" placeholder="Ex.: Ceasa, Atacadão, Laticínios X" autocomplete="off"><datalist id="pd-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
       '<div class="campo"><label class="lbl" for="pd-loja">Loja que recebe</label><select id="pd-loja" class="inp">' + S.lojas().filter((l) => S.lojas().length < 2 || S.norm(l.nome) === S.norm(p.loja || S.minhaLoja())).map((l) => '<option' + (S.norm(l.nome) === S.norm(p.loja) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="pd-dia">Dia da entrega</label><input id="pd-dia" type="date" class="inp" value="' + esc(p.dia) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="pd-valor">Valor do romaneio (R$)</label><input id="pd-valor" class="inp" inputmode="decimal" value="' + (Number(p.valor) > 0 ? String(p.valor).replace('.', ',') : '') + '" placeholder="Ex.: 1.250,90" autocomplete="off" style="font-weight:700"></div>' +
       '<div class="campo"><label class="lbl" for="pd-prazo">Prazo de pagamento</label><input id="pd-prazo" class="inp" list="pd-prazos" value="' + esc(p.prazo || '') + '" placeholder="Ex.: À vista, 28 dias, 28/35/42" autocomplete="off"><datalist id="pd-prazos">' + ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '45 dias', '28/35 dias', '28/35/42 dias', '30/60/90 dias'].map((x) => '<option value="' + x + '">').join('') + '</datalist>' +
         '<span class="dica" style="margin-top:4px" id="pd-venc">' + (vencimentosPed(p).length ? 'Vence ' + vencimentosPed(p).map((d) => S.fmtData(d, true)).join(', ') : 'Os dias contam a partir do dia da entrega.') + '</span></div>' +
       '<div class="campo"><label class="lbl" for="pd-num">Nº do pedido ou da nota (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
@@ -3403,7 +3406,7 @@ const BtPrinter = (() => {
       '<div class="grid2"><button class="btn sec2" data-a="arq">' + I.pdf + 'PDF ou foto</button><button class="btn sec2" data-a="foto">' + I.camera + 'Tirar foto</button></div>' +
       '<input type="file" id="pd-arq" accept="application/pdf,image/*" multiple hidden><input type="file" id="pd-cam" accept="image/*" capture="environment" hidden>' +
       '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar pedido</button></div>';
-    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.numero = $('#pd-num').value.trim(); p.obs = $('#pd-obs').value.trim(); p.prazo = $('#pd-prazo').value.trim(); };
+    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.numero = $('#pd-num').value.trim(); p.obs = $('#pd-obs').value.trim(); p.prazo = $('#pd-prazo').value.trim(); p.valor = S.num($('#pd-valor').value) || 0; };
     return { html, semNav: true, acoes: {
       arq: () => { lerCampos(); $('#pd-arq').click(); },
       foto: () => { lerCampos(); $('#pd-cam').click(); },
@@ -3427,7 +3430,7 @@ const BtPrinter = (() => {
         if (!p.fornecedor) { toast('Escreva a empresa que vai entregar.'); $('#pd-forn').focus(); return; }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dia)) { toast('Escolha o dia da entrega.'); return; }
         const q = existente ? S.pedido(id) : p;
-        if (existente) Object.assign(q, { fornecedor: p.fornecedor, loja: p.loja, dia: p.dia, numero: p.numero, obs: p.obs, prazo: p.prazo });
+        if (existente) Object.assign(q, { fornecedor: p.fornecedor, loja: p.loja, dia: p.dia, numero: p.numero, obs: p.obs, prazo: p.prazo, valor: p.valor });
         const ficam = (q.anexos || []).filter((a) => !R.tirar.includes(a.id));
         (q.anexos || []).filter((a) => R.tirar.includes(a.id)).forEach((a) => S.excluirAnexo(a));
         q.anexos = ficam.concat(R.novos.map((a) => S.salvarAnexo(q.id, a.nome, a.tipo, a.dados)));
@@ -3444,6 +3447,7 @@ const BtPrinter = (() => {
     const ok = pedRecebido(p), criado = new Date(p.criadoEm);
     let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(p.fornecedor) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span><b>Entrega:</b> ' + fmtDia(p.dia) + '</span><span><b>Loja:</b> ' + esc(p.loja || '—') + '</span>' +
+      (valorPedTxt(p) ? '<span><b>Valor do romaneio:</b> ' + valorPedTxt(p) + '</span>' : '') +
       (p.prazo ? '<span><b>Pagamento:</b> ' + prazoPedTxt(p) + '</span>' : '') +
       (p.numero ? '<span><b>Nº:</b> ' + esc(p.numero) + '</span>' : '') + (p.obs ? '<span><b>Obs.:</b> ' + esc(p.obs) + '</span>' : '') +
       '<span class="dica" style="margin:0">Cadastrado por ' + esc(p.criadoPor || '—') + ' em ' + S.fmtData(criado, true) + '</span></div>' +

@@ -25,7 +25,7 @@ async def main():
         await pg.screenshot(path='test/shots/pedidos-aba.png')
         await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(200)  # multiloja: o pedido é da loja em uso
         await pg.click('a[href="#/pedidos/novo"]'); await pg.wait_for_timeout(200)
-        await pg.fill('#pd-forn', 'Ceasa Hortifrúti'); await pg.select_option('#pd-loja', 'Casa Forte'); await pg.fill('#pd-num', '4521'); await pg.fill('#pd-obs', 'Verduras'); await pg.fill('#pd-prazo', '28/35 dias'); await pg.wait_for_timeout(100)
+        await pg.fill('#pd-forn', 'Ceasa Hortifrúti'); await pg.select_option('#pd-loja', 'Casa Forte'); await pg.fill('#pd-num', '4521'); await pg.fill('#pd-obs', 'Verduras'); await pg.fill('#pd-prazo', '28/35 dias'); await pg.fill('#pd-valor', '1.250,90'); await pg.wait_for_timeout(100)
         check('Vence ' in await pg.inner_text('#pd-venc'), 'prazo mostra os vencimentos no cadastro')
         await pg.set_input_files('#pd-arq', ['test/fix/romaneio.pdf', 'test/fix/foto.jpg']); await pg.wait_for_timeout(1500)
         body = await pg.inner_text('body')
@@ -33,6 +33,7 @@ async def main():
         await pg.click('[data-a=salvar]'); await pg.wait_for_timeout(800)
         peds = await pg.evaluate("Store.pedidos()")
         check(len(peds)==1 and peds[0]['loja']=='Casa Forte' and len(peds[0]['anexos'])==2, 'pedido salvo com 2 anexos')
+        check(peds[0].get('valor')==1250.9 and 'R$ 1.250,90' in await pg.inner_text('body'), 'valor do romaneio salvo e mostrado na lista')
         check(peds[0].get('prazo')=='28/35 dias' and 'Prazo 28/35 dias · vence' in await pg.inner_text('body'), 'prazo salvo e mostrado na lista')
         pdf = [a for a in peds[0]['anexos'] if a['tipo']=='application/pdf'][0]
         foto = [a for a in peds[0]['anexos'] if a['tipo']=='image/jpeg'][0]
