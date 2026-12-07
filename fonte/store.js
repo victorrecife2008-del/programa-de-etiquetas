@@ -652,7 +652,7 @@ const Store = (() => {
   // Real = estoque inicial (inventário) + compras + transferências recebidas + outras entradas − transferências enviadas − estoque final (inventário)
   // Teórico = saídas por venda da Saipos × custo. Transferências entre lojas não são consumo: saem de uma e entram na outra.
   function valorInventario(r) { return Math.round((r.itens || []).reduce((a, i) => a + (i.contado != null ? Number(i.contado) : Number(i.sistema) || 0) * (Number(i.custo) || 0), 0) * 100) / 100; }
-  function cmvLoja(loja, de, ate) {
+  function cmvLoja(loja, de, ate, pares) {
     const doc = estoqueRel(loja); if (!doc) return { loja, semDados: true };
     // custo do item: o custo cadastrado no produto (o mesmo para todas as lojas); se o produto não tiver, o da Saipos da loja
     const custoProd = new Map(produtos().filter((p) => p.fiscal && Number(p.fiscal.custo) > 0).map((p) => [idItemEst(p.nome), Number(p.fiscal.custo)]));
@@ -677,6 +677,13 @@ const Store = (() => {
       Object.keys(t).forEach((k) => { t[k] = Math.round(t[k] * 100) / 100; });
       return t;
     };
+    if (pares) { // CMV entre cada par de inventários seguidos, terminando dentro de [de, ate]
+      const out = [];
+      for (let k = 1; k < invs.length; k++) { const a0 = invs[k - 1], b0 = invs[k], df = diaKey(new Date(b0.finalizadoEm)); if (df < de || df > ate) continue;
+        const mv = somar(diaKey(new Date(a0.finalizadoEm)), df, a0.finalizadoEm, b0.finalizadoEm), ei = valorInventario(a0), ef = valorInventario(b0);
+        out.push({ invIni: a0.finalizadoEm, invFim: b0.finalizadoEm, ei, ef, mov: mv, real: Math.round((ei + mv.compra + mv.transfEnt + mv.outrasEnt - mv.transfSai - ef) * 100) / 100 }); }
+      return out;
+    }
     const teo = somar(de, ate);
     const out = { loja, de, ate, teorico: teo.venda, movPeriodo: teo };
     if (ini && fim && ini.id !== fim.id) {

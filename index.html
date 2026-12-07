@@ -1089,7 +1089,7 @@ const Store = (() => {
   // Real = estoque inicial (inventário) + compras + transferências recebidas + outras entradas − transferências enviadas − estoque final (inventário)
   // Teórico = saídas por venda da Saipos × custo. Transferências entre lojas não são consumo: saem de uma e entram na outra.
   function valorInventario(r) { return Math.round((r.itens || []).reduce((a, i) => a + (i.contado != null ? Number(i.contado) : Number(i.sistema) || 0) * (Number(i.custo) || 0), 0) * 100) / 100; }
-  function cmvLoja(loja, de, ate) {
+  function cmvLoja(loja, de, ate, pares) {
     const doc = estoqueRel(loja); if (!doc) return { loja, semDados: true };
     // custo do item: o custo cadastrado no produto (o mesmo para todas as lojas); se o produto não tiver, o da Saipos da loja
     const custoProd = new Map(produtos().filter((p) => p.fiscal && Number(p.fiscal.custo) > 0).map((p) => [idItemEst(p.nome), Number(p.fiscal.custo)]));
@@ -1114,6 +1114,13 @@ const Store = (() => {
       Object.keys(t).forEach((k) => { t[k] = Math.round(t[k] * 100) / 100; });
       return t;
     };
+    if (pares) { // CMV entre cada par de inventários seguidos, terminando dentro de [de, ate]
+      const out = [];
+      for (let k = 1; k < invs.length; k++) { const a0 = invs[k - 1], b0 = invs[k], df = diaKey(new Date(b0.finalizadoEm)); if (df < de || df > ate) continue;
+        const mv = somar(diaKey(new Date(a0.finalizadoEm)), df, a0.finalizadoEm, b0.finalizadoEm), ei = valorInventario(a0), ef = valorInventario(b0);
+        out.push({ invIni: a0.finalizadoEm, invFim: b0.finalizadoEm, ei, ef, mov: mv, real: Math.round((ei + mv.compra + mv.transfEnt + mv.outrasEnt - mv.transfSai - ef) * 100) / 100 }); }
+      return out;
+    }
     const teo = somar(de, ate);
     const out = { loja, de, ate, teorico: teo.venda, movPeriodo: teo };
     if (ini && fim && ini.id !== fim.id) {
@@ -4106,6 +4113,7 @@ const BtPrinter = (() => {
     const dados = lojas.map((l) => S.cmvLoja(l, de, ate));
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>CMV por loja</h1></header><div class="sec">' +
       '<div class="campo"><label class="lbl" for="cmv-mes">Mês</label><input id="cmv-mes" type="month" class="inp" value="' + ui.cmvMes + '"></div>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Ver por"><button data-a="cmvVer" data-v="semana" aria-pressed="' + (ui.cmvVer !== 'mes') + '">Por semana</button><button data-a="cmvVer" data-v="mes" aria-pressed="' + (ui.cmvVer === 'mes') + '">Mês inteiro</button></div>' +
       '<p class="dica" style="margin:0"><b>CMV</b> = estoque inicial + compras + transferências recebidas − transferências enviadas − estoque final (pelos inventários). As compras que chegam na matriz e são transferidas contam para a loja que recebeu.</p></div><div class="sec" style="padding-top:0">';
     let tReal = 0, tTeo = 0, tFat = 0, okReal = true, semFat = false;
     dados.forEach((d) => {
@@ -4122,14 +4130,25 @@ const BtPrinter = (() => {
           '<details><summary class="dica" style="cursor:pointer;margin:0">Como chegou nesse valor</summary><div class="dica" style="margin:6px 0 0;line-height:1.6">' +
           'Estoque inicial (' + S.fmtData(new Date(d.invIni), true) + '): ' + R(d.ei) + '<br>+ Compras: ' + R(d.mov.compra) + '<br>+ Transferências recebidas: ' + R(d.mov.transfEnt) + '<br>+ Outras entradas: ' + R(d.mov.outrasEnt) +
           '<br>− Transferências enviadas: ' + R(d.mov.transfSai) + '<br>− Estoque final (' + S.fmtData(new Date(d.invFim), true) + '): ' + R(d.ef) + '</div></details>';
-      } else { okReal = false; html += '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV</span><span class="dica" style="margin:0;text-align:right">falta o inventário ' + d.faltaInventario + (d.faltaInventario === 'inicial' ? ' (até o começo do mês)' : ' (no fim do mês)') + '</span></div>'; }
+      } else if (ui.cmvVer !== 'mes') { /* por semana: mostrado abaixo */ } else { okReal = false; html += '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV</span><span class="dica" style="margin:0;text-align:right">falta o inventário ' + d.faltaInventario + (d.faltaInventario === 'inicial' ? ' (até o começo do mês)' : ' (no fim do mês)') + '</span></div>'; }
+      if (ui.cmvVer !== 'mes') {
+        // semana a semana: CMV entre cada inventário e o seguinte; o % usa o faturamento das semanas que começam nesse intervalo
+        const fsAll = ((S.config().cmvFatSem || {})[ui.cmvMes] || {})[d.loja] || {};
+        const per = d.semDados ? [] : S.cmvLoja(d.loja, de, ate, true);
+        html += '<div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:6px"><b style="font-size:14px">CMV por semana (entre inventários)</b>' +
+          (per.length ? per.map((x) => { const di = S.diaKey(new Date(x.invIni)), df = S.diaKey(new Date(x.invFim));
+            const f = Object.entries(fsAll).filter(([k]) => k >= di && k < df).reduce((a, [, v]) => a + (Number(v) || 0), 0);
+            return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>' + S.fmtData(new Date(x.invIni), true).slice(0, 5) + ' → ' + S.fmtData(new Date(x.invFim), true).slice(0, 5) + (f ? '<br><span class="dica" style="margin:0">faturamento ' + R(f) + '</span>' : '') + '</span><b style="white-space:nowrap">' + R(x.real) + (f > 0 ? ' (' + (x.real / f * 100).toFixed(1).replace('.', ',') + '%)' : '') + '</b></div>'; }).join('')
+            : '<span class="dica" style="margin:0">' + (d.semDados ? 'Sem estoque no sistema.' : 'Precisa de pelo menos dois inventários (um no começo e outro no fim da semana).') + '</span>') + '</div>';
+      }
       html += '</div>';
     });
     if (dados.length > 1) html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;background:var(--green-bg);border-color:transparent"><b>Total das lojas</b>' +
       '<div style="display:flex;justify-content:space-between"><span>Faturamento</span><b>' + R(tFat) + '</b></div>' +
       '<div style="display:flex;justify-content:space-between"><span>CMV' + (okReal ? '' : ' (parcial)') + '</span><b>' + R(tReal) + (semFat ? '' : pct(tReal, tFat)) + '</b></div>' + (semFat ? '<span class="dica" style="margin:0">Para o % do total, informe o faturamento de todas as lojas com CMV.</span>' : '') + '</div>';
-    html += '<p class="dica">Os valores usam o custo de cada item (custo da Saipos ou do cadastro). Faça um inventário no fim de cada mês: ele vira o estoque final de um mês e o inicial do seguinte.</p></div>';
+    html += '<p class="dica">Os valores usam o custo de cada item (custo da Saipos ou do cadastro). Com o inventário toda semana, cada inventário fecha o CMV da semana e já vira o estoque inicial da seguinte.</p></div>';
     return { html, semNav: true, acoes: {
+      cmvVer: (b) => { ui.cmvVer = b.dataset.v; atualizar(); },
       change: (el) => {
         if (el.id === 'cmv-mes' && el.value) { ui.cmvMes = el.value; atualizar(); return; }
         if (el.dataset.fs) { // faturamento da semana: guarda e soma no mês

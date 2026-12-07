@@ -41,6 +41,7 @@ async def main():
         await pg.fill('[data-fs="Boa Viagem"][data-sem="2026-12-07"]', '4000'); await pg.locator('#cmv-mes').focus(); await pg.wait_for_timeout(300)
         body = await pg.inner_text('body')
         check('R$ 2.400,00 (24,0%)' in body and 'teórico' not in body.lower(), 'mostra só o CMV real com % do faturamento')
+        check('30/11 → 06/12' in body and 'R$ 2.400,00 (40,0%)' in body, 'CMV por semana entre inventários, com o faturamento da semana (2.400 / 6.000 = 40%)')
         check('Total das lojas' in body and 'R$ 3.000,00' in body, 'total das lojas (2.400 + 600)')
         check('Sem estoque no sistema' in body, 'avisa a loja sem estoque')
         await pg.click('[data-fatdet="Boa Viagem"] summary') if not await pg.evaluate("document.querySelector('[data-fatdet=\"Boa Viagem\"]').open") else None
