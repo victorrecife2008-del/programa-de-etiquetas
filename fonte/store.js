@@ -606,7 +606,7 @@ const Store = (() => {
       const it = itemDoProduto(doc, p), sistema = it ? Number(it.atual) || 0 : 0, cc = c[p.id];
       const contado = cc != null ? Number(cc.q) : null, dif = contado == null ? null : r4(contado - sistema);
       return { pid: p.id, nome: p.nome, categoria: p.categoria || 'Sem categoria', unidade: String(unidadeProd(p, it)).toUpperCase(), sistema, contado, dif, por: cc ? cc.por : '',
-        situacao: contado == null ? 'nao' : Math.abs(dif) < 1e-9 ? 'bateu' : dif < 0 ? 'faltou' : 'sobrou', custo: it ? Number(it.custo) || 0 : (p.fiscal && Number(p.fiscal.custo)) || 0 };
+        situacao: contado == null ? 'nao' : Math.abs(dif) < 1e-9 ? 'bateu' : dif < 0 ? 'faltou' : 'sobrou', custo: (p.fiscal && Number(p.fiscal.custo)) || (it ? Number(it.custo) || 0 : 0) };
     }).sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR'));
   }
   function iniciarInventario(loja) {
@@ -654,9 +654,9 @@ const Store = (() => {
   function valorInventario(r) { return Math.round((r.itens || []).reduce((a, i) => a + (i.contado != null ? Number(i.contado) : Number(i.sistema) || 0) * (Number(i.custo) || 0), 0) * 100) / 100; }
   function cmvLoja(loja, de, ate) {
     const doc = estoqueRel(loja); if (!doc) return { loja, semDados: true };
-    // custo do item: o da Saipos (estoque) ou, se não tiver, o custo cadastrado no produto
+    // custo do item: o custo cadastrado no produto (o mesmo para todas as lojas); se o produto não tiver, o da Saipos da loja
     const custoProd = new Map(produtos().filter((p) => p.fiscal && Number(p.fiscal.custo) > 0).map((p) => [idItemEst(p.nome), Number(p.fiscal.custo)]));
-    const custoItem = new Map((doc.itens || []).map((i) => [i.id, Number(i.custo) || custoProd.get(i.id) || 0]));
+    const custoItem = new Map((doc.itens || []).map((i) => [i.id, custoProd.get(i.id) || Number(i.custo) || 0]));
     const invs = (doc.inventarios || []).slice().sort((a, b) => String(a.finalizadoEm).localeCompare(String(b.finalizadoEm)));
     const ini = invs.filter((r) => diaKey(new Date(r.finalizadoEm)) < de).pop() || invs.find((r) => diaKey(new Date(r.finalizadoEm)) >= de && diaKey(new Date(r.finalizadoEm)) <= ate);
     const fim = invs.filter((r) => diaKey(new Date(r.finalizadoEm)) <= ate).pop();
