@@ -700,7 +700,7 @@
       return;
     }
     const nome = S.perfil ? S.perfil.nome : '';
-    modal('<h3>Conferir entrega</h3><p style="margin:0"><b>' + esc(p.fornecedor) + '</b> · ' + esc(p.loja) + (p.numero ? ' · nº ' + esc(p.numero) : '') + '</p>' +
+    modal('<h3>Conferir entrega</h3><p style="margin:0"><b>' + esc(p.fornecedor) + '</b> · ' + esc(p.loja) + (p.seq ? ' · pedido nº ' + S.numPedido(p) : '') + '</p>' +
       '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(nome) + '" autocomplete="name"></div>' +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Como chegou"><button data-m="st" data-v="recebido" aria-pressed="true">✓ Tudo certo</button><button data-m="st" data-v="problema" aria-pressed="false">Com problema</button></div>' +
       '<div class="campo"><label class="lbl" for="rc-obs">Observação (opcional)</label><input id="rc-obs" class="inp" placeholder="Ex.: faltou 1 caixa de tomate"></div>' +
@@ -783,7 +783,7 @@
       doDia.forEach((p) => {
         const ok = pedRecebido(p);
         html += '<div class="card linha" style="gap:10px"><a href="#/pedidos/' + p.id + '" class="tx" style="color:inherit;text-decoration:none;min-width:0"><span class="t1">' + (p.seq ? '<span style="color:var(--quiet);font-weight:600">nº ' + S.numPedido(p) + '</span> ' : '') + esc(p.fornecedor || 'Sem empresa') + '</span>' + +
-          '<span class="t2">' + esc(p.loja || '—') + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · ' + I.pdf.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' romaneio' : ' · sem romaneio') + '</span>' +
+          '<span class="t2">' + esc(p.loja || '—') +  + ((p.anexos || []).length ? ' · ' + I.pdf.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' romaneio' : ' · sem romaneio') + '</span>' +
           (p.valor || p.prazo ? '<span class="t2">' + [valorPedTxt(p) ? '<b style="color:var(--ink,inherit)">' + valorPedTxt(p) + '</b>' : '', p.prazo ? prazoPedTxt(p) : ''].filter(Boolean).join(' · ') + '</span>' : '') +
           '<span class="t2">' + statusPedTxt(p) + '</span></a>' +
           '<button class="marca ' + (p.status === 'problema' ? 'x' : 'ok') + '" data-a="receber" data-id="' + p.id + '" aria-pressed="' + ok + '" aria-label="' + (ok ? 'Recebido' : 'Marcar como recebido') + ': ' + esc(p.fornecedor) + '">' + (ok ? (p.status === 'problema' ? '!' : '✓') : '') + '</button></div>';
@@ -804,7 +804,7 @@
       lojaP: (b) => { ui.pedLoja = b.dataset.v; atualizar(); },
       receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); },
       wppPend: () => {
-        const li = (p) => '• ' + (p.seq ? 'nº ' + S.numPedido(p) + ' ' : '') + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' + (p.numero ? ' nº ' + p.numero : '') + (valorPedTxt(p) ? ' · ' + valorPedTxt(p) : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
+        const li = (p) => '• ' + (p.seq ? 'nº ' + S.numPedido(p) + ' ' : '') + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' +  + (valorPedTxt(p) ? ' · ' + valorPedTxt(p) : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
         const txt = '*Pedidos da semana ' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + (ui.pedLoja ? ' · ' + ui.pedLoja : '') + '*\n\n' +
           (pend.length ? '*Não entregues (' + pend.length + '):*\n' + pend.map(li).join('\n') + '\n\n' : 'Todos entregues ✓\n\n') +
           (prob.length ? '*Com problema (' + prob.length + '):*\n' + prob.map(li).join('\n') : '');
@@ -836,7 +836,7 @@
       if (dia !== atual) { if (atual) html += '</div>'; atual = dia; html += '<div class="sec-t"><h2>' + fmtDia(dia) + (dia === hoje ? ' · hoje' : '') + '</h2></div><div class="sec" style="padding-top:0">'; }
       html += '<a class="card" href="#/pedidos/' + p.id + '" style="display:flex;flex-direction:column;gap:3px;padding:10px 14px;color:inherit;text-decoration:none;border-left:4px solid ' + (p.status === 'problema' ? '#B3261E' : 'var(--green)') + '">' +
         '<span style="display:flex;justify-content:space-between;gap:8px"><b>' + (p.seq ? '<span style="color:var(--quiet)">nº ' + S.numPedido(p) + '</span> ' : '') + esc(p.fornecedor || 'Sem empresa') + '</b>' + (valorPedTxt(p) ? '<b style="white-space:nowrap">' + valorPedTxt(p) + '</b>' : '') + '</span>' +
-        '<span class="dica" style="margin:0">' + esc(p.loja || '—') + ' · entrega ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · romaneio' : '') + '</span>' +
+        '<span class="dica" style="margin:0">' + esc(p.loja || '—') + ' · entrega ' + fmtDia(p.dia) +  + ((p.anexos || []).length ? ' · romaneio' : '') + '</span>' +
         (p.prazo ? '<span class="dica" style="margin:0">' + prazoPedTxt(p) + '</span>' : '') +
         '<span style="font-size:13px">' + statusPedTxt(p) + '</span>' + (p.obsRecebimento ? '<span class="dica" style="margin:0">' + esc(p.obsRecebimento) + '</span>' : '') + '</a>';
     });
@@ -995,7 +995,7 @@
       '<div class="campo"><label class="lbl" for="pd-prazo">Prazo de pagamento</label><input id="pd-prazo" class="inp" value="' + esc(p.prazo || '') + '" placeholder="Toque numa opção ou escreva (ex.: 28/35/42)" autocomplete="off">' +
         '<div class="chips" style="margin-top:6px">' + ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '45 dias', '28/35 dias', '28/35/42 dias', '30/60/90 dias'].map((x) => '<button type="button" class="chip" data-a="pdPrazo" data-v="' + x + '" aria-pressed="' + (S.norm(p.prazo || '') === S.norm(x)) + '" style="white-space:nowrap">' + x + '</button>').join('') + '</div>' +
         '<span class="dica" style="margin-top:4px" id="pd-venc">' + (vencimentosPed(p).length ? 'Vence ' + vencimentosPed(p).map((d) => S.fmtData(d, true)).join(', ') : 'Os dias contam a partir do dia da entrega.') + '</span></div>' +
-      '<div class="campo"><label class="lbl" for="pd-num">Nº da nota ou do pedido do fornecedor (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
+      '<div class="campo"><span class="lbl">Nº do pedido</span><div class="inp" style="display:flex;align-items:center;font-weight:700;background:var(--soft2,#f3f1ea)">' + (p.seq ? S.numPedido(p) : '<span style="font-weight:400;color:var(--quiet)">Gerado ao salvar (' + String((S.pedidos().reduce((a, x) => Math.max(a, Number(x.seq) || 0), 0)) + 1).padStart(4, '0') + ')</span>') + '</div></div>' +
       '<div class="campo"><label class="lbl" for="pd-obs">O que vem / observação (opcional)</label><input id="pd-obs" class="inp" value="' + esc(p.obs) + '" placeholder="Ex.: hortifrúti da semana"></div>' +
       itensPedidoHtml(p) +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio de entrega' + ((p.itens || []).length ? ' (opcional)' : '') + '</h2></div>' +
@@ -1004,7 +1004,7 @@
       '<div class="grid2"><button class="btn sec2" data-a="arq">' + I.pdf + 'PDF ou foto</button><button class="btn sec2" data-a="foto">' + I.camera + 'Tirar foto</button></div>' +
       '<input type="file" id="pd-arq" accept="application/pdf,image/*" multiple hidden><input type="file" id="pd-cam" accept="image/*" capture="environment" hidden>' +
       '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar pedido</button></div>';
-    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.numero = $('#pd-num').value.trim(); p.obs = $('#pd-obs').value.trim(); p.prazo = $('#pd-prazo').value.trim(); p.valor = S.num($('#pd-valor').value) || 0; lerItensPed(p); };
+    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.obs = $('#pd-obs').value.trim(); p.prazo = $('#pd-prazo').value.trim(); p.valor = S.num($('#pd-valor').value) || 0; lerItensPed(p); };
     return { html, semNav: true, acoes: {
       arq: () => { lerCampos(); $('#pd-arq').click(); },
       foto: () => { lerCampos(); $('#pd-cam').click(); },
@@ -1052,7 +1052,7 @@
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span><b>Entrega:</b> ' + fmtDia(p.dia) + '</span><span><b>Loja:</b> ' + esc(p.loja || '—') + '</span>' +
       (valorPedTxt(p) ? '<span><b>' + ((p.itens || []).length ? 'Valor do pedido' : 'Valor do romaneio') + ':</b> ' + valorPedTxt(p) + '</span>' : '') +
       (p.prazo ? '<span><b>Pagamento:</b> ' + prazoPedTxt(p) + '</span>' : '') +
-      (p.numero ? '<span><b>Nº:</b> ' + esc(p.numero) + '</span>' : '') + (p.obs ? '<span><b>Obs.:</b> ' + esc(p.obs) + '</span>' : '') +
+      (p.obs ? '<span><b>Obs.:</b> ' + esc(p.obs) + '</span>' : '') +
       '<span class="dica" style="margin:0">Cadastrado por ' + esc(p.criadoPor || '—') + ' em ' + S.fmtData(criado, true) + '</span></div>' +
       ((p.itens || []).length ? '<div class="sec-t" style="padding:6px 0 0"><h2>Itens do pedido</h2><span class="dica">' + plural(p.itens.length, 'item', 'itens') + '</span></div>' +
         p.itens.map((i) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + S.fmtNum(i.qtd || 0) + ' ' + esc(String(i.unidade || 'UN').toLowerCase()) + ' × ' + (valorPedTxt({ valor: i.preco }) || 'R$ 0,00') + '</span></span><b>' + (valorPedTxt({ valor: i.qtd * i.preco }) || '—') + '</b></div>').join('') +
@@ -1070,7 +1070,7 @@
       receber: () => receberPedido(p),
       pedPdf: async (b) => { b.disabled = true; const r = await salvarArquivo('pedido-' + (p.seq ? S.numPedido(p) + '-' : '') + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', await pdfPedido(p)); atualizar(); if (r === 'ok') toast('PDF do pedido salvo.'); else if (r !== 'recusado') toast('Não foi possível gerar o PDF.'); },
       pedWpp: async (b) => { b.disabled = true; await enviarWhatsApp('pedido-' + (p.seq ? S.numPedido(p) + '-' : '') + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', await pdfPedido(p), textoPedido(p)); atualizar(); },
-      wpp: () => window.open('https://wa.me/?text=' + encodeURIComponent('Entrega ' + p.fornecedor + ' · ' + p.loja + ' · ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + p.numero : '') + '\n' + (ok ? (p.status === 'problema' ? 'Recebido com problema' : 'Recebido') + ' por ' + p.recebidoPor + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '') : 'Aguardando entrega')), '_blank', 'noopener'),
+      wpp: () => window.open('https://wa.me/?text=' + encodeURIComponent('Entrega ' + p.fornecedor + ' · ' + p.loja + ' · ' + fmtDia(p.dia) + (p.seq ? ' · pedido nº ' + S.numPedido(p) : '') + '\n' + (ok ? (p.status === 'problema' ? 'Recebido com problema' : 'Recebido') + ' por ' + p.recebidoPor + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '') : 'Aguardando entrega')), '_blank', 'noopener'),
       apagar: () => modal('<h3>Apagar o pedido de ' + esc(p.fornecedor) + '?</h3><p>O romaneio anexado também será apagado.</p><button class="btn" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>',
         { sim: () => { S.excluirPedido(p.id); fecharModal(); toast('Pedido apagado.'); ir('#/pedidos'); }, nao: fecharModal })
     } };

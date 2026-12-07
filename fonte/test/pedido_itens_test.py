@@ -22,6 +22,7 @@ async def main():
         await pg.click('.nav a:has-text("Pedidos")'); await pg.wait_for_timeout(200)
         await pg.click('a[href="#/pedidos/novo"]'); await pg.wait_for_timeout(200)
         await pg.fill('#pd-forn', 'Atacadão')
+        check('Gerado ao salvar (0001)' in await pg.inner_text('body') and await pg.locator('#pd-num').count() == 0, 'no lugar do nº da nota aparece o nº do pedido')
         await pg.click('[data-a=piAdd]'); await pg.wait_for_selector('.modal [data-m=pick]')
         await pg.click('.modal [data-m=pick] >> nth=0'); await pg.wait_for_timeout(200)
         check(await pg.input_value('[data-pi-preco="0"]') == '12,5' and await pg.input_value('[data-pi-un="0"]') == 'KG', 'produto entra com o último custo e a unidade')
