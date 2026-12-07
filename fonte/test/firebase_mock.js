@@ -26,7 +26,7 @@
       get: async () => snapDoc(seg(path).pop(), ler().get(path)),
       set: async (d) => { const m = ler(); m.set(path, clone(d)); gravar(m); notificar(); },
       delete: async () => { const m = ler(); m.delete(path); gravar(m); notificar(); },
-      update: async (d) => { const m = ler(); m.set(path, Object.assign(m.get(path) || {}, clone(d))); gravar(m); notificar(); },
+      update: async (d) => { const m = ler(); const o = m.get(path) || {}; Object.entries(clone(d)).forEach(([k, v]) => { const ps = k.split('.'); let x = o; ps.slice(0, -1).forEach((q) => { x = x[q] = x[q] && typeof x[q] === 'object' ? x[q] : {}; }); x[ps[ps.length - 1]] = v; }); m.set(path, o); gravar(m); notificar(); },
       onSnapshot: (cb) => { const s = { run: () => cb(snapDoc(seg(path).pop(), ler().get(path))) }; subs.push(s); setTimeout(s.run, 20); return () => {}; }
     };
   }

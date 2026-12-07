@@ -46,6 +46,8 @@ service cloud.firestore {
       allow list: if veMatriz();
       allow get: if veMatriz() || (ativo() && (id == '_status' || cfg().get('saipos', {}).get('lojas', {}).get(id, '') in lojasDe()));
       allow write: if admin();
+      // estoque montado pelo relatório da Saipos (rel-<loja>): quem acessa a loja importa e conta
+      allow create, update: if ativo() && id.matches('rel-.*') && cfg().get('saipos', {}).get('lojas', {}).get(id, '') in lojasDe();
     }
     // Pedidos de fornecedores (entregas da semana): quem tem acesso cadastra e confere; só administrador apaga
     match /pedidos/{id} {

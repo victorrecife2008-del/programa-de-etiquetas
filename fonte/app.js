@@ -1374,12 +1374,180 @@
   };
   function statusEstoqueHtml() {
     const st = S.estoqueStatus();
+    const rel = S.estoqueRel(S.minhaLoja());
+    if (!st && rel) { const d = new Date((rel.importacoes && rel.importacoes[0] && rel.importacoes[0].em) || rel.atualizadoEm); return '<div class="aviso info">Estoque montado pelo <b>relatório de movimentações da Saipos</b> · última importação em ' + S.fmtData(d) + ' às ' + S.fmtHora(d) + '. <a href="#/estoque">Atualizar</a></div>'; }
+    if (!st && !S.estoqueLojas().length) return '<div class="aviso warn">Ainda não há estoque. Em <a href="#/estoque">Estoque da loja</a>, importe o relatório de movimentações da Saipos.</div>';
+    if (!st) return '';
     if (!st) return '<div class="aviso warn">A ligação com a Saipos ainda não foi feita. ' + (S.ehAdmin ? 'Falta colocar o <b>token da API de Dados da Saipos</b> no robô do Google (veja Ajustes › Saipos).' : 'Peça ao administrador para ligar a Saipos.') + '</div>';
     const d = st.atualizadoEm ? new Date(st.atualizadoEm) : null;
     const velho = !d || Date.now() - d.getTime() > 3 * 3600e3;
     return '<div class="aviso ' + (st.erro || velho ? 'warn' : 'ok') + '">' + (d ? 'Estoque da Saipos atualizado em ' + S.fmtData(d) + ' às ' + S.fmtHora(d) + '.' : 'Estoque da Saipos ainda não foi lido.') +
       (st.erro ? ' Último erro: ' + esc(st.erro) : '') + '</div>';
   }
+  // ===== Leitura de planilha do Excel (.xlsx) sem biblioteca: descompacta o zip e lê o XML da 1ª aba =====
+  async function lerXlsx(buf) {
+    const dv = new DataView(buf), u8 = new Uint8Array(buf);
+    let eocd = -1; for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('Não parece um arquivo do Excel (.xlsx).');
+    const n = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true); const arqs = {};
+    for (let k = 0; k < n; k++) {
+      const met = dv.getUint16(p + 10, true), tam = dv.getUint32(p + 20, true), ln = dv.getUint16(p + 28, true), le = dv.getUint16(p + 30, true), lc = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+      const nome = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + ln));
+      arqs[nome] = { met, tam, off }; p += 46 + ln + le + lc;
+    }
+    const ler = async (nome) => {
+      const a = arqs[nome]; if (!a) return '';
+      const ini = a.off + 30 + dv.getUint16(a.off + 26, true) + dv.getUint16(a.off + 28, true);
+      const dados = u8.subarray(ini, ini + a.tam);
+      if (a.met === 0) return new TextDecoder().decode(dados);
+      if (a.met !== 8 || typeof DecompressionStream === 'undefined') throw new Error('Este celular não consegue abrir o .xlsx. Salve como CSV e tente de novo.');
+      const st = new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return await new Response(st).text();
+    };
+    const xml = (t) => new DOMParser().parseFromString(t, 'application/xml');
+    const ss = Array.from(xml(await ler('xl/sharedStrings.xml')).getElementsByTagName('si')).map((si) => Array.from(si.getElementsByTagName('t')).map((t) => t.textContent).join(''));
+    const aba = Object.keys(arqs).filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0];
+    if (!aba) throw new Error('A planilha está vazia.');
+    const col = (ref) => { let c = 0; for (const ch of ref.replace(/\d+/g, '')) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
+    return Array.from(xml(await ler(aba)).getElementsByTagName('row')).map((r) => {
+      const out = [];
+      Array.from(r.getElementsByTagName('c')).forEach((c) => {
+        const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+        out[col(c.getAttribute('r') || 'A')] = t === 's' ? ss[Number(v && v.textContent)] || '' : t === 'inlineStr' ? Array.from(c.getElementsByTagName('t')).map((x) => x.textContent).join('') : v ? v.textContent : '';
+      });
+      return Array.from(out, (x) => (x == null ? '' : String(x)));
+    });
+  }
+  const lerCsv = (txt) => { const sep = (txt.split('\n')[0].match(/;/g) || []).length >= (txt.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+    return txt.replace(/^\ufeff/, '').split(/\r?\n/).map((l) => { const o = []; let c = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === sep && !q) { o.push(c); c = ''; } else c += ch; } o.push(c); return o; }); };
+  // Relatório "Movimentação de estoque" da Saipos → movimentos com sinal
+  function movimentosSaipos(linhas) {
+    const h = linhas.findIndex((r) => r.some((c) => /^ingrediente$/i.test(String(c).trim())) && r.some((c) => /^motivo$/i.test(String(c).trim())) && r.some((c) => /consumo/i.test(c)));
+    if (h < 0) throw new Error('Não achei as colunas do relatório de movimentação (Data, Ingrediente, Motivo, QTD / Unid. consumo).');
+    const cab = linhas[h].map((c) => String(c).trim().toLowerCase()), ix = (re) => cab.findIndex((c) => re.test(c));
+    const cD = ix(/^data/), cI = ix(/^ingrediente/), cG = ix(/^grupo/), cM = ix(/^motivo/), cId = ix(/identifica/), cQ = ix(/consumo/), cC = ix(/^custo$/), cO = ix(/observa/);
+    let de = '', ate = '';
+    for (let i = 0; i < h; i++) { const r = linhas[i]; if (/^de/i.test(r[0] || '') && linhas[i + 1]) { de = linhas[i + 1][0] || ''; ate = linhas[i + 1][1] || ''; } }
+    const num = (t) => { const x = String(t || '').split('/')[0].trim(); return Number(x.includes(',') ? x.replace(/\./g, '').replace(',', '.') : x) || 0; };
+    const data = (t) => { const m = /(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?/.exec(String(t || '')); return m ? new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)).toISOString() : ''; };
+    const movs = [];
+    linhas.slice(h + 1).forEach((r) => {
+      const nome = String(r[cI] || '').trim(), em = data(r[cD]); if (!nome || !em) return;
+      const motivo = String(r[cM] || '').trim(), q = num(r[cQ]), custo = Number(String(r[cC] || '').replace(',', '.')) || 0;
+      const entra = /^(entrada|devolu)/i.test(motivo) ? true : /^sa[ií]da/i.test(motivo) ? false : custo >= 0;
+      movs.push({ em, nome, grupo: String(r[cG] || '').trim(), motivo, qtd: entra ? Math.abs(q) : -Math.abs(q), unidade: (String(r[cQ] || '').split('/')[1] || '').trim().toUpperCase(),
+        custo: Math.abs(custo), ident: String(r[cId] || ''), obs: String(r[cO] || '') });
+    });
+    return { movs, de, ate };
+  }
+
+  // ===== Estoque da loja (relatório de movimentações da Saipos + contagem) =====
+  VIEWS.estoque = (rt) => {
+    if (rt && rt.arg === 'contagem') return viewContagem();
+    const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
+    if (ui.estBusca == null) ui.estBusca = '';
+    if (ui.estFiltro == null) ui.estFiltro = '';
+    const itens = (doc && doc.itens) || [];
+    const b = S.norm(ui.estBusca);
+    const abaixo = (i) => i.controla !== false && Number(i.minimo) > 0 && Number(i.atual) < Number(i.minimo);
+    const lista = itens.filter((i) => (!b || S.norm(i.nome).includes(b) || S.norm(i.grupo).includes(b)) &&
+      (ui.estFiltro === 'abaixo' ? abaixo(i) : ui.estFiltro === 'semcont' ? !i.contadoEm : ui.estFiltro === 'neg' ? Number(i.atual) < 0 : true));
+    const ult = doc && doc.importacoes && doc.importacoes[0];
+    let html = '<header class="hdr sub"><a class="voltar" href="#/req" aria-label="Voltar">' + I.voltar + '</a><h1>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
+      '<label class="btn" style="cursor:pointer">' + I.share + 'Importar relatório da Saipos<input type="file" id="est-arq" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
+      '<p class="dica" style="margin:0">Na Saipos: <b>Estoque › Movimentação de estoque</b>, escolha o período, <b>Todos</b> os ingredientes e motivos, e exporte em Excel. Importe sempre de onde parou — movimentos já importados são ignorados.</p>' +
+      (ult ? '<div class="card linha"><span class="tx"><span class="t1">Última importação</span><span class="t2">' + esc(ult.de) + ' a ' + esc(ult.ate) + ' · ' + plural(ult.novas, 'movimento novo', 'movimentos novos') + (ult.puladas ? ' · ' + ult.puladas + ' já importados' : '') + '<br>' + S.fmtData(new Date(ult.em)) + ' ' + S.fmtHora(new Date(ult.em)) + (ult.por ? ' · ' + esc(ult.por) : '') + '</span></span></div>' : '');
+    if (doc) {
+      const semCont = itens.filter((i) => !i.contadoEm).length, neg = itens.filter((i) => Number(i.atual) < 0).length, abx = itens.filter(abaixo).length;
+      if (semCont) html += '<div class="aviso warn"><b>' + plural(semCont, 'item ainda sem contagem', 'itens ainda sem contagem') + '.</b> O relatório só traz entradas e saídas; para o saldo ficar certo, conte o item uma vez (toque nele) e daí em diante o app soma as movimentações.</div>';
+      html += '<a class="btn sec2" href="#/estoque/contagem">Fazer contagem (vários itens de uma vez)</a>';
+      const chip = (v, t) => '<button class="chip" data-a="estF" data-v="' + v + '" aria-pressed="' + (ui.estFiltro === v) + '" style="white-space:nowrap">' + t + '</button>';
+      html += '<input class="inp" id="est-busca" placeholder="Buscar ingrediente ou grupo" value="' + esc(ui.estBusca) + '">' +
+        '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todos · ' + itens.length) + chip('abaixo', 'Abaixo do mínimo · ' + abx) + chip('semcont', 'Sem contagem · ' + semCont) + (neg ? chip('neg', 'Negativos · ' + neg) : '') + '</div></div>';
+      html += '<div class="sec" style="padding-top:0"><div class="lst">' + (lista.length ? lista.map((i) => {
+        const at = Number(i.atual) || 0, ab = abaixo(i);
+        return '<button class="lst-item" data-a="estItem" data-v="' + esc(i.id) + '" style="align-items:center"><span style="flex:1;display:flex;flex-direction:column;min-width:0;text-align:left"><span style="font-weight:600;font-size:15px">' + esc(i.nome) + '</span>' +
+          '<span class="dica" style="margin:0">' + esc(i.grupo || '') + (Number(i.minimo) > 0 ? ' · mín. ' + fmtQ(i.minimo, i.unidade) : '') + (i.vendaDia ? ' · vende ~' + fmtQ(i.vendaDia, i.unidade) + '/dia' : '') + (i.contadoEm ? '' : ' · <span style="color:var(--warn)">sem contagem</span>') + (i.controla === false ? ' · não controla' : '') + '</span></span>' +
+          '<b style="white-space:nowrap;color:' + (at < 0 ? '#B3261E' : ab ? 'var(--warn)' : 'inherit') + '">' + fmtQ(at, i.unidade) + '</b></button>';
+      }).join('') : '<div class="vazio">Nada nesse filtro.</div>') + '</div></div>';
+    } else html += '<div class="vazio">Ainda não há estoque desta loja. Importe o relatório de movimentações da Saipos.</div></div>';
+    const abrirItem = (id) => {
+      const i = itens.find((x) => x.id === id); if (!i) return;
+      modal('<h3>' + esc(i.nome) + '</h3><p class="dica" style="margin:0">' + esc(loja) + ' · saldo no app: <b>' + fmtQ(i.atual, i.unidade) + '</b>' + (i.contadoEm ? '<br>Contado em ' + S.fmtData(new Date(i.contadoEm)) + ' ' + S.fmtHora(new Date(i.contadoEm)) + (i.contadoPor ? ' por ' + esc(i.contadoPor) : '') : '<br>Ainda sem contagem.') + '</p>' +
+        '<div class="campo"><label class="lbl" for="ei-cont">Quantidade contada agora (' + esc(String(i.unidade || '').toLowerCase()) + ')</label><input id="ei-cont" class="inp" inputmode="decimal" placeholder="Deixe vazio para não mudar"></div>' +
+        '<div class="campo"><label class="lbl" for="ei-min">Estoque mínimo (' + esc(String(i.unidade || '').toLowerCase()) + ')</label><input id="ei-min" class="inp" inputmode="decimal" value="' + (Number(i.minimo) ? String(i.minimo).replace('.', ',') : '') + '"></div>' +
+        (i.vendaDia ? '<p class="dica" style="margin:0">Pelo último relatório, sai em média ' + fmtQ(i.vendaDia, i.unidade) + ' por dia em vendas.</p>' : '') +
+        '<label style="display:flex;gap:10px;align-items:center;font-size:15px"><input type="checkbox" id="ei-ctl"' + (i.controla === false ? '' : ' checked') + ' style="width:22px;height:22px;accent-color:var(--green)">Entra na sugestão de requisição</label>' +
+        '<button class="btn" data-m="ok">Salvar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        nao: fecharModal,
+        ok: (bb, m) => {
+          const c = $('#ei-cont', m).value.trim(), mi = $('#ei-min', m).value.trim();
+          S.ajustarItemEstoque(loja, i.id, { contado: c === '' ? null : S.num(c), minimo: mi === '' ? 0 : S.num(mi), controla: $('#ei-ctl', m).checked });
+          fecharModal(); toast(c === '' ? 'Salvo.' : 'Contagem salva: ' + fmtQ(S.num(c), i.unidade) + '.'); atualizar();
+        }
+      });
+    };
+    return { html, aba: 'req', acoes: {
+      estF: (bt) => { ui.estFiltro = bt.dataset.v; atualizar(); },
+      estItem: (bt) => abrirItem(bt.dataset.v),
+      input: (el) => { if (el.id === 'est-busca') { ui.estBusca = el.value; atualizar(); } },
+      change: async (el) => {
+        if (el.id !== 'est-arq' || !el.files || !el.files[0]) return;
+        const f = el.files[0]; el.value = '';
+        let r;
+        try {
+          const linhas = /\.csv$/i.test(f.name) ? lerCsv(await f.text()) : await lerXlsx(await f.arrayBuffer());
+          r = movimentosSaipos(linhas);
+        } catch (e) { modal('<h3>Não consegui ler o arquivo</h3><p>' + esc(e.message || String(e)) + '</p><button class="btn" data-m="ok">Fechar</button>', { ok: fecharModal }); return; }
+        if (!r.movs.length) { toast('O relatório não tem movimentos.'); return; }
+        const nomes = new Set(r.movs.map((m) => m.nome));
+        // transferência "para loja destino <esta loja>" indica que o relatório é de outra loja
+        const suspeito = r.movs.some((m) => /destino/i.test(m.obs) && S.norm(m.obs).includes(S.norm(loja)));
+        modal('<h3>Importar para ' + esc(loja) + '?</h3><p>Relatório de <b>' + esc(r.de || '?') + '</b> a <b>' + esc(r.ate || '?') + '</b><br>' + plural(r.movs.length, 'movimento', 'movimentos') + ' · ' + plural(nomes.size, 'ingrediente', 'ingredientes') + '</p>' +
+          (suspeito ? '<div class="aviso warn">Este relatório tem transferências <b>para</b> ' + esc(loja) + ' — ele parece ser de <b>outra loja</b>. Confira antes de importar.</div>' : '') +
+          '<p class="dica">Escolha a loja certa na faixa do topo antes de importar. Movimentos que já entraram numa importação anterior são ignorados.</p>' +
+          '<button class="btn" data-m="ok">Importar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          nao: fecharModal,
+          ok: () => { const x = S.importarMovimentos(loja, r.movs, { de: r.de, ate: r.ate, arquivo: f.name }); fecharModal();
+            toast(x.novas ? plural(x.novas, 'movimento importado', 'movimentos importados') + (x.puladas ? ' (' + x.puladas + ' já estavam)' : '') + '.' : 'Nada novo: esses movimentos já tinham sido importados.'); atualizar(); }
+        });
+      }
+    } };
+  };
+
+  // Contagem geral: digita o que contou em cada item e salva tudo de uma vez
+  const rascCont = {};
+  function viewContagem() {
+    const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
+    if (!doc) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
+    const rc = rascCont[loja] = rascCont[loja] || {};
+    if (ui.contBusca == null) ui.contBusca = '';
+    const b = S.norm(ui.contBusca);
+    const itens = doc.itens.filter((i) => !b || S.norm(i.nome).includes(b) || S.norm(i.grupo).includes(b));
+    const n = Object.keys(rc).filter((k) => rc[k] !== '').length;
+    let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Contagem · ' + esc(loja) + '</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0">Digite o que contou. Itens em branco não mudam. A contagem vale a partir de agora: as próximas importações somam só o que acontecer depois.</p>' +
+      '<input class="inp" id="ct-busca" placeholder="Buscar ingrediente ou grupo" value="' + esc(ui.contBusca) + '"></div><div class="sec" style="padding-top:0"><div class="lst">';
+    let grupo = null;
+    itens.forEach((i) => {
+      if (i.grupo !== grupo) { grupo = i.grupo; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(grupo || 'Sem grupo') + '</div>'; }
+      html += '<div class="card linha" style="padding:8px 10px 8px 14px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">no app: ' + fmtQ(i.atual, i.unidade) + (i.contadoEm ? '' : ' · sem contagem') + '</span></span>' +
+        '<input class="inp" data-ct="' + esc(i.id) + '" inputmode="decimal" value="' + esc(rc[i.id] || '') + '" aria-label="Contado de ' + esc(i.nome) + '" style="width:84px;text-align:right;font-weight:700"><span class="dica" style="min-width:24px">' + esc(String(i.unidade || '').toLowerCase()) + '</span></div>';
+    });
+    html += '</div></div><div class="rodape-fixo"><button class="btn" data-a="salvarCont"' + (n ? '' : ' disabled') + '>Salvar contagem' + (n ? ' (' + n + ')' : '') + '</button></div>';
+    return { html, semNav: true, acoes: {
+      input: (el) => {
+        if (el.id === 'ct-busca') { ui.contBusca = el.value; atualizar(); return; }
+        if (el.dataset.ct) { rc[el.dataset.ct] = el.value.trim(); const bt = $('[data-a=salvarCont]'); const k = Object.keys(rc).filter((x) => rc[x] !== '').length; if (bt) { bt.disabled = !k; bt.textContent = 'Salvar contagem' + (k ? ' (' + k + ')' : ''); } }
+      },
+      salvarCont: () => {
+        const contas = {}; Object.keys(rc).forEach((k) => { if (rc[k] !== '') contas[k] = S.num(rc[k]); });
+        const k = S.contagemEstoque(loja, contas); delete rascCont[loja]; ui.contBusca = '';
+        toast(plural(k, 'item contado', 'itens contados') + '.'); ir('#/estoque');
+      }
+    } };
+  }
+
   function viewNovaReq() {
     const lojas = S.estoqueLojas();
     if (!ui.reqLoja || !lojas.some((l) => l.id === ui.reqLoja)) ui.reqLoja = lojas.length ? lojas[0].id : null;
@@ -1471,7 +1639,7 @@
     const abertasL = lista.filter((r) => r.status === 'aberta' || r.status === 'separando'), feitas = lista.filter((r) => !(r.status === 'aberta' || r.status === 'separando'));
     let html = '<header class="hdr"><h1><span class="sup">Bipe o QR ou o código de barras</span>Requisições</h1></header><div class="sec">' +
       '<div class="grid2"><button class="btn" data-a="nova" data-v="requisicao">' + I.camera + 'Requisição</button><button class="btn" data-a="nova" data-v="retirada">' + I.camera + 'Retirada</button></div>' +
-      '<a class="btn sec2" href="#/req/saipos">Sugestão pelo estoque (Saipos)</a>' +
+      '<div class="grid2"><a class="btn sec2" href="#/estoque">Estoque da loja</a><a class="btn sec2" href="#/req/saipos">Sugestão pelo estoque</a></div>' +
       '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos que estão saindo. No fim, envie a lista por WhatsApp ou e-mail.</p>' + abas + filtroDataHtml(ui.reqData, 'dataR') + '</div>';
     if (abertasL.length) html += '<div class="sec-t"><h2>Em andamento</h2></div><div class="sec"><div class="lst">' + abertasL.map(item).join('') + '</div></div>';
     if (feitas.length) html += '<div class="sec-t"><h2>Enviadas (60 dias)</h2></div><div class="sec"><div class="lst">' + feitas.slice(0, 50).map(item).join('') + '</div></div>';

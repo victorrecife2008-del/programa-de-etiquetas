@@ -236,10 +236,14 @@ const Store = (() => {
       if (cnpjCompletado) { cnpjCompletado = false; if (!s.metadata.fromCache && (!perfil || perfil.papel === 'admin' || perfil.dono)) { try { salvarConfig(); } catch (e) { /* sem permissão: fica só na tela */ } } }
       if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
       if (!assinado) { assinado = true; assinarDados(); }
+      if (ehAdm() && perfil && !mapeando) {
+        const falta = mem.config.lojas.filter((l) => ((mem.config.saipos || {}).lojas || {})[idEstoqueRel(l.nome)] !== l.nome);
+        if (falta.length) { mapeando = true; const up = {}; falta.forEach((l) => { up['saipos.lojas.' + idEstoqueRel(l.nome)] = l.nome; }); rdb.doc('config/app').update(up).catch(() => {}).then(() => { mapeando = false; }); }
+      }
       if (ehAdm() && perfil && (mem.config.matrizNome !== ((matriz() || {}).nome || '') || !mem.config.lojasMigradas)) migrarLojas();
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
-    let assinado = false;
+    let assinado = false, mapeando = false;
     if (opcoes && opcoes.usuarios) {
       rdb.doc('config/emailStatus').onSnapshot((s) => { mem.emailStatus = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
       rdb.doc('config/pedidosAviso').onSnapshot((s) => { mem.pedidosAviso = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
@@ -448,6 +452,72 @@ const Store = (() => {
   }
   // ---------- requisição de estoque (Saipos) ----------
   const estoqueStatus = () => mem.estoque.get('_status') || null;
+  // ----- Estoque de cada loja montado pelo relatório "Movimentação de estoque" da Saipos -----
+  // Um documento por loja: estoqueSaipos/rel-<loja>. Saldo = contagem (quando houver) + movimentos importados.
+  const idEstoqueRel = (nome) => 'rel-' + norm(nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const estoqueRel = (nome) => mem.estoque.get(idEstoqueRel(nome)) || null;
+  const idItemEst = (nome) => norm(nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+  function salvarEstoqueRel(nome, doc) {
+    const id = idEstoqueRel(nome);
+    const d = Object.assign({}, doc, { loja: id, lojaNome: nome, origem: 'relatorio', atualizadoEm: new Date().toISOString() });
+    mem.estoque.set(id, Object.assign({}, d, { id }));
+    const { id: _i, ...corpo } = d;
+    return escrever('estoqueSaipos/' + id, corpo);
+  }
+  // movs: [{ em: ISO, nome, grupo, motivo, qtd (com sinal), unidade, custo, ident, obs }]; info: { de, ate, arquivo }
+  function importarMovimentos(nome, movs, info) {
+    const atual = estoqueRel(nome);
+    const doc = atual ? JSON.parse(JSON.stringify(atual)) : { itens: [], importacoes: [], ultimoMov: '' };
+    delete doc.id;
+    const por = new Map(doc.itens.map((i) => [i.id, i]));
+    const corte = doc.ultimoMov || '';
+    let novas = 0, puladas = 0, maior = corte;
+    const vendas = {}; let ini = '', fim = '';
+    movs.forEach((m) => {
+      if (corte && m.em <= corte) { puladas++; return; }
+      const id = idItemEst(m.nome); if (!id) return;
+      let it = por.get(id);
+      if (!it) { it = { id, nome: m.nome, grupo: m.grupo || '', unidade: m.unidade || '', atual: 0, minimo: 0, custo: 0, controla: true }; por.set(id, it); }
+      if (it.contadoEm && m.em <= it.contadoEm) { puladas++; return; } // já está dentro da contagem
+      it.atual = Math.round((Number(it.atual) + m.qtd) * 10000) / 10000;
+      if (m.grupo) it.grupo = m.grupo;
+      if (m.unidade) it.unidade = m.unidade;
+      if (m.custo) it.custo = Math.abs(m.custo);
+      if (/venda/i.test(m.motivo) && m.qtd < 0) vendas[id] = (vendas[id] || 0) - m.qtd;
+      novas++;
+      if (m.em > maior) maior = m.em;
+      if (!ini || m.em < ini) ini = m.em; if (m.em > fim) fim = m.em;
+    });
+    if (novas && ini) {
+      const dias = Math.max(1, Math.round((new Date(fim) - new Date(ini)) / 864e5) || 1);
+      por.forEach((it) => { if (vendas[it.id] != null) it.vendaDia = Math.round(vendas[it.id] / dias * 1000) / 1000; });
+    }
+    doc.itens = Array.from(por.values()).sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    doc.ultimoMov = maior;
+    doc.importacoes = [{ em: new Date().toISOString(), por: perfil ? perfil.nome : '', de: info.de || '', ate: info.ate || '', arquivo: info.arquivo || '', linhas: movs.length, novas, puladas }].concat(doc.importacoes || []).slice(0, 20);
+    salvarEstoqueRel(nome, doc);
+    return { novas, puladas, itens: doc.itens.length };
+  }
+  // Contagem geral: { itemId: quantidade contada }
+  function contagemEstoque(nome, contas) {
+    const atual = estoqueRel(nome); if (!atual) return 0;
+    const doc = JSON.parse(JSON.stringify(atual)); delete doc.id;
+    const agora = new Date().toISOString(); let n = 0;
+    doc.itens.forEach((it) => { if (contas[it.id] != null) { it.atual = Number(contas[it.id]) || 0; it.contadoEm = agora; it.contadoPor = perfil ? perfil.nome : ''; n++; } });
+    if (n) salvarEstoqueRel(nome, doc);
+    return n;
+  }
+  // Contagem / mínimo de um item. contado: número ou null (não mexe); minimo: número ou null.
+  function ajustarItemEstoque(nome, itemId, { contado, minimo, controla }) {
+    const atual = estoqueRel(nome); if (!atual) return false;
+    const doc = JSON.parse(JSON.stringify(atual)); delete doc.id;
+    const it = doc.itens.find((i) => i.id === itemId); if (!it) return false;
+    if (contado != null) { it.atual = Number(contado) || 0; it.contadoEm = new Date().toISOString(); it.contadoPor = perfil ? perfil.nome : ''; }
+    if (minimo != null) it.minimo = Math.max(0, Number(minimo) || 0);
+    if (controla != null) it.controla = !!controla;
+    salvarEstoqueRel(nome, doc);
+    return true;
+  }
   const estoqueLojas = () => Array.from(mem.estoque.values()).filter((d) => d.id !== '_status' && (vendoMatriz() || ehDaLoja(nomeEstoque(d.id) || '-'))).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   // A matriz separa as requisições de todas as lojas; cada loja vê só as dela.
   const requisicoes = () => Array.from(mem.req.values()).filter((r) => vendoMatriz() || ehDaLoja(r.lojaNome || nomeEstoque(r.loja) || r.loja)).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
@@ -764,7 +834,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
