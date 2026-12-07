@@ -2912,7 +2912,7 @@
     const padrao = p ? p.dias[R.cons] : 0;
     let html = '<header class="hdr sub"><a class="voltar" href="#/inicio" aria-label="Voltar">' + I.voltar + '</a><h1>' + (R.soTroca ? 'Troca de etiqueta' : 'Nova etiqueta') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Tipo"><button data-a="tipoEtq" data-v="prod" aria-pressed="' + !R.soTroca + '">Produção nova</button><button data-a="tipoEtq" data-v="troca" aria-pressed="' + !!R.soTroca + '">Só troca de etiqueta</button></div>' +
-      (R.soTroca ? '<div class="aviso info">Troca de etiqueta: <b>só substitui</b> a etiqueta de uma produção já lançada. Não lança produção no relatório, no estoque nem no custo. A etiqueta nova sai igual à original (mesma manipulação, validade e porções) e, ao bipar, vale o mesmo que ela.</div>' : '') +
+      (R.soTroca ? '<div class="aviso info">Troca de etiqueta: <b>só substitui</b> a etiqueta de uma produção já lançada. Não lança produção no relatório, no estoque nem no custo. A etiqueta nova sai com a mesma manipulação e validade da original. As porções por etiqueta vêm da original e você pode mudar; ao bipar, vale a quantidade que estiver na etiqueta nova.</div>' : '') +
       '<div class="campo"><span class="lbl">Produto</span><button class="inp' + (e.produto ? ' erro' : '') + '" data-a="escolher" style="display:flex;align-items:center;justify-content:space-between;text-align:left;font-weight:600;height:52px">' +
       (p ? esc(p.nome) : '<span style="color:var(--quiet);font-weight:400">Escolher produto</span>') + I.baixo + '</button>' + err('produto') + '</div>';
     if (p) {
@@ -2930,7 +2930,7 @@
     if (R.soTroca && p) {
       const o = loteOriginal(R);
       if (o) aplicarOrig(R, o);
-      html += '<div id="lote-orig" style="margin-top:-6px">' + (o ? '<div class="aviso ok" style="background:var(--soft2);border-left:4px solid var(--green)">✓ Produção original encontrada: <b>' + esc(o.produtoNome) + '</b> · lote ' + esc(o.lote) + '<br>Manipulação ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + ' · validade ' + S.fmtData(new Date(o.validade)) + ' · ' + (o.porcoesPorEtq ? plural(o.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta' : 'sem porções por etiqueta') + '</div>'
+      html += '<div id="lote-orig" style="margin-top:-6px">' + (o ? '<div class="aviso ok" style="background:var(--soft2);border-left:4px solid var(--green)">✓ Produção original encontrada: <b>' + esc(o.produtoNome) + '</b> · lote ' + esc(o.lote) + '<br>Manipulação ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + ' · validade ' + S.fmtData(new Date(o.validade)) + ' · ' + (o.porcoesPorEtq ? plural(o.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta na original' : 'a original não tinha porções por etiqueta: preencha abaixo') + '</div>'
         : '<span class="dica">' + (R._buscando ? 'Procurando o lote…' : R.lote ? 'Lote não encontrado para ' + esc(p.nome) + '. Confira o lote da etiqueta antiga.' : 'Escreva o lote da etiqueta antiga.') + '</span>') + '</div>';
     }
     const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
@@ -2950,7 +2950,7 @@
         ins.map((i) => '<option value="' + i.id + '"' + (R.insumoId === i.id ? ' selected' : '') + '>' + esc(i.nome) + (Number((i.fiscal || {}).custo) > 0 ? ' · R$ ' + Number(i.fiscal.custo).toFixed(2).replace('.', ',') + '/' + esc(R.unidade) : ' · sem custo') + '</option>').join('') + '</select>' +
         '<div class="dica" id="custo-porc" style="margin-top:4px">' + custoPorcHtml() + '</div></div>';
     }
-    html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta ' + (R.soTroca ? '<span class="dica" style="display:inline">(opcional)</span>' : '<span class="req">*</span>') + '</label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric"' + (R.soTroca ? ' readonly title="Igual à etiqueta original"' : '') + ' value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
+    html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta ' + (R.soTroca ? '<span class="dica" style="display:inline">(opcional)</span>' : '<span class="req">*</span>') + '</label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric"' + ' value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
       '<div id="sug-etq">' + sugestaoEtq() + '</div></div>';
     html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">Quantas vão sair na impressora</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><input class="v" id="etq-n" type="text" inputmode="numeric" aria-label="Quantidade de etiquetas" value="' + R.etiquetas + '" style="width:52px;min-width:0;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);color:inherit;font-family:inherit"><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
     html += '</div><div class="rodape-fixo"><button class="btn" data-a="conferir">Conferir e imprimir</button></div>';
@@ -2994,6 +2994,7 @@
           }
           if (el.id === 'por-etq') {
             R.porcoesPorEtq = el.value.replace(/\D/g, '').slice(0, 4); if (el.value !== R.porcoesPorEtq) el.value = R.porcoesPorEtq;
+            if (R.soTroca) R._porcManual = true;
             delete e.porcoesPorEtq; const sg = $('#sug-etq'); if (sg) sg.innerHTML = sugestaoEtq();
             return;
           }
@@ -3052,7 +3053,8 @@
   // troca: a etiqueta nova copia tudo o que vale ao bipar (manipulação, validade, porções por etiqueta)
   function aplicarOrig(R, o) {
     R.manipulacao = o.manipulacao; R.cons = o.cons; R.dias = o.dias; R.unidade = o.unidade || R.unidade;
-    R.porcoesPorEtq = o.porcoesPorEtq ? String(o.porcoesPorEtq) : ''; R.responsavel = R.responsavel || o.responsavel;
+    if (!R._porcManual || R._origId !== o.id) { R.porcoesPorEtq = o.porcoesPorEtq ? String(o.porcoesPorEtq) : ''; R._porcManual = false; }
+    R._origId = o.id; R.responsavel = R.responsavel || o.responsavel;
   }
   let buscaLoteT = null;
   function procurarLote(R) {
@@ -3071,11 +3073,12 @@
     if (trabalho.origem === 'nova' || trabalho.origem === 'troca') {
       const R = rascunho, p = R && S.produto(R.produtoId);
       if (!p) return null;
-      if (R.soTroca) { const o = loteOriginal(R); R.id = o ? o.id : null; } // troca: o QR aponta para a produção original, se o lote for dela
+      let porcoesQr = 0;
+      if (R.soTroca) { const o = loteOriginal(R); R.id = o ? o.id : null; const pe = S.num(R.porcoesPorEtq); if (o && pe > 0 && pe !== (o.porcoesPorEtq || 0)) porcoesQr = pe; } // troca: o QR aponta para a produção original; se mudou as porções, o QR leva a quantidade nova
       else if (!R.id) R.id = S.uid(); // o QR da etiqueta já leva o código do lançamento
       const manip = new Date(R.manipulacao);
       return { id: R.id, produtoNome: p.nome, cons: R.cons, manipulacao: manip, validade: S.calcValidade(manip, R.dias), lote: R.lote.trim(),
-        responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade, porcoes: S.num(R.porcoes), porcoesPorEtq: S.num(R.porcoesPorEtq) };
+        responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade, porcoes: S.num(R.porcoes), porcoesPorEtq: S.num(R.porcoesPorEtq), porcoesQr };
     }
     const l = S.lancamento(trabalho.lancId);
     return l && { id: l.id, produtoNome: l.produtoNome, cons: l.cons, manipulacao: new Date(l.manipulacao), validade: new Date(l.validade), lote: l.lote,
@@ -3103,7 +3106,7 @@
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
-        : trabalho.origem === 'troca' ? '<div class="aviso info">Troca de etiqueta: <b>não lança produção</b>. ' + esc(dados.produtoNome) + ' · lote ' + esc(dados.lote) + ' · validade ' + S.fmtData(dados.validade) + ' ' + S.fmtHora(dados.validade) + (dados.id ? ' · ligada à produção original (o QR funciona na transferência).' : '.') + '</div>'
+        : trabalho.origem === 'troca' ? '<div class="aviso info">Troca de etiqueta: <b>não lança produção</b>. ' + esc(dados.produtoNome) + ' · lote ' + esc(dados.lote) + ' · validade ' + S.fmtData(dados.validade) + ' ' + S.fmtHora(dados.validade) + (dados.porcoesPorEtq ? ' · <b>' + plural(dados.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta</b>' : '') + (dados.id ? ' · ligada à produção original (ao bipar, vale ' + (dados.porcoesPorEtq ? plural(dados.porcoesPorEtq, 'porção', 'porções') : 'o mesmo que a original') + ').' : '.') + '</div>'
         : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + (dados.porcoes ? ' → ' + plural(dados.porcoes, 'porção', 'porções') : '') + (dados.porcoesPorEtq ? ' · ' + dados.porcoesPorEtq + ' por etiqueta' : '') + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
       '<p class="dica" style="margin:0">' + (temBt() ? (BtPrinter.config().endereco ? 'Imprime direto na impressora Bluetooth <b>' + esc(BtPrinter.config().nome) + '</b>. <button class="lnk" style="min-height:0;padding:0 2px" data-a="trocarImp">Trocar</button>' : 'Na primeira vez, escolha a impressora Bluetooth (ela precisa estar pareada no celular).') + '</p>' + '<p class="dica" style="margin:0;display:none">' : '') + (viaPdf
         ? 'O app gera um PDF com uma etiqueta por página, já no tamanho ' + t.w + '×' + t.h + ' mm. Abra o PDF e imprima pelo app da sua impressora. <a href="#/ajustes">Como configurar</a>'

@@ -441,14 +441,15 @@ const Store = (() => {
   async function interpretarCodigo(txt) {
     const t = String(txt || '').trim();
     if (!t) return { tipo: 'vazio' };
-    const mId = t.match(/(?:^|\n)#([a-z0-9]{8,20})\s*$/i);
+    const mId = t.match(/(?:^|\n)#([a-z0-9]{8,20})(?:\/(\d{1,4}))?\s*$/i), porcQr = mId && mId[2] ? Number(mId[2]) : 0; // "/n": etiqueta de troca com outra quantidade de porções
     let l = mId ? await buscarLanc(mId[1]) : null;
     if (!l) { const mL = t.match(/Lote\s+(\S+)/i); if (mL) l = lancPorLote(mL[1]); }
     if (!l && !/\s/.test(t)) l = lancPorLote(t);
     if (l) {
       if (l.status === 'cancelado') return { tipo: 'erro', msg: 'Esta etiqueta foi cancelada (lote ' + l.lote + ').' };
-      return { tipo: 'etiqueta', chave: 'L:' + l.id, item: { tipo: 'etiqueta', lancId: l.id, produtoId: l.produtoId, produtoNome: l.produtoNome, lote: l.lote,
-        validade: l.validade, cons: l.cons, porcoesPorEtq: l.porcoesPorEtq || 0, unidade: 'etiqueta', codigo: '#' + l.id } };
+      const pe = porcQr || l.porcoesPorEtq || 0;
+      return { tipo: 'etiqueta', chave: 'L:' + l.id + (porcQr && porcQr !== l.porcoesPorEtq ? '/' + porcQr : ''), item: { tipo: 'etiqueta', lancId: l.id, produtoId: l.produtoId, produtoNome: l.produtoNome, lote: l.lote,
+        validade: l.validade, cons: l.cons, porcoesPorEtq: pe, unidade: 'etiqueta', codigo: '#' + l.id + (porcQr ? '/' + porcQr : '') } };
     }
     if (mId) return { tipo: 'erro', msg: 'Etiqueta não encontrada. Ela pode ter sido apagada.' };
     const p = produtoPorCodigo(t);

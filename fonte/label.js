@@ -33,10 +33,10 @@ const Label = (() => {
     // Curto de propósito: módulos maiores leem melhor em impressora térmica de 203 dpi.
     const S = Store;
     const nome = d.produtoNome.length > 24 ? d.produtoNome.slice(0, 24) : d.produtoNome;
-    return nome + '\nLote ' + d.lote + '\nVal ' + S.fmtData(d.validade, true) + ' ' + S.fmtHora(d.validade) + (d.id ? '\n#' + d.id : '');
+    return nome + '\nLote ' + d.lote + '\nVal ' + S.fmtData(d.validade, true) + ' ' + S.fmtHora(d.validade) + (d.id ? '\n#' + d.id + (d.porcoesQr ? '/' + d.porcoesQr : '') : '');
   }
   // Etiquetas pequenas: só o código do lançamento (QR pequeno, módulos grandes, lê fácil na transferência).
-  const qrCurto = (d) => (d.id ? '#' + d.id : 'Lote ' + d.lote);
+  const qrCurto = (d) => (d.id ? '#' + d.id + (d.porcoesQr ? '/' + d.porcoesQr : '') : 'Lote ' + d.lote);
 
   function cortar(ctx, txt, max) {
     if (ctx.measureText(txt).width <= max) return txt;
