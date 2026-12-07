@@ -25,7 +25,8 @@ async def main():
         await pg.screenshot(path='test/shots/pedidos-aba.png')
         await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(200)  # multiloja: o pedido é da loja em uso
         await pg.click('a[href="#/pedidos/novo"]'); await pg.wait_for_timeout(200)
-        await pg.fill('#pd-forn', 'Ceasa Hortifrúti'); await pg.select_option('#pd-loja', 'Casa Forte'); await pg.fill('#pd-num', '4521'); await pg.fill('#pd-obs', 'Verduras'); await pg.fill('#pd-prazo', '28/35 dias'); await pg.fill('#pd-valor', '1.250,90'); await pg.wait_for_timeout(100)
+        await pg.fill('#pd-forn', 'Ceasa Hortifrúti'); await pg.select_option('#pd-loja', 'Casa Forte'); await pg.fill('#pd-num', '4521'); await pg.fill('#pd-obs', 'Verduras'); await pg.fill('#pd-valor', '1.250,90'); await pg.click('[data-a=pdPrazo][data-v="28/35 dias"]'); await pg.wait_for_timeout(150)
+        check(await pg.input_value('#pd-prazo') == '28/35 dias' and await pg.input_value('#pd-valor') == '1250,90' and await pg.input_value('#pd-forn') == 'Ceasa Hortifrúti', 'botões de prazo preenchem o campo (sem perder o resto)')
         check('Vence ' in await pg.inner_text('#pd-venc'), 'prazo mostra os vencimentos no cadastro')
         await pg.set_input_files('#pd-arq', ['test/fix/romaneio.pdf', 'test/fix/foto.jpg']); await pg.wait_for_timeout(1500)
         body = await pg.inner_text('body')

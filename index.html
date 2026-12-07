@@ -178,7 +178,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'b5d5c1a0fc'; window.__VERSAO_EM = '2026-12-07T19:43:34Z';
+window.__VERSAO = '6ca15b4fd5'; window.__VERSAO_EM = '2026-12-07T19:48:47Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -3395,8 +3395,9 @@ const BtPrinter = (() => {
       '<div class="campo"><label class="lbl" for="pd-forn">Empresa que vai entregar</label><input id="pd-forn" class="inp" list="pd-forns" value="' + esc(p.fornecedor) + '" placeholder="Ex.: Ceasa, Atacadão, Laticínios X" autocomplete="off"><datalist id="pd-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
       '<div class="campo"><label class="lbl" for="pd-loja">Loja que recebe</label><select id="pd-loja" class="inp">' + S.lojas().filter((l) => S.lojas().length < 2 || S.norm(l.nome) === S.norm(p.loja || S.minhaLoja())).map((l) => '<option' + (S.norm(l.nome) === S.norm(p.loja) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="pd-dia">Dia da entrega</label><input id="pd-dia" type="date" class="inp" value="' + esc(p.dia) + '"></div>' +
-      '<div class="campo"><label class="lbl" for="pd-valor">Valor do romaneio (R$)</label><input id="pd-valor" class="inp" inputmode="decimal" value="' + (Number(p.valor) > 0 ? String(p.valor).replace('.', ',') : '') + '" placeholder="Ex.: 1.250,90" autocomplete="off" style="font-weight:700"></div>' +
-      '<div class="campo"><label class="lbl" for="pd-prazo">Prazo de pagamento</label><input id="pd-prazo" class="inp" list="pd-prazos" value="' + esc(p.prazo || '') + '" placeholder="Ex.: À vista, 28 dias, 28/35/42" autocomplete="off"><datalist id="pd-prazos">' + ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '45 dias', '28/35 dias', '28/35/42 dias', '30/60/90 dias'].map((x) => '<option value="' + x + '">').join('') + '</datalist>' +
+      '<div class="campo"><label class="lbl" for="pd-valor">Valor do romaneio (R$)</label><input id="pd-valor" class="inp" inputmode="decimal" value="' + (Number(p.valor) > 0 ? Number(p.valor).toFixed(2).replace('.', ',') : '') + '" placeholder="Ex.: 1.250,90" autocomplete="off" style="font-weight:700"></div>' +
+      '<div class="campo"><label class="lbl" for="pd-prazo">Prazo de pagamento</label><input id="pd-prazo" class="inp" value="' + esc(p.prazo || '') + '" placeholder="Toque numa opção ou escreva (ex.: 28/35/42)" autocomplete="off">' +
+        '<div class="chips" style="margin-top:6px">' + ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '45 dias', '28/35 dias', '28/35/42 dias', '30/60/90 dias'].map((x) => '<button type="button" class="chip" data-a="pdPrazo" data-v="' + x + '" aria-pressed="' + (S.norm(p.prazo || '') === S.norm(x)) + '" style="white-space:nowrap">' + x + '</button>').join('') + '</div>' +
         '<span class="dica" style="margin-top:4px" id="pd-venc">' + (vencimentosPed(p).length ? 'Vence ' + vencimentosPed(p).map((d) => S.fmtData(d, true)).join(', ') : 'Os dias contam a partir do dia da entrega.') + '</span></div>' +
       '<div class="campo"><label class="lbl" for="pd-num">Nº do pedido ou da nota (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
       '<div class="campo"><label class="lbl" for="pd-obs">O que vem / observação (opcional)</label><input id="pd-obs" class="inp" value="' + esc(p.obs) + '" placeholder="Ex.: hortifrúti da semana"></div>' +
@@ -3412,6 +3413,7 @@ const BtPrinter = (() => {
       foto: () => { lerCampos(); $('#pd-cam').click(); },
       tirarAnx: (b) => { lerCampos(); R.tirar.push(b.dataset.id); atualizar(); },
       tirarNovo: (b) => { lerCampos(); R.novos.splice(Number(b.dataset.i), 1); atualizar(); },
+      pdPrazo: (b) => { lerCampos(); p.prazo = b.dataset.v; atualizar(); },
       input: (el) => {
         if (el.id !== 'pd-prazo' && el.id !== 'pd-dia') return;
         const v = vencimentosPed({ prazo: $('#pd-prazo').value, dia: $('#pd-dia').value });
