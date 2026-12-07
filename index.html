@@ -3910,6 +3910,26 @@ const BtPrinter = (() => {
     return { movs, de, ate };
   }
 
+  // ===== Custo pela entrada de NF: a última "Entrada por NF" de cada item atualiza o custo do produto =====
+  function custosDaNf(movs) {
+    const ult = new Map();
+    movs.forEach((m) => { if (!(m.qtd > 0) || !(m.custo > 0) || !/(nf|nota)/i.test(m.motivo)) return; const k = nomeCusto(m.nome); const a = ult.get(k); if (!a || m.em > a.em) ult.set(k, m); });
+    const mud = [];
+    S.produtos().forEach((p) => {
+      const m = ult.get(nomeCusto(p.nome)); if (!m) return;
+      const fz = p.fiscal || {}; if (fz.custoNfEm && fz.custoNfEm >= m.em) return; // já tem custo de uma NF mais nova
+      const novo = Math.round(m.custo * 10000) / 10000, antes = Number(fz.custo) || 0;
+      S.salvarFiscalProduto(p.id, { custo: novo, custoFonte: 'NF de entrada (Saipos)', custoEm: new Date().toISOString(), custoNfEm: m.em, custoNfObs: (m.ident || '') + (m.obs ? ' · ' + m.obs : '') });
+      if (Math.abs(novo - antes) > 0.004) mud.push({ nome: p.nome, antes, novo, em: m.em, un: m.unidade });
+    });
+    return mud;
+  }
+  function mostrarCustosNf(mud) {
+    const R2 = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+    modal('<h3>Custo atualizado pelas NF de entrada</h3><p>' + plural(mud.length, 'produto teve', 'produtos tiveram') + ' o custo trocado pelo da última nota de entrada do relatório:</p><div class="lst" style="max-height:50vh;overflow:auto">' +
+      mud.map((x) => '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1">' + esc(x.nome) + '</span><span class="t2">NF de ' + S.fmtData(new Date(x.em), true) + '</span></span><span style="white-space:nowrap;text-align:right"><span class="dica">' + (x.antes ? R2(x.antes) : '—') + ' →</span><br><b style="color:' + (x.novo > x.antes ? '#B3261E' : 'var(--green)') + '">' + R2(x.novo) + (x.un ? '/' + esc(x.un.toLowerCase()) : '') + '</b></span></div>').join('') +
+      '</div><button class="btn" data-m="ok">Ok</button>', { ok: fecharModal });
+  }
   // ===== Estoque da loja (relatório de movimentações da Saipos + contagem) =====
   VIEWS.estoque = (rt) => {
     if (rt && rt.arg === 'contagem') return viewContagem();
@@ -3989,6 +4009,7 @@ const BtPrinter = (() => {
           '<button class="btn" data-m="ok">Importar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
           nao: fecharModal,
           ok: () => { const x = S.importarMovimentos(loja, r.movs, { de: r.de, ate: r.ate, arquivo: f.name }); fecharModal();
+            const nfs = S.ehAdmin ? custosDaNf(r.movs) : []; if (nfs.length) setTimeout(() => mostrarCustosNf(nfs), 300);
             toast(x.novas ? plural(x.novas, 'movimento importado', 'movimentos importados') + (x.puladas ? ' (' + x.puladas + ' já estavam)' : '') + '.' : 'Nada novo: esses movimentos já tinham sido importados.'); atualizar(); }
         });
       }

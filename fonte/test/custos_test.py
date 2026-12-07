@@ -31,6 +31,13 @@ async def main():
         outro = await pg.evaluate("Store.produtos().find(p => p.nome !== 'Arroz branco').id")
         await pg.fill(f'[data-custo="{outro}"]', '12,90'); await pg.press(f'[data-custo="{outro}"]', 'Tab'); await pg.wait_for_timeout(200)
         check(await pg.evaluate(f"Store.produto('{outro}').fiscal.custo") == 12.9, 'custo digitado fica salvo no produto')
+        # importar o relatório da Saipos atualiza o custo pela última NF de entrada
+        await pg.evaluate("Store.salvarProduto({ nome: 'Mussarela peça', categoria: Store.categorias()[0], dias: { r: 3, c: 0, a: 0 }, alergenicos: [], maisUsados: false, codigos: [], fiscal: { custo: 29.85 } })"); await pg.wait_for_timeout(200)
+        await ir(pg, '#/estoque'); await pg.set_input_files('#est-arq', 'test/fix/saipos_mov.xlsx'); await pg.wait_for_selector('.modal'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(800)
+        t = await pg.inner_text('.modal')
+        check('Custo atualizado pelas NF de entrada' in t and 'Mussarela peça' in t and 'R$ 24,95' in t, 'mostra o custo novo pela última NF (04/12: R$ 24,95)')
+        await pg.screenshot(path='test/shots/custo-nf.png')
+        check(await pg.evaluate("Store.produtos().find(p => p.nome === 'Mussarela peça').fiscal.custo") == 24.95, 'custo do produto atualizado')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)
