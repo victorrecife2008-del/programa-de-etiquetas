@@ -19,6 +19,7 @@
     camera: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/></svg>',
     share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
     nav: {
+      pedidos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6h13v10H1z"/><path d="M14 9h4l3 3v4h-7z"/><circle cx="5.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>',
       inicio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
       produtos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
       relatorio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/></svg>',
@@ -151,7 +152,7 @@
     return S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '';
   }
   function navHtml(aba) {
-    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
+    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['pedidos', 'Pedidos'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
     return '<div class="nav-in">' + it.map(([k, t]) =>
       '<a href="#/' + k + '"' + (k === aba ? ' aria-current="page"' : '') + '>' + I.nav[k] + t + '</a>').join('') + '</div>';
   }
@@ -202,7 +203,7 @@
     if (semBackup) html += '<div class="aviso warn" style="display:flex;gap:10px;align-items:center"><span style="flex:1">' + (cfg.ultimoBackup ? 'Hora do backup: o último foi em ' + S.fmtData(new Date(cfg.ultimoBackup)) + '.' : 'Você ainda não salvou um backup fora do celular.') + '</span><button class="btn peq" style="width:auto;padding:0 14px;flex:none" data-a="backupAgora">Salvar agora</button></div>';
     html += '<a class="card linha" href="#/ajustes" style="text-decoration:none;color:inherit;background:var(--green-bg);border-color:transparent"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1" style="color:var(--green-d)">' + esc(cfg.ajustes.impressora || 'Impressão por PDF') + '</span><span class="t2" style="color:var(--green-t)">Etiqueta padrão ' + tam + ' mm</span></span>' + I.seta + '</a>';
     { const ent = S.pedidos().filter((p) => p.dia === hoje), rec = ent.filter((p) => p.status === 'recebido' || p.status === 'problema').length;
-      html += '<a class="card linha" href="#/pedidos" style="text-decoration:none;color:inherit"><span style="color:var(--green)">' + I.nav.req + '</span><span class="tx"><span class="t1">Pedidos da semana</span><span class="t2">' +
+      html += '<a class="card linha" href="#/pedidos" style="text-decoration:none;color:inherit"><span style="color:var(--green)">' + I.nav.pedidos + '</span><span class="tx"><span class="t1">Pedidos da semana</span><span class="t2">' +
         (ent.length ? 'Entregas de hoje: ' + rec + ' de ' + ent.length + ' recebidas' : 'Nenhuma entrega marcada para hoje') + '</span></span>' + I.seta + '</a>'; }
     html += '<div class="grid3">' +
       '<div class="stat"><b>' + tot.etiquetas + '</b><span>impressas hoje</span></div>' +
@@ -658,7 +659,7 @@
     const abas = '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
       [['', 'Todas']].concat(S.lojas().map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = daSemana.filter((p) => (!v || S.norm(p.loja) === S.norm(v)) && !pedRecebido(p)).length;
         return '<button class="chip" role="tab" data-a="lojaP" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.pedLoja) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
-    let html = '<header class="hdr sub"><a class="voltar" href="#/inicio" aria-label="Voltar">' + I.voltar + '</a><h1>Pedidos da semana</h1></header><div class="sec">' +
+    let html = '<header class="hdr"><h1><span class="sup">Entregas de fornecedores</span>Pedidos da semana</h1></header><div class="sec">' +
       '<a class="btn" href="#/pedidos/novo">' + I.mais + 'Novo pedido</a>' +
       '<div class="card linha" style="padding:6px"><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="-1" aria-label="Semana anterior">‹</button>' +
       '<span class="tx" style="text-align:center"><span class="t1">' + (ui.pedSem === 0 ? 'Esta semana' : ui.pedSem === 1 ? 'Próxima semana' : ui.pedSem === -1 ? 'Semana passada' : 'Semana') + '</span><span class="t2">' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + ' · ' + rec + ' de ' + lista.length + ' recebidos</span></span>' +
@@ -678,7 +679,7 @@
       html += '</div>';
     });
     if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhum pedido ' + (ui.pedLoja ? 'para ' + esc(ui.pedLoja) + ' ' : '') + 'nesta semana. Toque em <b>Novo pedido</b> para cadastrar uma entrega.</div></div>';
-    return { html, aba: 'inicio', acoes: {
+    return { html, aba: 'pedidos', acoes: {
       sem: (b) => { ui.pedSem += Number(b.dataset.v); atualizar(); },
       lojaP: (b) => { ui.pedLoja = b.dataset.v; atualizar(); },
       receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); }
@@ -1346,7 +1347,6 @@
     let html = '<header class="hdr"><h1><span class="sup">Bipe o QR ou o código de barras</span>Requisições</h1></header><div class="sec">' +
       '<div class="grid2"><button class="btn" data-a="nova" data-v="requisicao">' + I.camera + 'Requisição</button><button class="btn" data-a="nova" data-v="retirada">' + I.camera + 'Retirada</button></div>' +
       '<a class="btn sec2" href="#/req/saipos">Sugestão pelo estoque (Saipos)</a>' +
-      '<a class="btn sec2" href="#/pedidos">' + I.nav.req + 'Pedidos de fornecedores da semana</a>' +
       '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos que estão saindo. No fim, envie a lista por WhatsApp ou e-mail.</p>' + abas + filtroDataHtml(ui.reqData, 'dataR') + '</div>';
     if (abertasL.length) html += '<div class="sec-t"><h2>Em andamento</h2></div><div class="sec"><div class="lst">' + abertasL.map(item).join('') + '</div></div>';
     if (feitas.length) html += '<div class="sec-t"><h2>Enviadas (60 dias)</h2></div><div class="sec"><div class="lst">' + feitas.slice(0, 50).map(item).join('') + '</div></div>';

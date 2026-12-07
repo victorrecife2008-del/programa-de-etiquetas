@@ -22,7 +22,7 @@ async def main():
         await pg.goto(URL); await pg.wait_for_selector('#l-email')
         await pg.fill('#l-email', await pg.evaluate('FirebaseSync.DONO')); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
         await pg.wait_for_selector('.nav')
-        check(await pg.locator('.nav a').count() == 6 and await pg.locator('.nav a:has-text("Requisição")').count() == 1, 'aba Requisição no menu')
+        check(await pg.locator('.nav a').count() == 7 and await pg.locator('.nav a:has-text("Requisição")').count() == 1, 'aba Requisição no menu')
         # uma produção para ter QR
         await pg.click('.lst-item:has-text("Frango desfiado")'); await pg.fill('#qtd','2'); await pg.fill('#porcoes','10'); await pg.fill('#por-etq','5'); await pg.fill('#etq-n','2')
         await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa'); await pg.click('[data-a=imprimir]')

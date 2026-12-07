@@ -36,7 +36,7 @@ async def main():
         # ---- Sprint 0/4: início
         await pg.wait_for_selector('text=Mais usados')
         check(await pg.locator('text=produtos de exemplo').count() == 1, 'início mostra aviso de exemplo')
-        check(await pg.locator('.nav a').count() == 6, 'menu com 5 abas')
+        check(await pg.locator('.nav a').count() == 7, 'menu com 7 abas')
         await pg.screenshot(path=SH/'1-inicio.png', full_page=True)
         # ---- Sprint 1: produtos
         await pg.click('.nav a:has-text("Produtos")')
@@ -107,11 +107,11 @@ async def main():
         await pg.wait_for_selector('#previa')
         await pg.screenshot(path=SH/'3-imprimir-60x40.png', full_page=True)
         for k in ['40x30','50x30','100x50']:
-            await pg.click(f'[data-a=tam][data-v="{k}"]')
+            await pg.select_option('[data-tam=tam]', f'{k}'); await pg.wait_for_timeout(250)
             await pg.screenshot(path=SH/f'3-imprimir-{k}.png', full_page=False)
         r = await pg.evaluate("(() => { const c = document.getElementById('previa'); return c.width / c.height; })()")
         check(abs(r - 2.0) < 0.02, f'prévia 100x50 na proporção certa ({r:.2f})')
-        await pg.click('[data-a=tam][data-v="60x40"]')
+        await pg.select_option('[data-tam=tam]', '60x40'); await pg.wait_for_timeout(250)
         await pg.click('[data-a=qset][data-v="5"]')
         check(await pg.locator('button:has-text("5 etiquetas")').count() == 1, 'atalho 5 etiquetas')
         await pg.click('[data-a=imprimir]')
@@ -221,7 +221,7 @@ async def main():
         await pg.fill('#qtd', '4'); await pg.click('[data-a=un][data-v="L"]'); await pg.fill('#porcoes', '16'); await pg.fill('#por-etq', '1')
         await pg.click('[data-a=conferir]')
         await pg.wait_for_selector('#previa')
-        await pg.click('[data-a=tam][data-v="60x40"]')
+        await pg.select_option('[data-tam=tam]', '60x40'); await pg.wait_for_timeout(250)
         await pg.screenshot(path=SH/'3c-imprimir-final.png')
         await pg.click('[data-a=imprimir]')
         if MODO in ('local', 'firebase'):
