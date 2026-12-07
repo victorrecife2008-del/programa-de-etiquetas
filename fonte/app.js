@@ -1937,7 +1937,8 @@
     if (botao) { botao.disabled = false; botao.textContent = 'Ver se tem atualização'; }
     if (!nova) { if (avisar) toast('Não consegui verificar agora. Confira a internet.'); return false; }
     if (!window.__VERSAO || nova === window.__VERSAO) { if (avisar) toast('Você já está na versão mais nova.'); return false; }
-    if (ehApk()) {
+    // APK novo abre o site direto (atualiza como o site); só o APK antigo, com as telas dentro dele, precisa baixar de novo
+    if (ehApk() && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
       modal('<h3>Tem versão nova do app</h3><p>Baixe o APK novo e instale por cima do atual. Os dados continuam (ficam guardados online).</p><button class="btn" data-m="baixar">Baixar o app novo</button><button class="btn sec2" data-m="nao">Depois</button>', {
         baixar: () => { fecharModal(); window.open(URL_APK, '_system'); }, nao: fecharModal });
       return true;
@@ -1948,9 +1949,12 @@
       try { for (const k of await caches.keys()) if (k.startsWith('etiquetas-')) await caches.delete(k); } catch (e) { /* ok */ }
       location.reload();
     };
-    if (avisar) aplicar();
+    // sem nada aberto (tela inicial e sem janela na frente), já atualiza sozinho
+    const livre = !document.querySelector('.modal-fundo') && /^(#\/inicio)?$/.test(location.hash) && !rascunho;
+    if (avisar || livre) aplicar();
     else {
-      const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
+      if (document.querySelector('.toast-versao')) return true;
+      const t = document.createElement('div'); t.className = 'toast toast-versao'; t.setAttribute('role', 'status');
       t.innerHTML = 'Versão nova do app. <button class="lnk" style="color:#9fd6b8;min-height:0;padding:0 4px">Atualizar</button>';
       t.querySelector('button').onclick = aplicar; document.body.appendChild(t);
     }
@@ -1958,7 +1962,8 @@
   }
   // confere sozinho uma vez ao abrir (e a cada 6 horas com o app aberto)
   setTimeout(() => verificarAtualizacao(null, false), 8000);
-  setInterval(() => verificarAtualizacao(null, false), 6 * 3600e3);
+  setInterval(() => verificarAtualizacao(null, false), 5 * 60e3);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') verificarAtualizacao(null, false); });
   VIEWS.inventario = (r) => viewInventario(r.q.get('etapa'), r.q.get('ver'));
   function viewInventario(etapa, ver) {
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);

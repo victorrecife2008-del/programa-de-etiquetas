@@ -19,7 +19,7 @@
     if (window.__app) window.__app.atualizar();
   });
   window.addEventListener('appinstalled', () => { pedido = null; if (window.__app) window.__app.atualizar(); });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.Capacitor) {
+  if ('serviceWorker' in navigator && location.protocol !== 'file:' && !(window.Capacitor && /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').then((reg) => {
         reg.addEventListener('updatefound', () => {

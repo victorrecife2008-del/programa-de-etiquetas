@@ -2,6 +2,16 @@
   "appId": "br.com.etiquetasproducao.app",
   "appName": "Inventory management",
   "webDir": "www",
-  "server": { "androidScheme": "https" },
-  "android": { "allowMixedContent": false, "backgroundColor": "#F6F5F1" }
+  "server": {
+    "androidScheme": "https",
+    "url": "https://victorrecife2008-del.github.io/programa-de-etiquetas/",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "victorrecife2008-del.github.io"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#F6F5F1"
+  }
 }
