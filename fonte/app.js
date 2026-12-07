@@ -2912,7 +2912,7 @@
     const padrao = p ? p.dias[R.cons] : 0;
     let html = '<header class="hdr sub"><a class="voltar" href="#/inicio" aria-label="Voltar">' + I.voltar + '</a><h1>' + (R.soTroca ? 'Troca de etiqueta' : 'Nova etiqueta') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Tipo"><button data-a="tipoEtq" data-v="prod" aria-pressed="' + !R.soTroca + '">Produção nova</button><button data-a="tipoEtq" data-v="troca" aria-pressed="' + !!R.soTroca + '">Só troca de etiqueta</button></div>' +
-      (R.soTroca ? '<div class="aviso info">Troca de etiqueta: <b>não lança produção</b> no relatório, no estoque nem no custo. Use a data de manipulação da etiqueta antiga para a validade continuar a mesma.</div>' : '') +
+      (R.soTroca ? '<div class="aviso info">Troca de etiqueta: <b>só substitui</b> a etiqueta de uma produção já lançada. Não lança produção no relatório, no estoque nem no custo. A etiqueta nova sai igual à original (mesma manipulação, validade e porções) e, ao bipar, vale o mesmo que ela.</div>' : '') +
       '<div class="campo"><span class="lbl">Produto</span><button class="inp' + (e.produto ? ' erro' : '') + '" data-a="escolher" style="display:flex;align-items:center;justify-content:space-between;text-align:left;font-weight:600;height:52px">' +
       (p ? esc(p.nome) : '<span style="color:var(--quiet);font-weight:400">Escolher produto</span>') + I.baixo + '</button>' + err('produto') + '</div>';
     if (p) {
@@ -2921,10 +2921,6 @@
       html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Dias de validade</span><span class="t2">' + esc(d.ajustes.temp[R.cons]) + ' · padrão ' + plural(padrao, 'dia', 'dias') + '</span></span>' +
         '<div class="step"><button data-a="dias" data-d="-1" aria-label="Menos um dia">−</button><span class="v">' + plural(R.dias, 'dia', 'dias') + '</span><button data-a="dias" data-d="1" aria-label="Mais um dia">+</button></div></div>';
       if (R.dias !== padrao) html += '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--warn);margin-top:-6px">Prazo personalizado só nesta etiqueta<button class="lnk" data-a="padrao">Usar padrão</button></div>';
-      if (R.soTroca) {
-        const lo = new Date(manip.getTime() - manip.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-        html += '<div class="campo"><label class="lbl" for="manip">Manipulação (da etiqueta antiga)</label><input id="manip" type="datetime-local" class="inp' + (e.manipulacao ? ' erro' : '') + '" value="' + lo + '">' + err('manipulacao') + '</div>';
-      }
       html += '<div class="grid2"><div class="campo"><span class="lbl">Manipulação</span><div class="card box-val"><span class="a" style="font-weight:600">' + S.fmtData(manip) + '</span><span class="b" style="color:var(--quiet)">' + S.fmtHora(manip) + ' · <button class="lnk" style="padding:0;min-height:0;font-size:13px" data-a="agora">agora</button></span></div></div>' +
         '<div class="campo"><span class="lbl">Validade</span><div class="box-val" style="background:var(--warn-bg);border:1px solid var(--warn-line)"><span class="a" style="color:var(--warn)">' + S.fmtData(val) + '</span><span class="b" style="color:var(--warn-t)">' + S.fmtHora(val) + ' · calculada</span></div></div></div>';
     }
@@ -2933,7 +2929,9 @@
       '<div class="campo"><label class="lbl" for="resp">Responsável</label><input id="resp" class="inp' + (e.responsavel ? ' erro' : '') + '" value="' + esc(R.responsavel) + '" list="lista-resp" autocomplete="off" maxlength="30"><datalist id="lista-resp">' + resps.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>' + err('responsavel') + '</div></div>';
     if (R.soTroca && p) {
       const o = loteOriginal(R);
-      html += '<div class="dica" id="lote-orig" style="margin-top:-6px">' + (o ? 'Lote encontrado: produção de ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + (o.manipulacao !== R.manipulacao || o.dias !== R.dias || o.cons !== R.cons ? ' · <button class="lnk" data-a="usarOrig" style="min-height:0;padding:0">usar a mesma manipulação e validade</button>' : ' · mesma manipulação e validade ✓') : 'Escreva o lote da etiqueta antiga. Se for de uma produção do app, ele traz a manipulação e a validade.') + '</div>';
+      if (o) aplicarOrig(R, o);
+      html += '<div id="lote-orig" style="margin-top:-6px">' + (o ? '<div class="aviso ok" style="background:var(--soft2);border-left:4px solid var(--green)">✓ Produção original encontrada: <b>' + esc(o.produtoNome) + '</b> · lote ' + esc(o.lote) + '<br>Manipulação ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + ' · validade ' + S.fmtData(new Date(o.validade)) + ' · ' + (o.porcoesPorEtq ? plural(o.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta' : 'sem porções por etiqueta') + '</div>'
+        : '<span class="dica">' + (R._buscando ? 'Procurando o lote…' : R.lote ? 'Lote não encontrado para ' + esc(p.nome) + '. Confira o lote da etiqueta antiga.' : 'Escreva o lote da etiqueta antiga.') + '</span>') + '</div>';
     }
     const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
     if (!R.soTroca) html += '<div class="grid2"><div class="campo"><label class="lbl" for="qtd">Peso transformado <span class="req">*</span></label>' +
@@ -2952,7 +2950,7 @@
         ins.map((i) => '<option value="' + i.id + '"' + (R.insumoId === i.id ? ' selected' : '') + '>' + esc(i.nome) + (Number((i.fiscal || {}).custo) > 0 ? ' · R$ ' + Number(i.fiscal.custo).toFixed(2).replace('.', ',') + '/' + esc(R.unidade) : ' · sem custo') + '</option>').join('') + '</select>' +
         '<div class="dica" id="custo-porc" style="margin-top:4px">' + custoPorcHtml() + '</div></div>';
     }
-    html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta ' + (R.soTroca ? '<span class="dica" style="display:inline">(opcional)</span>' : '<span class="req">*</span>') + '</label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
+    html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta ' + (R.soTroca ? '<span class="dica" style="display:inline">(opcional)</span>' : '<span class="req">*</span>') + '</label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric"' + (R.soTroca ? ' readonly title="Igual à etiqueta original"' : '') + ' value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
       '<div id="sug-etq">' + sugestaoEtq() + '</div></div>';
     html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">Quantas vão sair na impressora</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><input class="v" id="etq-n" type="text" inputmode="numeric" aria-label="Quantidade de etiquetas" value="' + R.etiquetas + '" style="width:52px;min-width:0;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);color:inherit;font-family:inherit"><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
     html += '</div><div class="rodape-fixo"><button class="btn" data-a="conferir">Conferir e imprimir</button></div>';
@@ -2984,7 +2982,7 @@
         usarSug: (b) => { R.etiquetas = Number(b.dataset.n); delete R.erros.etiquetas; atualizar(); },
         etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
-          if (el.id === 'lote') { R.lote = el.value; delete e.lote; if (R.soTroca) { atualizar(); return; } }
+          if (el.id === 'lote') { R.lote = el.value; delete e.lote; if (R.soTroca) { procurarLote(R); atualizar(); return; } }
           if (el.id === 'resp') { R.responsavel = el.value; delete e.responsavel; }
           if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; atualizarRendimento(); }
           if (el.id === 'pronto') { R.pesoPronto = el.value; const pe = $('#perda'); if (pe) pe.innerHTML = perdaHtml(); }
@@ -3008,6 +3006,7 @@
         },
         conferir: () => {
           R.erros = S.validarRascunho(R);
+          if (R.soTroca) { const o = loteOriginal(R); if (o) aplicarOrig(R, o); else R.erros.lote = 'Lote não encontrado: a troca só substitui etiquetas de uma produção lançada no app.'; }
           if (Object.keys(R.erros).length) { atualizar(); toast('Falta preencher: ' + Object.keys(R.erros).length + (Object.keys(R.erros).length === 1 ? ' campo.' : ' campos.')); const el = $('.erro'); if (el) el.focus(); return; }
           trabalho = { origem: R.soTroca ? 'troca' : 'nova', qtd: R.etiquetas };
           ir('#/imprimir');
@@ -3050,6 +3049,18 @@
   }
 
   // Troca de etiqueta: produção original do mesmo produto e lote (para o QR e para usar a mesma manipulação)
+  // troca: a etiqueta nova copia tudo o que vale ao bipar (manipulação, validade, porções por etiqueta)
+  function aplicarOrig(R, o) {
+    R.manipulacao = o.manipulacao; R.cons = o.cons; R.dias = o.dias; R.unidade = o.unidade || R.unidade;
+    R.porcoesPorEtq = o.porcoesPorEtq ? String(o.porcoesPorEtq) : ''; R.responsavel = R.responsavel || o.responsavel;
+  }
+  let buscaLoteT = null;
+  function procurarLote(R) {
+    clearTimeout(buscaLoteT);
+    if (loteOriginal(R) || !R.lote) return;
+    R._buscando = true;
+    buscaLoteT = setTimeout(async () => { const lt = R.lote; await S.buscarLote(lt, R.produtoId); if (R.lote === lt) { R._buscando = false; atualizar(); } }, 500);
+  }
   function loteOriginal(R) {
     const lt = S.norm((R && R.lote) || ''); if (!lt) return null;
     return S.lancs().filter((l) => l.produtoId === R.produtoId && S.norm(l.lote) === lt && l.status !== 'cancelado').sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)))[0] || null;

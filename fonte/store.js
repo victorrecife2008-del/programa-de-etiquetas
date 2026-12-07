@@ -421,6 +421,21 @@ const Store = (() => {
     try { const d = await rdb.doc('lancamentos/' + id).get(); if (d.exists) { const l = completar(Object.assign(clone(d.data()), { id })); mem.lanc.set(id, l); return l; } } catch (e) { /* sem rede */ }
     return null;
   }
+  // Procura a produção de um lote (para a troca de etiqueta), também fora dos 30 dias carregados
+  async function buscarLote(lote, produtoId) {
+    const lt = String(lote || '').trim(); if (!lt) return null;
+    const mesmo = (l) => l.status !== 'cancelado' && (!produtoId || l.produtoId === produtoId) && norm(l.lote) === norm(lt);
+    const naMem = Array.from(mem.lanc.values()).filter(mesmo).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)))[0];
+    if (naMem || modo !== 'nuvem') return naMem || null;
+    try {
+      const qs = (!perfil || perfil.papel === 'admin') ? [rdb.collection('lancamentos').where('lote', '==', lt)] : lojasPermitidas().map((L) => rdb.collection('lancamentos').where('loja', '==', L).where('lote', '==', lt));
+      const res = [];
+      for (const q of qs) (await q.get()).docs.forEach((d) => res.push(completar(Object.assign(clone(d.data()), { id: d.id }))));
+      const l = res.filter(mesmo).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)))[0] || null;
+      if (l) mem.lanc.set(l.id, l);
+      return l;
+    } catch (e) { return null; }
+  }
   const lancPorLote = (lote) => Array.from(mem.lanc.values()).find((l) => norm(l.lote) === norm(lote) && l.status !== 'cancelado') || null;
   // Lê o texto de um código: etiqueta do app (QR com #id ou "Lote X") ou código de barras de insumo.
   async function interpretarCodigo(txt) {
@@ -1205,7 +1220,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, estoqueNoDia, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, estoqueNoDia, buscarLote, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
