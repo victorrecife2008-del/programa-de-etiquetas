@@ -508,14 +508,16 @@
   function estqSaida(t) {
     t.estq = t.estq || {};
     if (t.estq.origem && t.estq.origem.movs && t.estq.origem.movs.length && !t.estq.origem.desfeita) return;
-    const r = S.baixaEstoque(t.origem, t.itens.map((i) => linhaEstq(i, qtdItem(i))), 'Transferência ' + t.numero, 'para ' + t.destino);
-    t.estq.origem = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram, semEstoque: !!r.semEstoque };
+    const r = S.baixaEstoque(t.origem, t.itens.map((i) => linhaEstq(i, qtdItem(i))), 'Transferência ' + t.numero, 'para ' + t.destino, true);
+    t.estq.origem = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram, semEstoque: !!r.semEstoque, itens: r.itens || {}, criados: r.criados || [] };
   }
   function estqEntrada(t) {
     t.estq = t.estq || {};
     if (t.estq.destino && t.estq.destino.movs && t.estq.destino.movs.length && !t.estq.destino.desfeita) return;
     const rc = t.recebidos || {};
-    const linhas = t.itens.map((i) => linhaEstq(i, rc[i.chave] || 0)).concat((t.extras || []).map((i) => linhaEstq(i, i.qtd || 0))).filter((l) => l.qtd > 0);
+    const daOrigem = (t.estq.origem && !t.estq.origem.desfeita && t.estq.origem.itens) || {};
+    const linhas = t.itens.map((i) => linhaEstq(i, rc[i.chave] || 0)).concat((t.extras || []).map((i) => linhaEstq(i, i.qtd || 0))).filter((l) => l.qtd > 0)
+      .map((l) => Object.assign(l, { modelo: daOrigem[S.norm(l.nome) + '|' + S.unEst(l.unidade)] || null }));
     const r = S.entradaEstoque(t.destino, linhas, 'Transferência ' + t.numero, 'de ' + t.origem);
     t.estq.destino = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram };
   }
@@ -525,7 +527,7 @@
   }
   function estqHtml(t) {
     const e = t.estq || {}, o = e.origem, d = e.destino; if (!o && !d) return '';
-    const parte = (x, loja, verbo) => !x ? '' : x.semEstoque ? '<br>' + esc(loja) + ': sem estoque no sistema (não baixou)' : '<br><b>' + verbo + ' ' + esc(loja) + ':</b> ' + plural(x.feitos || 0, 'item', 'itens') + (x.desfeita ? ' (desfeito)' : '') + (x.faltaram && x.faltaram.length ? ' · não achou: ' + x.faltaram.map(esc).join(', ') : '');
+    const parte = (x, loja, verbo) => !x ? '' : x.semEstoque ? '<br>' + esc(loja) + ': sem estoque no sistema (não baixou)' : '<br><b>' + verbo + ' ' + esc(loja) + ':</b> ' + plural(x.feitos || 0, 'item', 'itens') + (x.desfeita ? ' (desfeito)' : '') + (x.faltaram && x.faltaram.length ? ' · não achou: ' + x.faltaram.map(esc).join(', ') : '') + (x.criados && x.criados.length ? ' · cadastrado agora (estava sem cadastro, saldo ficou negativo): ' + x.criados.map(esc).join(', ') : '');
     const alerta = (o && (o.semEstoque || (o.faltaram || []).length)) || (d && (d.faltaram || []).length);
     return '<div class="aviso ' + (alerta ? 'warn' : 'ok') + '" style="font-size:14px"><b>Estoque</b>' + parte(o, t.origem, 'Saiu de') + parte(d, t.destino, 'Entrou em') + '</div>';
   }

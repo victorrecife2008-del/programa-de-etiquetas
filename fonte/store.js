@@ -576,30 +576,43 @@ const Store = (() => {
     return doc.itens.find((i) => i.id === alvo && ok(i)) || doc.itens.find((i) => (i.id.startsWith(alvo) || alvo.startsWith(i.id)) && ok(i)) || null;
   }
   // linhas: [{ nome, qtd, unidade }] → saídas no estoque da loja. Devolve { movs: [ids], feitos: [nomes], faltaram: [nomes] }
-  function baixaEstoque(loja, linhas, motivo, obs) {
+  // criar: (transferência) se a loja ainda não tem o item, cria com o nome do produto e deixa o saldo negativo,
+  // para a saída e a entrada na outra loja ficarem sempre iguais
+  function baixaEstoque(loja, linhas, motivo, obs, criar) {
     if (!estoqueRel(loja)) return { movs: [], feitos: [], faltaram: linhas.map((l) => l.nome), semEstoque: true };
-    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [];
+    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [], itens = {}, criados = [];
     linhas.forEach((l) => {
-      const it = acharItemEstoque(doc, l.nome, l.unidade);
+      let it = acharItemEstoque(doc, l.nome, l.unidade);
+      if (!it && criar && Number(l.qtd) > 0 && l.nome) {
+        const id = idItemEst(l.nome);
+        if (!doc.itens.some((i) => i.id === id)) {
+          const p = mem.produtos.find((x) => idItemEst(x.nome) === id);
+          it = { id, nome: String(l.nome).trim().toUpperCase(), grupo: p ? String(p.categoria || '').toUpperCase() : '', unidade: unEst(l.unidade) || 'UN', atual: 0, minimo: 0, custo: p && p.fiscal ? Number(p.fiscal.custo) || 0 : 0, controla: true };
+          doc.itens.push(it); criados.push(it.nome);
+        }
+      }
       if (!it || !(Number(l.qtd) > 0)) { faltaram.push(l.nome); return; }
       it.atual = r4((Number(it.atual) || 0) - Number(l.qtd));
       movs.push(registrarMov(doc, it, 'saida', -Number(l.qtd), motivo, obs)); feitos.push(it.nome);
+      // o item exato que saiu (para entrar igual na outra loja)
+      itens[norm(l.nome) + '|' + unEst(l.unidade)] = { nome: it.nome, unidade: it.unidade || '', grupo: it.grupo || '', custo: Number(it.custo) || 0 };
     });
     if (movs.length) salvarEstoqueRel(loja, doc);
-    return { movs, feitos, faltaram };
+    return { movs, feitos, faltaram, itens, criados };
   }
   // linhas: [{ nome, qtd, unidade }] → entradas no estoque da loja (cria o item se a loja ainda não tem)
   function entradaEstoque(loja, linhas, motivo, obs) {
     const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [];
     linhas.forEach((l) => {
       if (!(Number(l.qtd) > 0) || !l.nome) return;
-      let it = acharItemEstoque(doc, l.nome, l.unidade);
+      const mo = l.modelo; // transferência: o item tem de ser o mesmo da loja de origem (nome, unidade e grupo)
+      let it = mo ? (doc.itens.find((i) => i.id === idItemEst(mo.nome) && (!mo.unidade || !i.unidade || unEst(i.unidade) === unEst(mo.unidade))) || null) : acharItemEstoque(doc, l.nome, l.unidade);
       if (!it) {
-        const id = idItemEst(l.nome);
-        if (doc.itens.some((i) => i.id === id)) { faltaram.push(l.nome); return; } // existe com outra unidade
-        it = { id, nome: String(l.nome).trim().toUpperCase(), grupo: l.grupo || '', unidade: unEst(l.unidade) || 'UN', atual: 0, minimo: 0, custo: 0, controla: true, contadoEm: new Date().toISOString() };
+        const nome = mo ? mo.nome : l.nome, id = idItemEst(nome);
+        if (doc.itens.some((i) => i.id === id)) { faltaram.push(l.nome + (mo ? ' (aqui está com outra unidade)' : '')); return; } // existe com outra unidade
+        it = { id, nome: String(nome).trim().toUpperCase(), grupo: (mo ? mo.grupo : l.grupo) || '', unidade: unEst(mo ? mo.unidade : l.unidade) || 'UN', atual: 0, minimo: 0, custo: mo ? Number(mo.custo) || 0 : 0, controla: true, contadoEm: new Date().toISOString() };
         doc.itens.push(it);
-      }
+      } else if (mo) { if (!it.grupo && mo.grupo) it.grupo = mo.grupo; if (!(Number(it.custo) > 0) && mo.custo) it.custo = mo.custo; }
       it.atual = r4((Number(it.atual) || 0) + Number(l.qtd));
       movs.push(registrarMov(doc, it, 'entrada', Number(l.qtd), motivo, obs)); feitos.push(it.nome);
     });
@@ -1251,7 +1264,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,

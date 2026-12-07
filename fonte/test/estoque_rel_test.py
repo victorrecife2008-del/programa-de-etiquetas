@@ -141,6 +141,29 @@ async def main():
         await pg.screenshot(path='test/shots/transf-estoque.png', full_page=True)
         await pg.click('[data-a=editarConf]'); await pg.wait_for_timeout(400)
         check(await pg.evaluate("Store.estoqueLojas().find(x => x.lojaNome === 'Casa Forte').itens.find(i => i.id === 'guarana-1l').atual") == 0, 'reabrir a conferência desfaz a entrada')
+        # o item que entra no destino é sempre o mesmo da origem (nome, unidade, grupo, custo), mesmo se lá existir um parecido
+        await pg.evaluate("Store.entradaEstoque('Casa Forte', [{ nome: 'MUSSARELA PEÇA FATIADA', qtd: 3, unidade: 'KG' }], 'Teste', '')")
+        await pg.evaluate("Store.estoqueLojas().find(x => x.lojaNome === 'Casa Forte').itens.filter(i => i.id === 'mussarela-peca').length")
+        await pg.evaluate("(() => { const d = Store.estoqueLojas().find(x => x.lojaNome === 'Casa Forte'); })()")
+        await pg.evaluate("""firebase.firestore().doc('transferencias/tf2').set({ numero: 'T-F2', dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Olinda', status: 'separando', recebidos: {}, extras: [],
+          itens: [{ chave: 'm', tipo: 'lista', produtoNome: 'Mussarela', unidade: 'kg', qtd: 1 }] })"""); await pg.wait_for_timeout(300)
+        await pg.evaluate("Store.entradaEstoque('Olinda', [{ nome: 'MUSSARELA PEÇA FATIADA', qtd: 3, unidade: 'KG' }], 'Teste', '')")
+        await ir(pg, '#/transf/tf2'); await pg.click('[data-a=enviar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
+        await pg.click('[data-a=conferir]'); await pg.wait_for_timeout(200); await pg.click('[data-a=todosOk]'); await pg.wait_for_timeout(200)
+        await pg.click('[data-a=concluir]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(500)
+        orig = await pg.evaluate("(() => { const t = Store.transferencia('tf2'); return t.estq.origem.itens; })()")
+        ol = await pg.evaluate("Object.fromEntries(Store.estoqueLojas().find(x => x.lojaNome === 'Olinda').itens.map(i => [i.nome, [i.atual, i.unidade, i.grupo]]))")
+        bv = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'mussarela-peca')")
+        nome_o = list(orig.values())[0]['nome'] if orig else None
+        await pg.evaluate("""firebase.firestore().doc('transferencias/tf3').set({ numero: 'T-F3', dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Olinda', status: 'separando', recebidos: {}, extras: [],
+          itens: [{ chave: 'b', tipo: 'lista', produtoNome: 'Pote de teste zz', unidade: 'un', qtd: 2 }] })"""); await pg.wait_for_timeout(300)
+        await ir(pg, '#/transf/tf3'); await pg.click('[data-a=enviar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
+        await pg.click('[data-a=conferir]'); await pg.wait_for_timeout(200); await pg.click('[data-a=todosOk]'); await pg.wait_for_timeout(200)
+        await pg.click('[data-a=concluir]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(500)
+        b_o = await pg.evaluate("(Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'pote-de-teste-zz') || {}).atual")
+        b_d = await pg.evaluate("(Store.estoqueLojas().find(x => x.lojaNome === 'Olinda').itens.find(i => i.id === 'pote-de-teste-zz') || {}).atual")
+        check(b_o == -2 and b_d == 2, f'item sem cadastro na origem: cria lá (saldo -2) e entra igual no destino (+2) ({b_o} / {b_d})')
+        check(nome_o and ol.get(nome_o) == [1, bv['unidade'], bv['grupo']] and ol.get('MUSSARELA PEÇA FATIADA', [0])[0] == 3, f'destino recebe o mesmo item da origem ({nome_o}) e não mexe no parecido: {ol}')
         # conferir produção: sai o insumo bruto (kg) e entram as porções
         m0 = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'mussarela-peca').atual")
         p0 = await pg.evaluate("(Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'mussarela-grande-porcao') || { atual: 0 }).atual")
