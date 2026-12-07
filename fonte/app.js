@@ -1840,27 +1840,51 @@
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
     if (ui.movData == null) ui.movData = '7';
     if (ui.movTipo == null) ui.movTipo = '';
+    if (ui.movCat == null) ui.movCat = '';
+    if (ui.movItem == null) ui.movItem = '';
     const porData = filtroData(ui.movData);
-    const lista = ((doc && doc.manuais) || []).map((m) => Object.assign({}, m, { dia: S.diaKey(new Date(m.em)) })).filter(porData).filter((m) => !ui.movTipo || m.tipo === ui.movTipo);
+    // categoria do item: grupo do estoque (Saipos) ou a categoria do produto com o mesmo nome
+    const itens = new Map(((doc && doc.itens) || []).map((i) => [S.norm(i.nome), i])), prods = new Map(S.produtos().map((p) => [S.norm(p.nome), p]));
+    const catDe = (nome) => { const it = itens.get(S.norm(nome)), p = prods.get(S.norm(nome)); return String((it && it.grupo) || (p && p.categoria) || 'Sem categoria').trim().toUpperCase(); };
+    const todos = ((doc && doc.manuais) || []).map((m) => Object.assign({}, m, { dia: S.diaKey(new Date(m.em)), cat: catDe(m.nome) }));
+    const cats = Array.from(new Set(todos.map((m) => m.cat))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    if (ui.movCat && !cats.includes(ui.movCat)) ui.movCat = '';
+    const bi = S.norm(ui.movItem);
+    const lista = todos.filter(porData).filter((m) => !ui.movTipo || m.tipo === ui.movTipo).filter((m) => !ui.movCat || m.cat === ui.movCat).filter((m) => !bi || S.norm(m.nome).includes(bi));
+    const nomesItens = Array.from(new Set(todos.filter((m) => !ui.movCat || m.cat === ui.movCat).map((m) => m.nome))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    // um item só no filtro: resumo de entradas, saídas e saldo
+    const umItem = Array.from(new Set(lista.map((m) => S.norm(m.nome))));
+    let resumo = '';
+    if (bi && umItem.length === 1) {
+      const ent = lista.filter((m) => !m.estornado && m.qtd > 0).reduce((a, m) => a + m.qtd, 0), sai = lista.filter((m) => !m.estornado && m.qtd < 0).reduce((a, m) => a - m.qtd, 0);
+      const it = itens.get(umItem[0]), un = (it && it.unidade) || (lista[0] && lista[0].unidade) || '';
+      resumo = '<div class="grid3"><div class="stat ok"><b>+' + fmtQ(ent, un) + '</b><span>entradas</span></div><div class="stat"><b style="color:#9A3412">−' + fmtQ(sai, un) + '</b><span>saídas</span></div><div class="stat"><b>' + (it ? fmtQ(Number(it.atual) || 0, un) : '—') + '</b><span>saldo atual</span></div></div>';
+    }
     const chip = (v, t) => '<button class="chip" data-a="movT" data-v="' + v + '" aria-pressed="' + (ui.movTipo === v) + '" style="white-space:nowrap">' + t + '</button>';
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Movimentações · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todas') + chip('entrada', 'Entradas') + chip('saida', 'Saídas') + chip('ajuste', 'Ajustes') + chip('estorno', 'Estornos') + '</div>' +
-      filtroDataHtml(ui.movData, 'movD') + (lista.length ? '<button class="btn sec2 peq" data-a="movPlan">' + I.pdf + 'Baixar planilha</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
+      filtroDataHtml(ui.movData, 'movD') +
+      '<div class="grid2"><div class="campo"><label class="lbl" for="mov-cat">Categoria</label><select id="mov-cat" class="inp"><option value="">Todas as categorias</option>' + cats.map((c) => '<option' + (ui.movCat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
+      '<div class="campo"><label class="lbl" for="mov-item">Item</label><input id="mov-item" class="inp" type="search" list="mov-itens" placeholder="Todos os itens" value="' + esc(ui.movItem) + '" autocomplete="off"><datalist id="mov-itens">' + nomesItens.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist></div></div>' +
+      ((ui.movCat || ui.movItem) ? '<div style="display:flex;justify-content:space-between;align-items:center"><span class="dica" style="margin:0">' + plural(lista.length, 'movimentação', 'movimentações') + ' no filtro</span><button class="lnk" data-a="movLimpar" style="min-height:0;padding:0">Limpar filtros</button></div>' : '') + resumo +
+      (lista.length ? '<button class="btn sec2 peq" data-a="movPlan">' + I.pdf + 'Baixar planilha</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
     html += lista.length ? lista.map((m) => { const d = new Date(m.em), cor = m.qtd > 0 ? 'var(--green)' : m.qtd < 0 ? '#9A3412' : 'var(--quiet)';
       return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:4px' + (m.estornado ? ';opacity:.55' : '') + '"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(m.nome) + '</b><b style="color:' + cor + ';white-space:nowrap">' + (m.qtd > 0 ? '+' : m.qtd < 0 ? '−' : '') + fmtQ(Math.abs(m.qtd), m.unidade) + '</b></span>' +
-        '<span class="dica" style="margin:0">' + TIT_MOV[m.tipo] + (m.motivo ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (m.por ? ' · ' + esc(m.por) : '') + ' · saldo ficou ' + fmtQ(m.saldo, m.unidade) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
+        '<span class="dica" style="margin:0">' + esc(m.cat) + ' · ' + TIT_MOV[m.tipo] + (m.motivo ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (m.por ? ' · ' + esc(m.por) : '') + ' · saldo ficou ' + fmtQ(m.saldo, m.unidade) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
         (S.ehAdmin && !m.estornado && m.tipo !== 'estorno' ? '<button class="lnk perigo" data-a="estornar" data-v="' + esc(m.id) + '" style="align-self:flex-start;min-height:0;padding:2px 0">Desfazer</button>' : '') + '</div>'; }).join('')
       : '<div class="vazio">Nenhuma movimentação nesse filtro.</div>';
     html += '</div></div>';
     return { html, semNav: true, acoes: {
       movT: (b) => { ui.movTipo = b.dataset.v; atualizar(); },
       movD: (b) => { ui.movData = b.dataset.v; atualizar(); },
-      change: (el) => { if (el.dataset.dia === 'movD') { ui.movData = el.value || '7'; atualizar(); } },
+      movLimpar: () => { ui.movCat = ''; ui.movItem = ''; atualizar(); },
+      input: (el) => { if (el.id === 'mov-item') { ui.movItem = el.value; atualizar(); } },
+      change: (el) => { if (el.dataset.dia === 'movD') { ui.movData = el.value || '7'; atualizar(); } if (el.id === 'mov-cat') { ui.movCat = el.value; ui.movItem = ''; atualizar(); } },
       estornar: (b) => { const m = lista.find((x) => x.id === b.dataset.v); if (!m) return;
         modal('<h3>Desfazer esta movimentação?</h3><p>' + esc(m.nome) + ' · ' + TIT_MOV[m.tipo] + ' ' + (m.qtd >= 0 ? '+' : '−') + fmtQ(Math.abs(m.qtd), m.unidade) + '. O saldo volta e fica registrado o estorno.</p><button class="btn perigo" data-m="sim">Desfazer</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.estornarMov(loja, m.id); fecharModal(); toast('Movimentação desfeita.'); atualizar(); } }); },
       movPlan: async () => {
         const q = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"', n = (x) => String(Number(x) || 0).replace('.', ',');
-        const rows = [['Data', 'Hora', 'Loja', 'Tipo', 'Item', 'Quantidade', 'Unidade', 'Saldo depois', 'Motivo', 'Observação', 'Quem', 'Estornada']].concat(lista.map((m) => { const d = new Date(m.em); return [S.fmtData(d), S.fmtHora(d), loja, TIT_MOV[m.tipo], m.nome, n(m.qtd), m.unidade, n(m.saldo), m.motivo, m.obs, m.por, m.estornado ? 'sim' : '']; }));
+        const rows = [['Data', 'Hora', 'Loja', 'Tipo', 'Categoria', 'Item', 'Quantidade', 'Unidade', 'Saldo depois', 'Motivo', 'Observação', 'Quem', 'Estornada']].concat(lista.map((m) => { const d = new Date(m.em); return [S.fmtData(d), S.fmtHora(d), loja, TIT_MOV[m.tipo], m.cat, m.nome, n(m.qtd), m.unidade, n(m.saldo), m.motivo, m.obs, m.por, m.estornado ? 'sim' : '']; }));
         const r = await salvarArquivo('movimentacoes-estoque-' + nomeArquivo(loja) + '-' + S.diaKey(new Date()) + '.csv', '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n'));
         if (r === 'ok') toast('Planilha salva.');
       }
