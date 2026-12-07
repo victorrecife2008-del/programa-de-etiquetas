@@ -1053,7 +1053,7 @@ const Store = (() => {
   const doDia = (k) => lancs().filter((l) => l.dia === k).sort((a, b) => b.manipulacao.localeCompare(a.manipulacao));
   const diaCarregado = (k) => modo !== 'nuvem' || mem.diasCarregados.has(k);
   // Cozimento: peso cru (transformado) → peso pronto. Perda positiva = encolheu; negativa = rendeu mais (ex.: arroz)
-  const ehCozimento = (p) => !!p && (p.cozimento === true || (p.cozimento === undefined && /cozid|refogad|assad|desfiad|frit|grelhad|cozinh|ensopad|braseado|caramelizad/i.test(norm(p.nome))));
+  const ehCozimento = (p) => !!p && (p.cozimento === true || (p.cozimento === undefined && !ehInsumoBruto(p) && /cozid|refogad|assad|desfiad|frit|grelhad|cozinh|ensopad|braseado|caramelizad/i.test(norm(p.nome))));
   function perdaDe(cru, pronto) { const q = Math.round((cru - pronto) * 1000) / 1000; return { qtd: q, pct: cru > 0 ? Math.round(q / cru * 1000) / 10 : 0 }; }
   function totais(lista) {
     const v = lista.filter((l) => l.status !== 'cancelado');

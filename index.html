@@ -178,7 +178,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'e2b88a971c'; window.__VERSAO_EM = '2026-12-07T15:26:09Z';
+window.__VERSAO = 'dcb5f895c1'; window.__VERSAO_EM = '2026-12-07T15:27:45Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1491,7 +1491,7 @@ const Store = (() => {
   const doDia = (k) => lancs().filter((l) => l.dia === k).sort((a, b) => b.manipulacao.localeCompare(a.manipulacao));
   const diaCarregado = (k) => modo !== 'nuvem' || mem.diasCarregados.has(k);
   // Cozimento: peso cru (transformado) → peso pronto. Perda positiva = encolheu; negativa = rendeu mais (ex.: arroz)
-  const ehCozimento = (p) => !!p && (p.cozimento === true || (p.cozimento === undefined && /cozid|refogad|assad|desfiad|frit|grelhad|cozinh|ensopad|braseado|caramelizad/i.test(norm(p.nome))));
+  const ehCozimento = (p) => !!p && (p.cozimento === true || (p.cozimento === undefined && !ehInsumoBruto(p) && /cozid|refogad|assad|desfiad|frit|grelhad|cozinh|ensopad|braseado|caramelizad/i.test(norm(p.nome))));
   function perdaDe(cru, pronto) { const q = Math.round((cru - pronto) * 1000) / 1000; return { qtd: q, pct: cru > 0 ? Math.round(q / cru * 1000) / 10 : 0 }; }
   function totais(lista) {
     const v = lista.filter((l) => l.status !== 'cancelado');
