@@ -1173,6 +1173,95 @@
     fiscalLoja: (b) => editarFiscalLoja(Number(b.dataset.i))
   };
 
+  // ===== Romaneio de entrega da transferência (A4, para imprimir e levar junto com a mercadoria) =====
+  function romaneioCanvas(t) {
+    const K = 5, W = 210, H = 297, M = 12, paginas = [];
+    let c, ctx, y;
+    const mm = (v) => v * K;
+    const f = (peso, tam) => { ctx.font = peso + ' ' + mm(tam).toFixed(1) + 'px "DM Sans", Arial, sans-serif'; };
+    const cortar = (txt, max) => { txt = String(txt == null ? '' : txt); if (ctx.measureText(txt).width <= mm(max)) return txt; while (txt.length > 1 && ctx.measureText(txt + '…').width > mm(max)) txt = txt.slice(0, -1); return txt + '…'; };
+    const caixa = (x, yy, w, h) => { ctx.strokeStyle = '#000'; ctx.lineWidth = mm(0.25); ctx.strokeRect(mm(x), mm(yy), mm(w), mm(h)); };
+    const novaPagina = () => {
+      c = document.createElement('canvas'); c.width = mm(W); c.height = mm(H);
+      ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.fillStyle = '#000';
+      paginas.push(c); y = M;
+      if (paginas.length > 1) { f('400', 2.8); ctx.fillStyle = '#555'; ctx.fillText('Romaneio ' + t.numero + ' · ' + t.origem + ' → ' + t.destino + ' (continuação)', mm(M), mm(y + 3)); ctx.fillStyle = '#000'; y += 8; }
+    };
+    const loja = (nome) => { const l = S.lojaPorNome(nome) || {}, fz = l.fiscal || {}; return { nome: nome || '—', razao: fz.razao || '', cnpj: l.cnpj || '', ie: fz.ie || '', end: [fz.logradouro && (fz.logradouro + (fz.numero ? ', ' + fz.numero : '') + (fz.complemento ? ' ' + fz.complemento : '')), fz.bairro, fz.municipio && (fz.municipio + (fz.uf ? '/' + fz.uf : ''))].filter(Boolean).join(' · ') }; };
+    novaPagina();
+    // cabeçalho
+    f('700', 7); ctx.fillText('ROMANEIO DE ENTREGA', mm(M), mm(y + 7));
+    ctx.textAlign = 'right'; f('700', 5); ctx.fillText(t.numero, mm(W - M), mm(y + 6));
+    f('400', 2.8); ctx.fillText('Emitido em ' + S.fmtData(new Date()) + ' ' + S.fmtHora(new Date()), mm(W - M), mm(y + 11)); ctx.textAlign = 'left';
+    f('400', 3); ctx.fillStyle = '#333'; ctx.fillText('Transferência entre lojas · documento interno, não substitui a nota fiscal', mm(M), mm(y + 12)); ctx.fillStyle = '#000'; y += 17;
+    // remetente / destinatário
+    const bw = (W - 2 * M - 4) / 2;
+    [[loja(t.origem), 'REMETENTE (SAI DE)', M], [loja(t.destino), 'DESTINATÁRIO (VAI PARA)', M + bw + 4]].forEach(([l, rot, x]) => {
+      caixa(x, y, bw, 27);
+      f('700', 2.5); ctx.fillStyle = '#555'; ctx.fillText(rot, mm(x + 2.5), mm(y + 4.5)); ctx.fillStyle = '#000';
+      f('700', 4.2); ctx.fillText(cortar(l.nome, bw - 5), mm(x + 2.5), mm(y + 10.5));
+      f('400', 2.7);
+      [l.razao, (l.cnpj ? 'CNPJ ' + l.cnpj : '') + (l.ie ? '   IE ' + l.ie : ''), l.end].filter(Boolean).slice(0, 3).forEach((tx, k) => ctx.fillText(cortar(tx, bw - 5), mm(x + 2.5), mm(y + 15.5 + k * 4)));
+    });
+    y += 31;
+    // dados da transferência
+    const d = new Date(t.criadoEm), n = t.nfe || {};
+    const info = [['Separado em', S.fmtData(d) + ' ' + S.fmtHora(d)], ['Separado por', t.criadoPor || '—'], ['Saída', t.enviadaEm ? S.fmtData(new Date(t.enviadaEm)) + ' ' + S.fmtHora(new Date(t.enviadaEm)) : '—'],
+      ['Nota fiscal', n.status === 'autorizado' ? 'NF-e nº ' + n.numero + (n.serie ? ' série ' + n.serie : '') : 'ainda não emitida']];
+    const iw = (W - 2 * M) / 4;
+    caixa(M, y, W - 2 * M, 11);
+    info.forEach(([r, v], k) => { f('700', 2.4); ctx.fillStyle = '#555'; ctx.fillText(r.toUpperCase(), mm(M + 2.5 + k * iw), mm(y + 4.2)); ctx.fillStyle = '#000'; f('400', 3.1); ctx.fillText(cortar(v, iw - 4), mm(M + 2.5 + k * iw), mm(y + 8.8)); });
+    y += 15;
+    // itens
+    const linhasV = linhasNota(t), valorDe = (i) => { const k = linhasV.find((l) => (l.produtoId && l.produtoId === i.produtoId) || S.norm(l.descricao) === S.norm(i.produtoNome)); return k ? S.num(k.valor) : 0; };
+    const cols = [['#', 9, true], ['Produto', 62], ['Lote / validade / detalhe', 52], ['Quantidade', 26, true], ['Conferido', 37]];
+    const cab = () => {
+      ctx.fillStyle = '#eee'; ctx.fillRect(mm(M), mm(y), mm(W - 2 * M), mm(6.5)); ctx.fillStyle = '#000';
+      f('700', 2.7); let x = M;
+      cols.forEach((col) => { ctx.textAlign = col[2] ? 'right' : 'left'; ctx.fillText(col[0], mm(col[2] ? x + col[1] - 1.5 : x + 1.5), mm(y + 4.4)); x += col[1]; });
+      ctx.textAlign = 'left'; y += 6.5;
+    };
+    cab();
+    let valor = 0, etq = 0, porc = 0;
+    t.itens.forEach((i, k) => {
+      if (y + 7 > H - M - 50) { novaPagina(); cab(); }
+      const q = qtdItem(i); if (i.tipo === 'etiqueta') { etq += q; porc += q * (i.porcoesPorEtq || 0); } valor += q * valorDe(i);
+      let x = M; f('400', 2.9);
+      [String(k + 1), i.produtoNome, descrItem(i), unItem(i, q), ''].forEach((tx, j) => { const col = cols[j]; ctx.textAlign = col[2] ? 'right' : 'left'; ctx.fillText(cortar(tx, col[1] - 3), mm(col[2] ? x + col[1] - 1.5 : x + 1.5), mm(y + 4.6)); x += col[1]; });
+      ctx.textAlign = 'left';
+      ctx.strokeStyle = '#000'; ctx.lineWidth = mm(0.2); ctx.strokeRect(mm(M + 9 + 62 + 52 + 26 + 3), mm(y + 1.2), mm(4.5), mm(4.5)); // quadradinho p/ marcar
+      ctx.fillStyle = '#bbb'; ctx.fillRect(mm(M), mm(y + 6.8), mm(W - 2 * M), 1); ctx.fillStyle = '#000';
+      y += 7;
+    });
+    y += 3;
+    f('700', 3.4);
+    ctx.fillText(plural(t.itens.length, 'item', 'itens') + (etq ? '   ·   ' + plural(etq, 'etiqueta', 'etiquetas') : '') + (porc ? '   ·   ' + plural(porc, 'porção', 'porções') : '') + (valor > 0 ? '   ·   valor estimado R$ ' + valor.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') : ''), mm(M), mm(y + 3));
+    y += 8;
+    // observação e assinaturas
+    if (y > H - M - 48) novaPagina();
+    caixa(M, y, W - 2 * M, 14); f('700', 2.4); ctx.fillStyle = '#555'; ctx.fillText('OBSERVAÇÕES', mm(M + 2.5), mm(y + 4.2)); ctx.fillStyle = '#000';
+    if (t.obs) { f('400', 3); ctx.fillText(cortar(t.obs, W - 2 * M - 6), mm(M + 2.5), mm(y + 9.5)); }
+    y += 20;
+    const sw = (W - 2 * M - 8) / 3;
+    [['Separado / conferido por', t.criadoPor || ''], ['Entregador / motorista', ''], ['Recebido por (nome, data e hora)', '']].forEach(([r, nome], k) => {
+      const x = M + k * (sw + 4);
+      ctx.fillStyle = '#000'; ctx.fillRect(mm(x), mm(y + 14), mm(sw), mm(0.25));
+      f('400', 2.7); ctx.fillText(r, mm(x), mm(y + 18)); if (nome) { f('400', 3); ctx.fillText(cortar(nome, sw), mm(x), mm(y + 12)); }
+    });
+    paginas.forEach((pc, i) => {
+      const cx = pc.getContext('2d'); cx.font = '400 ' + mm(2.4) + 'px "DM Sans", Arial, sans-serif'; cx.fillStyle = '#555';
+      cx.fillText('Romaneio ' + t.numero + ' · gerado em ' + S.fmtData(new Date()) + ' ' + S.fmtHora(new Date()) + ' · página ' + (i + 1) + ' de ' + paginas.length, mm(M), mm(H - M + 2));
+    });
+    return paginas;
+  }
+  async function romaneioPdf(t, botao) {
+    if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
+    const pags = romaneioCanvas(t);
+    const bytes = Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.9);
+    const r = await salvarArquivo('romaneio-' + nomeArquivo(t.numero + '-' + t.destino) + '.pdf', bytes);
+    if (botao) atualizar();
+    if (r === 'ok') toast('Romaneio salvo em PDF.'); else if (r === 'recusado') toast('PDF não salvo.');
+  }
   function viewTransf(id) {
     const t = S.transferencia(id);
     if (!t) { setTimeout(() => ir('#/transf'), 0); return { html: '', semNav: true }; }
@@ -1236,12 +1325,12 @@
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="enviar"' + (t.itens.length ? '' : ' disabled') + '>Finalizar separação e enviar</button>' +
         '<button class="lnk" data-a="planilha">Baixar planilha</button>' + (S.ehAdmin || !t.itens.length ? '<button class="lnk perigo" data-a="excluir">Excluir transferência</button>' : '') + '</div>';
     } else if (t.status === 'enviada' && !emConf) {
-      html += '<button class="btn" data-a="conferir">✓ Conferir recebimento</button><button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+      html += '<button class="btn" data-a="conferir">✓ Conferir recebimento</button><button class="btn sec2" data-a="romaneio">' + I.pdf + 'Romaneio de entrega (PDF)</button><button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
         '<button class="btn sec2" data-a="reabrir">Editar itens enviados</button></div>';
     } else if (emConf) {
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="concluir">Concluir recebimento</button><button class="lnk" data-a="pausar">Continuar depois</button></div>';
     } else {
-      html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button><button class="btn sec2" data-a="editarConf">Editar conferência</button></div>';
+      html += '<button class="btn sec2" data-a="romaneio">' + I.pdf + 'Romaneio de entrega (PDF)</button><button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button><button class="btn sec2" data-a="editarConf">Editar conferência</button></div>';
     }
     const ler = (txt) => (emConf ? lerNaConferencia(t, txt) : lerNaSeparacao(t, txt));
     return { html, semNav: true, acoes: {
@@ -1268,6 +1357,7 @@
         plan: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); baixarPlanilhaTransf(t); atualizar(); },
         nao: fecharModal }),
       planilha: () => baixarPlanilhaTransf(t),
+      romaneio: (b) => romaneioPdf(t, b),
       ...acoesNfe(t),
       usarLista: () => modal('<h3>Usar a lista como enviado?</h3><p>Os ' + plural(t.pedido.length, 'item', 'itens') + ' da lista entram como enviados, com as quantidades dela. Itens já bipados continuam.</p><button class="btn" data-m="sim">Usar a lista</button><button class="lnk" data-m="nao">Cancelar</button>', {
         sim: () => {
