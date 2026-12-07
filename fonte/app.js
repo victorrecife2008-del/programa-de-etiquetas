@@ -858,16 +858,22 @@
     totalItensPed(p);
   }
   const n2 = (v) => (Number(v) || 0) ? String(Math.round(Number(v) * 10000) / 10000).replace('.', ',') : '';
+  // Itens no mesmo formato da planilha: QUANT COMP. | PRODUTO | PREÇO UND/KG | PREÇO TOTAL
   function itensPedidoHtml(p) {
     const its = p.itens || [];
+    const grade = 'display:grid;grid-template-columns:64px minmax(0,1fr) 84px 78px;gap:4px;align-items:center';
+    const cab = (t, al) => '<span style="font-size:11px;font-weight:700;color:var(--quiet);text-align:' + (al || 'center') + ';line-height:1.1">' + t + '</span>';
     return '<div class="sec-t" style="padding:6px 0 0"><h2>Itens do pedido</h2><span class="dica">' + (its.length ? plural(its.length, 'item', 'itens') : 'opcional') + '</span></div>' +
-      its.map((it, i) => '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:15px">' + esc(it.nome) + '</b><button type="button" class="lnk perigo" data-a="piTirar" data-i="' + i + '" style="min-height:0;padding:0 4px" aria-label="Tirar ' + esc(it.nome) + '">Tirar</button></span>' +
-        '<div style="display:grid;grid-template-columns:1fr 64px 1fr;gap:6px;align-items:end"><label style="font-size:12px;color:var(--quiet)">Quantidade<input class="inp" data-pi-qtd="' + i + '" inputmode="decimal" value="' + n2(it.qtd) + '" style="height:42px;font-weight:700"></label>' +
-        '<label style="font-size:12px;color:var(--quiet)">Unid.<input class="inp" data-pi-un="' + i + '" value="' + esc(it.unidade || 'UN') + '" maxlength="5" style="height:42px;text-transform:uppercase;padding:0 6px;text-align:center"></label>' +
-        '<label style="font-size:12px;color:var(--quiet)">Preço unit. (R$)<input class="inp" data-pi-preco="' + i + '" inputmode="decimal" value="' + n2(it.preco) + '" style="height:42px"></label></div>' +
-        '<span class="dica" style="margin:0;text-align:right">Subtotal <b id="pi-sub-' + i + '">' + (valorPedTxt({ valor: it.qtd * it.preco }) || '—') + '</b></span></div>').join('') +
-      '<button type="button" class="btn sec2" data-a="piAdd">' + I.mais + 'Adicionar produto</button>' +
-      (its.length ? '<div class="card linha"><span class="tx"><span class="t1">Total do pedido</span></span><b id="pi-total">' + (valorPedTxt({ valor: p.valor }) || 'R$ 0,00') + '</b></div>' : '');
+      (its.length ? '<div class="card" style="padding:8px;display:flex;flex-direction:column;gap:6px">' +
+        '<div style="' + grade + ';padding:0 2px 4px;border-bottom:1px solid var(--line)">' + cab('QUANT COMP.') + cab('PRODUTO', 'left') + cab('PREÇO UND/ KG') + cab('PREÇO TOTAL') + '</div>' +
+        its.map((it, i) => '<div style="' + grade + ';padding:2px;border-bottom:1px solid var(--soft2, #eee)">' +
+          '<div style="display:flex;flex-direction:column;gap:3px"><input class="inp" data-pi-qtd="' + i + '" inputmode="decimal" value="' + n2(it.qtd) + '" aria-label="Quantidade de ' + esc(it.nome) + '" style="height:40px;font-weight:700;text-align:center;padding:0 4px;color:#0070C0">' +
+            '<input class="inp" data-pi-un="' + i + '" value="' + esc(it.unidade || 'UN') + '" maxlength="5" aria-label="Unidade" style="height:26px;font-size:12px;text-transform:uppercase;text-align:center;padding:0 2px"></div>' +
+          '<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:13px;font-weight:600;line-height:1.2;word-break:break-word">' + esc(it.nome) + '</span><button type="button" class="lnk perigo" data-a="piTirar" data-i="' + i + '" style="min-height:0;padding:0;font-size:12px;align-self:flex-start">Tirar</button></div>' +
+          '<input class="inp" data-pi-preco="' + i + '" inputmode="decimal" value="' + n2(it.preco) + '" placeholder="0,00" aria-label="Preço por unidade ou kg de ' + esc(it.nome) + '" style="height:40px;text-align:right;padding:0 6px;color:#C00000;font-weight:600">' +
+          '<b id="pi-sub-' + i + '" style="text-align:right;font-size:13px;color:#C00000">' + (valorPedTxt({ valor: it.qtd * it.preco }) || '—') + '</b></div>').join('') +
+        '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 2px 0"><b style="color:#C00000">TOTAL DO PEDIDO</b><b id="pi-total" style="color:#C00000;font-size:17px">' + (valorPedTxt({ valor: p.valor }) || 'R$ 0,00') + '</b></div></div>' : '') +
+      '<button type="button" class="btn sec2" data-a="piAdd">' + I.mais + 'Adicionar produto</button>';
   }
   function escolherProdutoPedido(p) {
     const lista = (q) => { const b = S.norm(q); const ps = S.produtos().filter((x) => !b || S.norm(x.nome).includes(b) || S.norm(x.categoria).includes(b)).slice(0, 80);

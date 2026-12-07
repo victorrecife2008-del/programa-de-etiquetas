@@ -29,6 +29,7 @@ async def main():
         await pg.fill('[data-pi-qtd="0"]', '4'); await pg.fill('[data-pi-qtd="1"]', '10'); await pg.fill('[data-pi-preco="1"]', '3,20'); await pg.wait_for_timeout(150)
         t = await pg.inner_text('#pi-total')
         check(t == 'R$ 82,00' and await pg.input_value('#pd-valor') == '82,00', f'total do pedido = 4×12,50 + 10×3,20 ({t})')
+        await pg.screenshot(path='test/shots/pedido-form.png', full_page=True)
         await pg.click('[data-a=pdPrazo][data-v="28 dias"]'); await pg.wait_for_timeout(150)
         check(await pg.input_value('[data-pi-qtd="0"]') == '4', 'itens não se perdem ao tocar no prazo')
         await pg.click('[data-a=salvar]'); await pg.wait_for_timeout(500)
