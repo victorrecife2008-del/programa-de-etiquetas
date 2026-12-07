@@ -178,7 +178,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'f82299d75d'; window.__VERSAO_EM = '2026-12-07T20:01:09Z';
+window.__VERSAO = '4c3f408fcf'; window.__VERSAO_EM = '2026-12-07T20:16:18Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1346,6 +1346,28 @@ const Store = (() => {
     emitir('dados');
     return escrever('pedidos/' + id, corpo);
   }
+  // Número sequencial do pedido de compra (um contador só para todas as lojas, no banco)
+  const maiorSeq = () => Array.from(mem.pedidos.values()).reduce((a, p) => Math.max(a, Number(p.seq) || 0), 0);
+  async function proximoNumeroPedido() {
+    if (modo === 'nuvem' && rdb) {
+      try {
+        const ref = rdb.doc('config/contadores');
+        return await rdb.runTransaction(async (tx) => { const d = await tx.get(ref); const n = Math.max(Number((d.exists && d.data().pedido) || 0), maiorSeq()) + 1; tx.set(ref, { pedido: n }, { merge: true }); return n; });
+      } catch (e) { /* sem internet: segue pelo maior número conhecido */ }
+    }
+    return maiorSeq() + 1;
+  }
+  // Pedidos antigos sem número: numera na ordem em que foram cadastrados (feito uma vez, por um administrador)
+  let numerando = false;
+  async function numerarPedidosAntigos() {
+    if (numerando || modo !== 'nuvem' || !(!perfil || perfil.papel === 'admin')) return 0;
+    const sem = Array.from(mem.pedidos.values()).filter((p) => !p.seq).sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+    if (!sem.length) return 0;
+    numerando = true;
+    try { for (const p of sem) { p.seq = await proximoNumeroPedido(); salvarPedido(p); } } finally { numerando = false; }
+    return sem.length;
+  }
+  const numPedido = (p) => p && p.seq ? String(p.seq).padStart(4, '0') : '';
   function novoPedido(dados) {
     const agora = new Date();
     return Object.assign({ id: uid(), criadoEm: agora.toISOString(), criadoPor: perfil ? perfil.nome : '', fornecedor: '', loja: minhaLoja(), dia: diaKey(agora),
@@ -1667,7 +1689,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, estoqueNoDia, buscarLote, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
@@ -3294,6 +3316,7 @@ const BtPrinter = (() => {
   }
   function viewListaPedidos() {
     if (ui.pedSem == null) ui.pedSem = 0;
+    if (S.ehAdmin && !ui.pedNumerou) { ui.pedNumerou = true; setTimeout(() => S.numerarPedidosAntigos().then((n) => { if (n) { toast(plural(n, 'pedido antigo ganhou número', 'pedidos antigos ganharam número') + '.'); atualizar(); } }), 1500); }
     if (ui.pedAba === 'conf') return viewPedidosConferidos();
     if (ui.pedLoja == null || S.lojas().length > 1) ui.pedLoja = ''; // multiloja: só os pedidos da loja em uso
     const ini = S.addDias(inicioSemana(new Date()), 7 * ui.pedSem), dias = Array.from({ length: 7 }, (_, i) => S.diaKey(S.addDias(ini, i)));
@@ -3316,7 +3339,7 @@ const BtPrinter = (() => {
       html += '<div class="sec-t"><h2>' + fmtDia(k) + (k === hoje ? ' · hoje' : '') + '</h2><span class="dica">' + plural(doDia.length, 'pedido', 'pedidos') + '</span></div><div class="sec" style="padding-top:0">';
       doDia.forEach((p) => {
         const ok = pedRecebido(p);
-        html += '<div class="card linha" style="gap:10px"><a href="#/pedidos/' + p.id + '" class="tx" style="color:inherit;text-decoration:none;min-width:0"><span class="t1">' + esc(p.fornecedor || 'Sem empresa') + '</span>' +
+        html += '<div class="card linha" style="gap:10px"><a href="#/pedidos/' + p.id + '" class="tx" style="color:inherit;text-decoration:none;min-width:0"><span class="t1">' + (p.seq ? '<span style="color:var(--quiet);font-weight:600">nº ' + S.numPedido(p) + '</span> ' : '') + esc(p.fornecedor || 'Sem empresa') + '</span>' + +
           '<span class="t2">' + esc(p.loja || '—') + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · ' + I.pdf.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' romaneio' : ' · sem romaneio') + '</span>' +
           (p.valor || p.prazo ? '<span class="t2">' + [valorPedTxt(p) ? '<b style="color:var(--ink,inherit)">' + valorPedTxt(p) + '</b>' : '', p.prazo ? prazoPedTxt(p) : ''].filter(Boolean).join(' · ') + '</span>' : '') +
           '<span class="t2">' + statusPedTxt(p) + '</span></a>' +
@@ -3338,7 +3361,7 @@ const BtPrinter = (() => {
       lojaP: (b) => { ui.pedLoja = b.dataset.v; atualizar(); },
       receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); },
       wppPend: () => {
-        const li = (p) => '• ' + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' + (p.numero ? ' nº ' + p.numero : '') + (valorPedTxt(p) ? ' · ' + valorPedTxt(p) : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
+        const li = (p) => '• ' + (p.seq ? 'nº ' + S.numPedido(p) + ' ' : '') + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' + (p.numero ? ' nº ' + p.numero : '') + (valorPedTxt(p) ? ' · ' + valorPedTxt(p) : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
         const txt = '*Pedidos da semana ' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + (ui.pedLoja ? ' · ' + ui.pedLoja : '') + '*\n\n' +
           (pend.length ? '*Não entregues (' + pend.length + '):*\n' + pend.map(li).join('\n') + '\n\n' : 'Todos entregues ✓\n\n') +
           (prob.length ? '*Com problema (' + prob.length + '):*\n' + prob.map(li).join('\n') : '');
@@ -3369,7 +3392,7 @@ const BtPrinter = (() => {
     todos.forEach(({ p, dia }) => {
       if (dia !== atual) { if (atual) html += '</div>'; atual = dia; html += '<div class="sec-t"><h2>' + fmtDia(dia) + (dia === hoje ? ' · hoje' : '') + '</h2></div><div class="sec" style="padding-top:0">'; }
       html += '<a class="card" href="#/pedidos/' + p.id + '" style="display:flex;flex-direction:column;gap:3px;padding:10px 14px;color:inherit;text-decoration:none;border-left:4px solid ' + (p.status === 'problema' ? '#B3261E' : 'var(--green)') + '">' +
-        '<span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(p.fornecedor || 'Sem empresa') + '</b>' + (valorPedTxt(p) ? '<b style="white-space:nowrap">' + valorPedTxt(p) + '</b>' : '') + '</span>' +
+        '<span style="display:flex;justify-content:space-between;gap:8px"><b>' + (p.seq ? '<span style="color:var(--quiet)">nº ' + S.numPedido(p) + '</span> ' : '') + esc(p.fornecedor || 'Sem empresa') + '</b>' + (valorPedTxt(p) ? '<b style="white-space:nowrap">' + valorPedTxt(p) + '</b>' : '') + '</span>' +
         '<span class="dica" style="margin:0">' + esc(p.loja || '—') + ' · entrega ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · romaneio' : '') + '</span>' +
         (p.prazo ? '<span class="dica" style="margin:0">' + prazoPedTxt(p) + '</span>' : '') +
         '<span style="font-size:13px">' + statusPedTxt(p) + '</span>' + (p.obsRecebimento ? '<span class="dica" style="margin:0">' + esc(p.obsRecebimento) + '</span>' : '') + '</a>';
@@ -3427,10 +3450,10 @@ const BtPrinter = (() => {
     const R = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     const loja = S.lojaPorNome ? S.lojaPorNome(p.loja) : null;
     nova();
-    f('700', 7); ctx.fillText('Pedido de compra', mm(M), mm(y + 6)); y += 11;
+    f('700', 7); ctx.fillText('Pedido de compra' + (p.seq ? ' nº ' + S.numPedido(p) : ''), mm(M), mm(y + 6)); y += 11;
     f('400', 3.2); ctx.fillStyle = '#333';
     ctx.fillText([cfg.ajustes.nome, p.loja ? 'Loja ' + p.loja : '', loja && loja.cnpj ? 'CNPJ ' + loja.cnpj : ''].filter(Boolean).join(' · '), mm(M), mm(y + 3)); y += 6;
-    ctx.fillText('Emitido em ' + S.fmtData(new Date()) + ' ' + S.fmtHora(new Date()) + (S.perfil ? ' por ' + S.perfil.nome : '') + (p.numero ? ' · Nº ' + p.numero : ''), mm(M), mm(y + 3)); y += 9; ctx.fillStyle = '#000';
+    ctx.fillText('Emitido em ' + S.fmtData(new Date()) + ' ' + S.fmtHora(new Date()) + (S.perfil ? ' por ' + S.perfil.nome : '') + (p.numero ? ' · Ref. do fornecedor ' + p.numero : ''), mm(M), mm(y + 3)); y += 9; ctx.fillStyle = '#000';
     const caixa = (rot, val, x, w) => { f('400', 2.8); ctx.fillStyle = '#555'; ctx.fillText(rot, mm(x), mm(y + 3)); ctx.fillStyle = '#000'; f('700', 4); ctx.fillText(cortar(val, w - 2), mm(x), mm(y + 8.5)); };
     caixa('Fornecedor', p.fornecedor || '—', M, 95); caixa('Entrega', p.dia ? S.fmtData(S.deKey(p.dia)) : '—', M + 100, 45); caixa('Total', R(p.valor), M + 145, 40); y += 14;
     const vs = vencimentosPed(p);
@@ -3451,7 +3474,7 @@ const BtPrinter = (() => {
     return paginas;
   }
   const pdfPedido = (p) => { const pags = pedidoCanvas(p); return Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.9); };
-  const textoPedido = (p) => 'Pedido de compra' + (S.config().ajustes.nome ? ' — ' + S.config().ajustes.nome : '') + '\nFornecedor: ' + (p.fornecedor || '') + '\nLoja: ' + (p.loja || '') + '\nEntrega: ' + (p.dia ? S.fmtData(S.deKey(p.dia)) : '') + '\n\n' +
+  const textoPedido = (p) => 'Pedido de compra' + (p.seq ? ' nº ' + S.numPedido(p) : '') + (S.config().ajustes.nome ? ' — ' + S.config().ajustes.nome : '') + '\nFornecedor: ' + (p.fornecedor || '') + '\nLoja: ' + (p.loja || '') + '\nEntrega: ' + (p.dia ? S.fmtData(S.deKey(p.dia)) : '') + '\n\n' +
     (p.itens || []).map((i) => '• ' + i.nome + ': ' + S.fmtNum(i.qtd || 0) + ' ' + (i.unidade || 'UN') + ' × ' + valorPedTxt({ valor: i.preco }) + ' = ' + valorPedTxt({ valor: i.qtd * i.preco })).join('\n') +
     '\n\nTotal: ' + (valorPedTxt({ valor: p.valor }) || 'R$ 0,00') + (p.prazo ? '\nPrazo: ' + p.prazo + (vencimentosPed(p).length ? ' (vence ' + vencimentosPed(p).map((d) => S.fmtData(d, true)).join(', ') + ')' : '') : '');
   function viewFormPedido(id) {
@@ -3463,7 +3486,7 @@ const BtPrinter = (() => {
     const R = ui.pedRasc, p = R.p;
     const anexos = (p.anexos || []).filter((a) => !R.tirar.includes(a.id));
     const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-    let html = '<header class="hdr sub"><a class="voltar" href="' + (id ? '#/pedidos/' + id : '#/pedidos') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (id ? 'Editar pedido' : 'Novo pedido') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+    let html = '<header class="hdr sub"><a class="voltar" href="' + (id ? '#/pedidos/' + id : '#/pedidos') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (id ? 'Editar pedido' + (p.seq ? ' nº ' + S.numPedido(p) : '') : 'Novo pedido') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="campo"><label class="lbl" for="pd-forn">Empresa que vai entregar</label><input id="pd-forn" class="inp" list="pd-forns" value="' + esc(p.fornecedor) + '" placeholder="Ex.: Ceasa, Atacadão, Laticínios X" autocomplete="off"><datalist id="pd-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
       '<div class="campo"><label class="lbl" for="pd-loja">Loja que recebe</label><select id="pd-loja" class="inp">' + S.lojas().filter((l) => S.lojas().length < 2 || S.norm(l.nome) === S.norm(p.loja || S.minhaLoja())).map((l) => '<option' + (S.norm(l.nome) === S.norm(p.loja) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="pd-dia">Dia da entrega</label><input id="pd-dia" type="date" class="inp" value="' + esc(p.dia) + '"></div>' +
@@ -3471,7 +3494,7 @@ const BtPrinter = (() => {
       '<div class="campo"><label class="lbl" for="pd-prazo">Prazo de pagamento</label><input id="pd-prazo" class="inp" value="' + esc(p.prazo || '') + '" placeholder="Toque numa opção ou escreva (ex.: 28/35/42)" autocomplete="off">' +
         '<div class="chips" style="margin-top:6px">' + ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '45 dias', '28/35 dias', '28/35/42 dias', '30/60/90 dias'].map((x) => '<button type="button" class="chip" data-a="pdPrazo" data-v="' + x + '" aria-pressed="' + (S.norm(p.prazo || '') === S.norm(x)) + '" style="white-space:nowrap">' + x + '</button>').join('') + '</div>' +
         '<span class="dica" style="margin-top:4px" id="pd-venc">' + (vencimentosPed(p).length ? 'Vence ' + vencimentosPed(p).map((d) => S.fmtData(d, true)).join(', ') : 'Os dias contam a partir do dia da entrega.') + '</span></div>' +
-      '<div class="campo"><label class="lbl" for="pd-num">Nº do pedido ou da nota (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="pd-num">Nº da nota ou do pedido do fornecedor (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
       '<div class="campo"><label class="lbl" for="pd-obs">O que vem / observação (opcional)</label><input id="pd-obs" class="inp" value="' + esc(p.obs) + '" placeholder="Ex.: hortifrúti da semana"></div>' +
       itensPedidoHtml(p) +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio de entrega' + ((p.itens || []).length ? ' (opcional)' : '') + '</h2></div>' +
@@ -3503,9 +3526,10 @@ const BtPrinter = (() => {
         }
         el.value = ''; atualizar();
       },
-      salvar: () => {
+      salvar: async (bt) => {
         lerCampos();
         if (!p.fornecedor) { toast('Escreva a empresa que vai entregar.'); $('#pd-forn').focus(); return; }
+        if (!(existente ? S.pedido(id) : p).seq) { if (bt) { bt.disabled = true; bt.textContent = 'Numerando…'; } (existente ? S.pedido(id) : p).seq = await S.proximoNumeroPedido(); }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dia)) { toast('Escolha o dia da entrega.'); return; }
         const q = existente ? S.pedido(id) : p;
         if (existente) Object.assign(q, { fornecedor: p.fornecedor, loja: p.loja, dia: p.dia, numero: p.numero, obs: p.obs, prazo: p.prazo, valor: p.valor, itens: (p.itens || []).slice() });
@@ -3513,7 +3537,7 @@ const BtPrinter = (() => {
         (q.anexos || []).filter((a) => R.tirar.includes(a.id)).forEach((a) => S.excluirAnexo(a));
         q.anexos = ficam.concat(R.novos.map((a) => S.salvarAnexo(q.id, a.nome, a.tipo, a.dados)));
         S.salvarPedido(q); ui.pedRasc = null;
-        toast(existente ? 'Pedido atualizado.' : 'Pedido de ' + q.fornecedor + ' cadastrado.');
+        toast(existente ? 'Pedido nº ' + S.numPedido(q) + ' atualizado.' : 'Pedido nº ' + S.numPedido(q) + ' de ' + q.fornecedor + ' cadastrado.');
         const dq = S.deKey(q.dia); ui.pedSem = Math.round((inicioSemana(dq) - inicioSemana(new Date())) / (7 * 864e5));
         ir(existente || (q.itens || []).length ? '#/pedidos/' + q.id : '#/pedidos');
       }
@@ -3523,7 +3547,7 @@ const BtPrinter = (() => {
     const p = S.pedido(id);
     if (!p) { setTimeout(() => ir('#/pedidos'), 0); return { html: '', semNav: true }; }
     const ok = pedRecebido(p), criado = new Date(p.criadoEm);
-    let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(p.fornecedor) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+    let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" aria-label="Voltar">' + I.voltar + '</a><h1>' + (p.seq ? '<span class="sup">Pedido nº ' + S.numPedido(p) + '</span>' : '') + esc(p.fornecedor) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span><b>Entrega:</b> ' + fmtDia(p.dia) + '</span><span><b>Loja:</b> ' + esc(p.loja || '—') + '</span>' +
       (valorPedTxt(p) ? '<span><b>' + ((p.itens || []).length ? 'Valor do pedido' : 'Valor do romaneio') + ':</b> ' + valorPedTxt(p) + '</span>' : '') +
       (p.prazo ? '<span><b>Pagamento:</b> ' + prazoPedTxt(p) + '</span>' : '') +
@@ -3543,8 +3567,8 @@ const BtPrinter = (() => {
     return { html, semNav: true, acoes: {
       abrir: (b) => abrirAnexo(p.anexos[Number(b.dataset.i)]),
       receber: () => receberPedido(p),
-      pedPdf: async (b) => { b.disabled = true; const r = await salvarArquivo('pedido-' + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', pdfPedido(p)); atualizar(); if (r === 'ok') toast('PDF do pedido salvo.'); else if (r !== 'recusado') toast('Não foi possível gerar o PDF.'); },
-      pedWpp: async (b) => { b.disabled = true; await enviarWhatsApp('pedido-' + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', pdfPedido(p), textoPedido(p)); atualizar(); },
+      pedPdf: async (b) => { b.disabled = true; const r = await salvarArquivo('pedido-' + (p.seq ? S.numPedido(p) + '-' : '') + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', pdfPedido(p)); atualizar(); if (r === 'ok') toast('PDF do pedido salvo.'); else if (r !== 'recusado') toast('Não foi possível gerar o PDF.'); },
+      pedWpp: async (b) => { b.disabled = true; await enviarWhatsApp('pedido-' + (p.seq ? S.numPedido(p) + '-' : '') + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', pdfPedido(p), textoPedido(p)); atualizar(); },
       wpp: () => window.open('https://wa.me/?text=' + encodeURIComponent('Entrega ' + p.fornecedor + ' · ' + p.loja + ' · ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + p.numero : '') + '\n' + (ok ? (p.status === 'problema' ? 'Recebido com problema' : 'Recebido') + ' por ' + p.recebidoPor + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '') : 'Aguardando entrega')), '_blank', 'noopener'),
       apagar: () => modal('<h3>Apagar o pedido de ' + esc(p.fornecedor) + '?</h3><p>O romaneio anexado também será apagado.</p><button class="btn" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>',
         { sim: () => { S.excluirPedido(p.id); fecharModal(); toast('Pedido apagado.'); ir('#/pedidos'); }, nao: fecharModal })

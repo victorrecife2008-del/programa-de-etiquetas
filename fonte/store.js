@@ -908,6 +908,28 @@ const Store = (() => {
     emitir('dados');
     return escrever('pedidos/' + id, corpo);
   }
+  // Número sequencial do pedido de compra (um contador só para todas as lojas, no banco)
+  const maiorSeq = () => Array.from(mem.pedidos.values()).reduce((a, p) => Math.max(a, Number(p.seq) || 0), 0);
+  async function proximoNumeroPedido() {
+    if (modo === 'nuvem' && rdb) {
+      try {
+        const ref = rdb.doc('config/contadores');
+        return await rdb.runTransaction(async (tx) => { const d = await tx.get(ref); const n = Math.max(Number((d.exists && d.data().pedido) || 0), maiorSeq()) + 1; tx.set(ref, { pedido: n }, { merge: true }); return n; });
+      } catch (e) { /* sem internet: segue pelo maior número conhecido */ }
+    }
+    return maiorSeq() + 1;
+  }
+  // Pedidos antigos sem número: numera na ordem em que foram cadastrados (feito uma vez, por um administrador)
+  let numerando = false;
+  async function numerarPedidosAntigos() {
+    if (numerando || modo !== 'nuvem' || !(!perfil || perfil.papel === 'admin')) return 0;
+    const sem = Array.from(mem.pedidos.values()).filter((p) => !p.seq).sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+    if (!sem.length) return 0;
+    numerando = true;
+    try { for (const p of sem) { p.seq = await proximoNumeroPedido(); salvarPedido(p); } } finally { numerando = false; }
+    return sem.length;
+  }
+  const numPedido = (p) => p && p.seq ? String(p.seq).padStart(4, '0') : '';
   function novoPedido(dados) {
     const agora = new Date();
     return Object.assign({ id: uid(), criadoEm: agora.toISOString(), criadoPor: perfil ? perfil.nome : '', fornecedor: '', loja: minhaLoja(), dia: diaKey(agora),
@@ -1229,7 +1251,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, estoqueNoDia, buscarLote, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
