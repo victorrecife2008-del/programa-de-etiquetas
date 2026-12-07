@@ -3370,18 +3370,27 @@
     st.textContent = '@page{' + pageCss + '}';
   }
   function confirmarImpressao(n, tam, viaPdf) {
-    let saiu = n;
+    let saiu = n, decidiu = false;
     const reimp = trabalho.origem === 'reimp';
     const corpo = '<h3>' + (viaPdf ? 'PDF salvo. Imprimiu?' : 'As etiquetas saíram certas?') + '</h3><p>' +
       (viaPdf ? 'Abra o PDF e imprima pelo app da impressora. Depois volte aqui e confirme quantas saíram. ' : '') +
-      (reimp ? 'A reimpressão fica anotada no lançamento.' : 'Ao confirmar, a produção entra no relatório de hoje.') + '</p>' +
+      (reimp ? 'A reimpressão fica anotada no lançamento.' : 'A produção entra no relatório de hoje. Se só fechar esta janela, ela entra do mesmo jeito.') + '</p>' +
       '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Etiquetas que saíram</span></span><div class="step"><button data-m="menos" aria-label="Menos uma">−</button><span class="v" id="m-saiu" style="min-width:36px">' + saiu + '</span><button data-m="mais" aria-label="Mais uma">+</button></div></div>' +
       '<button class="btn" data-m="sim">' + I.ok + 'Confirmar</button><button class="btn sec2" data-m="denovo">' + (viaPdf ? 'Gerar o PDF de novo' : 'Não saiu, tentar de novo') + '</button><button class="lnk" data-m="nao">Não imprimi, voltar</button>';
     const m = modal(corpo, {
       menos: () => { saiu = Math.max(0, saiu - 1); $('#m-saiu', m).textContent = saiu; },
       mais: () => { saiu = Math.min(n, saiu + 1); $('#m-saiu', m).textContent = saiu; },
-      sim: () => {
+      // Fechou a janela sem escolher (tocou fora, voltou): registra do mesmo jeito, para não sumir do relatório
+      _aoFechar: () => { if (!decidiu) registrarSaida(); },
+      sim: () => registrarSaida(),
+      denovo: (b) => { decidiu = true; fecharModal(); imprimirEtiquetas(dadosEtiqueta(), tam, n); },
+      nao: () => { decidiu = true; fecharModal(); }
+    });
+    function registrarSaida() {
+        if (decidiu) return;
+        decidiu = true;
         fecharModal();
+        if (!trabalho || (!reimp && !rascunho)) return;
         if (saiu === 0) { toast('Nada registrado.'); return; }
         if (reimp) {
           S.reimpressao(trabalho.lancId, saiu);
@@ -3393,10 +3402,7 @@
         rascunho = null; trabalho = null; ui.tamanho = null;
         toast(S.fmtNum(l.qtdProd) + ' ' + l.unidade + (l.porcoes ? ' (' + plural(l.porcoes, 'porção', 'porções') + ')' : '') + ' de ' + l.produtoNome + ' registrados no relatório.');
         ir('#/inicio');
-      },
-      denovo: (b) => { fecharModal(); imprimirEtiquetas(dadosEtiqueta(), tam, n); },
-      nao: fecharModal
-    });
+    }
   }
 
   // ================= RELATÓRIO =================

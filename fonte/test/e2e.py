@@ -149,8 +149,11 @@ async def main():
         await pg.wait_for_selector('[data-a=imprimir]')
         await pg.click('[data-a=imprimir]')
         if MODO in ('local', 'firebase'): await pg.click('[data-m=pc]')
-        await pg.click('[data-m=sim]')
+        # fechou a janela de confirmação tocando fora: a produção entra no relatório do mesmo jeito
+        await pg.wait_for_selector('[data-m=sim]')
+        await pg.mouse.click(5, 5)
         await pg.wait_for_selector('text=Mais usados')
+        check(await pg.locator('.modal-fundo').count() == 0, 'fechar a confirmação tocando fora registra a produção')
         # ---- Sprint 4: relatório
         await pg.click('.nav a:has-text("Relatório")')
         await pg.wait_for_selector('text=Relatório de produção')
