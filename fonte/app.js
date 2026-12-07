@@ -1596,6 +1596,7 @@
     const manuais = ((doc && doc.manuais) || []).filter((m) => m.em.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
     let html = '<header class="hdr"><h1><span class="sup">Entradas, saídas e ajustes</span>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="grid3"><button class="btn" data-a="mov" data-v="entrada" style="padding:0 6px">+ Entrada</button><button class="btn" data-a="mov" data-v="saida" style="padding:0 6px;background:#9A3412;border-color:#9A3412">− Saída</button><button class="btn sec2" data-a="mov" data-v="ajuste" style="padding:0 6px">Ajuste</button></div>' +
+      '<a class="btn sec2" href="#/cmv">CMV por loja</a>' +
       '<a class="btn sec2" href="#/inventario">' + (doc && doc.inventario && doc.inventario.base === 'produtos' ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + S.produtos().length + ' contados' : 'Inventário') + '</a>' +
       (() => { const n = prodPendentes().length; return '<a class="btn sec2" href="#/estoque/producao">Conferir produção' + (n ? ' · <b style="color:var(--warn)">' + n + ' pendente' + (n > 1 ? 's' : '') + '</b>' : '') + '</a>'; })() +
       '<a class="btn sec2" href="#/estoque/movs">Movimentações feitas no app' + (manuais ? ' · ' + manuais + ' hoje' : '') + '</a>' +
@@ -1734,6 +1735,50 @@
   // ===== Inventário (à parte): todos os produtos por categoria → contar → relatório PDF (faltou / bateu / sobrou) e ajuste do estoque =====
   const SIT_INV = { bateu: ['Bateu', 'var(--green)'], faltou: ['Faltou', '#B3261E'], sobrou: ['Sobrou', '#1D4ED8'], nao: ['Não contado', 'var(--quiet)'] };
   const difTxt = (d, un) => d == null ? '—' : (d > 0 ? '+' : d < 0 ? '−' : '') + fmtQ(Math.abs(d), un);
+  // ===== CMV por loja: real (inventários) e teórico (vendas da Saipos), com % do faturamento digitado =====
+  VIEWS.cmv = () => {
+    const hoje = new Date();
+    if (!ui.cmvMes) ui.cmvMes = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0');
+    const [ano, mes] = ui.cmvMes.split('-').map(Number);
+    const de = S.diaKey(new Date(ano, mes - 1, 1)), ate = S.diaKey(new Date(ano, mes, 0));
+    const lojas = S.lojasPermitidas();
+    const fatMes = ((S.config().cmvFat || {})[ui.cmvMes]) || {};
+    const R = (v) => (v < 0 ? '−' : '') + 'R$ ' + Math.abs(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const pct = (v, f) => f > 0 && v != null ? ' <span style="font-weight:700">(' + (v / f * 100).toFixed(1).replace('.', ',') + '%)</span>' : '';
+    const dados = lojas.map((l) => S.cmvLoja(l, de, ate));
+    let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>CMV por loja</h1></header><div class="sec">' +
+      '<div class="campo"><label class="lbl" for="cmv-mes">Mês</label><input id="cmv-mes" type="month" class="inp" value="' + ui.cmvMes + '"></div>' +
+      '<p class="dica" style="margin:0"><b>Real</b> = estoque inicial + compras + transferências recebidas − transferências enviadas − estoque final (pelos inventários). <b>Teórico</b> = o que saiu em vendas na Saipos × custo. As compras que chegam na matriz e são transferidas contam para a loja que recebeu.</p></div><div class="sec" style="padding-top:0">';
+    let tReal = 0, tTeo = 0, tFat = 0, okReal = true, semFat = false;
+    dados.forEach((d) => {
+      const fat = Number(fatMes[d.loja]) || 0; tFat += fat;
+      if (!fat && !d.semDados && (d.real != null || d.teorico)) semFat = true;
+      html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><b style="font-size:17px">' + esc(d.loja) + '</b>' +
+        '<div style="display:flex;gap:8px;align-items:center"><label class="lbl" for="fat-' + esc(d.loja) + '" style="flex:1;margin:0">Faturamento do mês (R$)</label><input class="inp" data-fat="' + esc(d.loja) + '" id="fat-' + esc(d.loja) + '" inputmode="decimal" value="' + (fat ? String(fat).replace('.', ',') : '') + '" placeholder="Ex.: 85000" style="width:140px;text-align:right"' + (S.ehAdmin ? '' : ' disabled') + '></div>';
+      if (d.semDados) { html += '<span class="dica" style="margin:0">Sem estoque no sistema. Importe o relatório da Saipos e faça os inventários.</span></div>'; okReal = false; return; }
+      if (d.real != null) { tReal += d.real;
+        html += '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV real</span><b>' + R(d.real) + pct(d.real, fat) + '</b></div>' +
+          '<details><summary class="dica" style="cursor:pointer;margin:0">Como chegou nesse valor</summary><div class="dica" style="margin:6px 0 0;line-height:1.6">' +
+          'Estoque inicial (' + S.fmtData(new Date(d.invIni), true) + '): ' + R(d.ei) + '<br>+ Compras: ' + R(d.mov.compra) + '<br>+ Transferências recebidas: ' + R(d.mov.transfEnt) + '<br>+ Outras entradas: ' + R(d.mov.outrasEnt) +
+          '<br>− Transferências enviadas: ' + R(d.mov.transfSai) + '<br>− Estoque final (' + S.fmtData(new Date(d.invFim), true) + '): ' + R(d.ef) + '</div></details>';
+      } else { okReal = false; html += '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV real</span><span class="dica" style="margin:0;text-align:right">falta o inventário ' + d.faltaInventario + (d.faltaInventario === 'inicial' ? ' (até o começo do mês)' : ' (no fim do mês)') + '</span></div>'; }
+      tTeo += d.teorico || 0;
+      html += '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV teórico (vendas Saipos)</span><b>' + (d.teorico ? R(d.teorico) + pct(d.teorico, fat) : '<span class="dica" style="margin:0">sem vendas importadas</span>') + '</b></div>';
+      if (d.real != null && d.teorico) { const dif = d.real - d.teorico; html += '<div style="display:flex;justify-content:space-between;gap:8px;color:' + (dif > 0 ? '#B3261E' : 'var(--green)') + '"><span>Diferença (real − teórico)</span><b>' + R(dif) + '</b></div><span class="dica" style="margin:0">Diferença positiva = perdas, desperdício ou porções maiores que a ficha.</span>'; }
+      html += '</div>';
+    });
+    if (dados.length > 1) html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;background:var(--green-bg);border-color:transparent"><b>Total das lojas</b>' +
+      '<div style="display:flex;justify-content:space-between"><span>Faturamento</span><b>' + R(tFat) + '</b></div>' +
+      '<div style="display:flex;justify-content:space-between"><span>CMV real' + (okReal ? '' : ' (parcial)') + '</span><b>' + R(tReal) + (semFat ? '' : pct(tReal, tFat)) + '</b></div>' +
+      '<div style="display:flex;justify-content:space-between"><span>CMV teórico</span><b>' + R(tTeo) + (semFat ? '' : pct(tTeo, tFat)) + '</b></div>' + (semFat ? '<span class="dica" style="margin:0">Para o % do total, informe o faturamento de todas as lojas com CMV.</span>' : '') + '</div>';
+    html += '<p class="dica">Os valores usam o custo de cada item (custo da Saipos ou do cadastro). Para o real, faça um inventário no fim de cada mês: ele vira o estoque final de um mês e o inicial do seguinte.</p></div>';
+    return { html, semNav: true, acoes: {
+      change: (el) => {
+        if (el.id === 'cmv-mes' && el.value) { ui.cmvMes = el.value; atualizar(); return; }
+        if (el.dataset.fat) { const c = S.config(); c.cmvFat = c.cmvFat || {}; c.cmvFat[ui.cmvMes] = Object.assign({}, c.cmvFat[ui.cmvMes] || {}, { [el.dataset.fat]: S.num(el.value) || 0 }); S.salvarConfig(); atualizar(); }
+      }
+    } };
+  };
   VIEWS.inventario = (r) => viewInventario(r.q.get('etapa'), r.q.get('ver'));
   function viewInventario(etapa, ver) {
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);

@@ -481,6 +481,10 @@ const Store = (() => {
       const id = idItemEst(m.nome); if (!id) return;
       let it = por.get(id);
       if (!it) { it = { id, nome: m.nome, grupo: m.grupo || '', unidade: m.unidade || '', atual: 0, minimo: 0, custo: 0, controla: true }; por.set(id, it); }
+      // valores por dia (para o CMV): venda, compra, transferências e outras, pelo custo da Saipos
+      { const dia = diaKey(new Date(m.em)), v = Math.abs(m.qtd) * Math.abs(m.custo || it.custo || 0), dd = doc.diario = doc.diario || {}, x = dd[dia] = dd[dia] || {};
+        const k = /venda/i.test(m.motivo) ? (m.qtd < 0 ? 'venda' : 'vendaEst') : /transfer/i.test(m.motivo) ? (m.qtd < 0 ? 'transfSai' : 'transfEnt') : /benefici|produ/i.test(m.motivo) ? (m.qtd < 0 ? 'prodSai' : 'prodEnt') : /(nf|nota|compra)/i.test(m.motivo) && m.qtd > 0 ? 'compra' : m.qtd < 0 ? 'outrasSai' : 'outrasEnt';
+        x[k] = Math.round(((x[k] || 0) + v) * 100) / 100; }
       if (it.contadoEm && m.em <= it.contadoEm) { puladas++; return; } // já está dentro da contagem
       it.atual = Math.round((Number(it.atual) + m.qtd) * 10000) / 10000;
       if (m.grupo) it.grupo = m.grupo;
@@ -643,6 +647,44 @@ const Store = (() => {
     delete doc.inventario;
     salvarEstoqueRel(loja, doc);
     return resumo;
+  }
+  // ----- CMV da loja num período -----
+  // Real = estoque inicial (inventário) + compras + transferências recebidas + outras entradas − transferências enviadas − estoque final (inventário)
+  // Teórico = saídas por venda da Saipos × custo. Transferências entre lojas não são consumo: saem de uma e entram na outra.
+  function valorInventario(r) { return Math.round((r.itens || []).reduce((a, i) => a + (i.contado != null ? Number(i.contado) : Number(i.sistema) || 0) * (Number(i.custo) || 0), 0) * 100) / 100; }
+  function cmvLoja(loja, de, ate) {
+    const doc = estoqueRel(loja); if (!doc) return { loja, semDados: true };
+    const custoItem = new Map((doc.itens || []).map((i) => [i.id, Number(i.custo) || 0]));
+    const invs = (doc.inventarios || []).slice().sort((a, b) => String(a.finalizadoEm).localeCompare(String(b.finalizadoEm)));
+    const ini = invs.filter((r) => diaKey(new Date(r.finalizadoEm)) < de).pop() || invs.find((r) => diaKey(new Date(r.finalizadoEm)) >= de && diaKey(new Date(r.finalizadoEm)) <= ate);
+    const fim = invs.filter((r) => diaKey(new Date(r.finalizadoEm)) <= ate).pop();
+    // somas de movimentos num intervalo [d1, d2] (dias)
+    const somar = (d1, d2, apos, ateQuando) => {
+      const t = { compra: 0, transfEnt: 0, outrasEnt: 0, transfSai: 0, venda: 0, perdas: 0 };
+      Object.entries(doc.diario || {}).forEach(([dia, x]) => { if (dia < d1 || dia > d2) return; t.compra += x.compra || 0; t.transfEnt += x.transfEnt || 0; t.outrasEnt += x.outrasEnt || 0; t.transfSai += x.transfSai || 0; t.venda += x.venda || 0; t.perdas += x.outrasSai || 0; });
+      (doc.manuais || []).forEach((mv) => {
+        if (mv.estornado || mv.tipo === 'estorno' || mv.tipo === 'ajuste') return;
+        if (apos && mv.em <= apos) return; if (ateQuando && mv.em > ateQuando) return;
+        const dia = diaKey(new Date(mv.em)); if (!apos && (dia < d1 || dia > d2)) return;
+        if (/^produ/i.test(mv.motivo)) return; // produção só transforma insumo em porção dentro da loja
+        const v = Math.abs(mv.qtd) * (custoItem.get(mv.itemId) || 0);
+        if (/^transfer/i.test(mv.motivo)) { if (mv.qtd > 0) t.transfEnt += v; else t.transfSai += v; }
+        else if (mv.qtd > 0) { if (/compra/i.test(mv.motivo)) t.compra += v; else t.outrasEnt += v; }
+        else t.perdas += v;
+      });
+      Object.keys(t).forEach((k) => { t[k] = Math.round(t[k] * 100) / 100; });
+      return t;
+    };
+    const teo = somar(de, ate);
+    const out = { loja, de, ate, teorico: teo.venda, movPeriodo: teo };
+    if (ini && fim && ini.id !== fim.id) {
+      const di = diaKey(new Date(ini.finalizadoEm)), df = diaKey(new Date(fim.finalizadoEm));
+      const mv = somar(di, df, ini.finalizadoEm, fim.finalizadoEm);
+      const ei = valorInventario(ini), ef = valorInventario(fim);
+      out.real = Math.round((ei + mv.compra + mv.transfEnt + mv.outrasEnt - mv.transfSai - ef) * 100) / 100;
+      Object.assign(out, { ei, ef, invIni: ini.finalizadoEm, invFim: fim.finalizadoEm, mov: mv });
+    } else out.faltaInventario = !ini ? 'inicial' : 'final';
+    return out;
   }
   // Contagem geral: { itemId: quantidade contada }
   function contagemEstoque(nome, contas) {
@@ -1007,7 +1049,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
