@@ -1954,11 +1954,25 @@
     }).join('') + '</div>' +
       '<div class="campo"><label class="lbl" for="rq-obs">Observação</label><input id="rq-obs" class="inp" maxlength="120" value="' + esc(r.obs || '') + '"' + (aberta ? '' : ' disabled') + '></div>';
     if (aberta) html += '</div><div class="rodape-fixo"><button class="btn wpp" data-a="wppAgora"' + (r.itens.length ? '' : ' disabled') + '>' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="finalizar"' + (r.itens.length ? '' : ' disabled') + '>Finalizar (e-mail ou só salvar)</button><button class="lnk perigo" data-a="excluir">Excluir</button></div>';
-    else html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="email">Enviar por e-mail</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+    else html += (r.baixa ? (r.baixa.semEstoque ? '<div class="aviso warn">Não deu baixa no estoque: a loja ' + esc(r.lojaNome) + ' ainda não tem estoque no sistema (aba Estoque).</div>'
+        : '<div class="aviso ' + (r.baixa.faltaram && r.baixa.faltaram.length ? 'warn' : 'ok') + '"><b>Baixa no estoque de ' + esc(r.lojaNome) + ':</b> ' + plural(r.baixa.feitos || 0, 'item', 'itens') + (r.baixa.desfeita ? ' (desfeita)' : '') +
+          (r.baixa.faltaram && r.baixa.faltaram.length ? '<br>Sem item no estoque (não baixou): ' + r.baixa.faltaram.map(esc).join(', ') : '') + '</div>') : '') +
+      '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="email">Enviar por e-mail</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
       (S.ehAdmin ? '<button class="lnk" data-a="reabrir">Reabrir para ler mais itens</button><button class="lnk perigo" data-a="excluir">Excluir</button>' : '') + '</div>';
     const arq = () => (r.tipo === 'retirada' ? 'retirada-' : 'requisicao-') + r.numero + '-' + nomeArquivo(r.lojaNome) + '.csv';
     const assunto = () => titulo + ' ' + r.numero + ' — ' + r.lojaNome + (r.para ? ' → ' + r.para : '');
-    const fechar = () => { r.status = 'enviada'; r.enviadaEm = new Date().toISOString(); S.salvarReq(r); };
+    // Ao finalizar, dá baixa (saída) no estoque da loja de cada item lido; ao reabrir/excluir, desfaz
+    const linhasBaixa = () => r.itens.map((i) => { const q = qtdItem(i);
+      return i.tipo === 'etiqueta' ? { nome: i.produtoNome, qtd: q * (i.porcoesPorEtq || 1), unidade: 'UN' } : i.tipo === 'lista' ? { nome: i.produtoNome, qtd: q, unidade: i.unidade || '' } : { nome: i.produtoNome, qtd: q, unidade: '' }; });
+    const darBaixa = () => {
+      if (r.baixa && r.baixa.movs && r.baixa.movs.length && !r.baixa.desfeita) return;
+      const res = S.baixaEstoque(r.lojaNome, linhasBaixa(), titulo + ' ' + r.numero, r.para || '');
+      r.baixa = { em: new Date().toISOString(), movs: res.movs, feitos: res.feitos.length, faltaram: res.faltaram, semEstoque: !!res.semEstoque };
+      return res;
+    };
+    const desfazerBaixa = (mot) => { if (r.baixa && r.baixa.movs && r.baixa.movs.length && !r.baixa.desfeita) { S.estornarLote(r.lojaNome, r.baixa.movs, mot); r.baixa.desfeita = true; } };
+    const fechar = () => { r.status = 'enviada'; r.enviadaEm = new Date().toISOString(); const res = darBaixa(); S.salvarReq(r);
+      if (res && !res.semEstoque) setTimeout(() => toast('Baixa no estoque: ' + plural(res.movs.length, 'item', 'itens') + (res.faltaram.length ? ' · ' + res.faltaram.length + ' sem item no estoque' : '') + '.'), 400); };
     const acoesR = {
       camera: () => Leitor.abrir(titulo, (txt) => lerNaSeparacao(r, txt)),
       digitado: async () => {
@@ -1979,7 +1993,7 @@
       },
       finalizar: () => {
         const p = $('#rq-para'), o = $('#rq-obs'); if (p) r.para = p.value.trim(); if (o) r.obs = o.value.trim();
-        modal('<h3>Finalizar ' + esc(titulo.toLowerCase()) + '?</h3><p>' + plural(r.itens.length, 'item', 'itens') + ', ' + total + ' volumes' + (r.para ? ' para <b>' + esc(r.para) + '</b>' : '') + '.</p>' +
+        modal('<h3>Finalizar ' + esc(titulo.toLowerCase()) + '?</h3><p>' + plural(r.itens.length, 'item', 'itens') + ', ' + total + ' volumes' + (r.para ? ' para <b>' + esc(r.para) + '</b>' : '') + '.</p>' + (S.estoqueRel(r.lojaNome) ? '<p class="dica" style="margin:0">Ao finalizar, os itens saem (baixa) do estoque de <b>' + esc(r.lojaNome) + '</b>.</p>' : '') +
           '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Finalizar e enviar pelo WhatsApp</button><button class="btn sec2" data-m="email">Finalizar e enviar por e-mail</button><button class="btn sec2" data-m="so">Só finalizar</button><button class="lnk" data-m="nao">Voltar</button>', {
           wpp: () => { fechar(); fecharModal(); atualizar(); enviarWhatsApp(arq(), planilhaLeitura(r), textoLeitura(r)); },
           email: () => { fechar(); fecharModal(); atualizar(); enviarEmail(assunto(), textoLeitura(r)); },
@@ -1994,9 +2008,9 @@
       },
       email: () => enviarEmail(assunto(), textoLeitura(r)),
       planilha: async () => { const x = await salvarArquivo(arq(), planilhaLeitura(r)); if (x === 'ok') toast('Planilha salva.'); },
-      reabrir: () => { r.status = 'aberta'; S.salvarReq(r); atualizar(); },
-      excluir: () => modal('<h3>Excluir ' + esc(r.numero) + '?</h3><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
-        sim: () => { S.excluirReq(r.id); fecharModal(); ir('#/req'); }, nao: fecharModal })
+      reabrir: () => { desfazerBaixa('Reaberta: ' + titulo + ' ' + r.numero); r.status = 'aberta'; S.salvarReq(r); atualizar(); if (r.baixa && r.baixa.desfeita) toast('A baixa no estoque foi desfeita; ao finalizar de novo ela é refeita.'); },
+      excluir: () => modal('<h3>Excluir ' + esc(r.numero) + '?</h3>' + (r.baixa && r.baixa.movs && r.baixa.movs.length && !r.baixa.desfeita ? '<p>A baixa que ela deu no estoque também é desfeita.</p>' : '') + '<button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        sim: () => { desfazerBaixa('Excluída: ' + titulo + ' ' + r.numero); S.excluirReq(r.id); fecharModal(); ir('#/req'); }, nao: fecharModal })
     };
     return { html, semNav: true, acoes: acoesR, depois: () => { const el = $('#t-cod'); if (el && !ehCelular()) el.focus(); } };
   }

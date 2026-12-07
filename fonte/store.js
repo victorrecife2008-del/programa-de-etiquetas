@@ -502,9 +502,45 @@ const Store = (() => {
   const r4 = (v) => Math.round(Number(v) * 10000) / 10000;
   const docEstoque = (nome) => { const a = estoqueRel(nome); const d = a ? JSON.parse(JSON.stringify(a)) : { itens: [], importacoes: [], ultimoMov: '' }; delete d.id; if (!Array.isArray(d.manuais)) d.manuais = []; return d; };
   const registrarMov = (doc, it, tipo, delta, motivo, obs) => {
-    doc.manuais.unshift({ id: uid(), em: new Date().toISOString(), tipo, itemId: it.id, nome: it.nome, unidade: it.unidade || '', qtd: r4(delta), saldo: r4(it.atual), motivo: motivo || '', obs: obs || '', por: perfil ? perfil.nome : '' });
+    const id = uid();
+    doc.manuais.unshift({ id, em: new Date().toISOString(), tipo, itemId: it.id, nome: it.nome, unidade: it.unidade || '', qtd: r4(delta), saldo: r4(it.atual), motivo: motivo || '', obs: obs || '', por: perfil ? perfil.nome : '' });
     doc.manuais = doc.manuais.slice(0, 500);
+    return id;
   };
+  // ----- Baixa automática no estoque (requisição/retirada finalizada) -----
+  const unEst = (u) => { u = String(u || '').toUpperCase().replace(/[^A-Z]/g, ''); return /^(UN|UND|UNID|UNIDADE|PC|PCA|PECA|ETQ|ETIQUETA|ETIQUETAS)$/.test(u) ? 'UN' : /^(KG|KILO|QUILO)$/.test(u) ? 'KG' : /^(L|LT|LITRO)$/.test(u) ? 'L' : u; };
+  function acharItemEstoque(doc, nome, unidade) {
+    const alvo = idItemEst(nome); if (!alvo) return null;
+    const ok = (i) => !unidade || !i.unidade || unEst(i.unidade) === unEst(unidade);
+    return doc.itens.find((i) => i.id === alvo && ok(i)) || doc.itens.find((i) => (i.id.startsWith(alvo) || alvo.startsWith(i.id)) && ok(i)) || null;
+  }
+  // linhas: [{ nome, qtd, unidade }] → saídas no estoque da loja. Devolve { movs: [ids], feitos: [nomes], faltaram: [nomes] }
+  function baixaEstoque(loja, linhas, motivo, obs) {
+    if (!estoqueRel(loja)) return { movs: [], feitos: [], faltaram: linhas.map((l) => l.nome), semEstoque: true };
+    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [];
+    linhas.forEach((l) => {
+      const it = acharItemEstoque(doc, l.nome, l.unidade);
+      if (!it || !(Number(l.qtd) > 0)) { faltaram.push(l.nome); return; }
+      it.atual = r4((Number(it.atual) || 0) - Number(l.qtd));
+      movs.push(registrarMov(doc, it, 'saida', -Number(l.qtd), motivo, obs)); feitos.push(it.nome);
+    });
+    if (movs.length) salvarEstoqueRel(loja, doc);
+    return { movs, feitos, faltaram };
+  }
+  // desfaz várias movimentações de uma vez (ex.: requisição reaberta ou excluída)
+  function estornarLote(loja, ids, motivo) {
+    if (!estoqueRel(loja) || !ids || !ids.length) return 0;
+    const doc = docEstoque(loja); let n = 0;
+    ids.forEach((id) => {
+      const mv = doc.manuais.find((x) => x.id === id); if (!mv || mv.estornado) return;
+      const it = doc.itens.find((i) => i.id === mv.itemId); if (!it) return;
+      it.atual = r4((Number(it.atual) || 0) - mv.qtd);
+      mv.estornado = { em: new Date().toISOString(), por: perfil ? perfil.nome : '' };
+      registrarMov(doc, it, 'estorno', -mv.qtd, motivo || ('Estorno de ' + mv.tipo), mv.obs); n++;
+    });
+    if (n) salvarEstoqueRel(loja, doc);
+    return n;
+  }
   // m: { itemId? , nome (para item novo), grupo, unidade, tipo: 'entrada'|'saida'|'ajuste', qtd (positiva; no ajuste é o saldo contado), motivo, obs }
   function movimentarEstoque(loja, m) {
     const qtd = Number(m.qtd);
@@ -910,7 +946,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, estornarLote, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

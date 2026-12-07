@@ -97,6 +97,23 @@ async def main():
         body = await pg.inner_text('body'); custo = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'mussarela-peca').custo")
         check(body.count('Valor puxado do custo da Saipos') == 1 and custo > 0 and ('R$ ' + f'{2*custo:.2f}'.replace('.', ',')) in body, f'valor unitário gerado pela Saipos (mussarela {custo}/kg)')
         check('Sem custo cadastrado' in body, 'unidade diferente (un x kg) não usa o custo da Saipos')
+        # requisição finalizada dá baixa no estoque
+        antes = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual")
+        await pg.evaluate("""(() => { const r = Store.novaReq('Boa Viagem', []); Object.assign(r, { id: 'rq1', modo: 'leitura', tipo: 'retirada', lojaNome: 'Boa Viagem', para: 'Bar', obs: '',
+          itens: [{ chave: 'c1', tipo: 'lista', produtoNome: 'Guaraná 1L', unidade: 'un', qtd: 4 }, { chave: 'c2', tipo: 'lista', produtoNome: 'Coisa que não existe', unidade: 'un', qtd: 1 }] }); Store.salvarReq(r); })()""")
+        await pg.wait_for_timeout(300)
+        await ir(pg, '#/req/' + await pg.evaluate("Store.requisicoes().find(r => r.para === 'Bar').id"))
+        await pg.click('[data-a=finalizar]'); check('saem (baixa) do estoque' in await pg.inner_text('.modal'), 'avisa que vai dar baixa'); await pg.click('.modal [data-m=so]'); await pg.wait_for_timeout(500)
+        depois = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual")
+        check(depois == antes - 4, f'baixa feita ao finalizar ({antes} → {depois})')
+        body = await pg.inner_text('body')
+        check('Baixa no estoque de Boa Viagem: 1 item' in body and 'Coisa que não existe' in body, 'mostra o que baixou e o que não achou')
+        mv = await pg.evaluate("Store.estoqueRel('Boa Viagem').manuais[0]")
+        check(mv['tipo']=='saida' and mv['motivo'].startswith('Retirada') and mv['obs']=='Bar', 'saída registrada nas movimentações')
+        await pg.click('[data-a=reabrir]'); await pg.wait_for_timeout(400)
+        check(await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual") == antes, 'reabrir desfaz a baixa')
+        await pg.click('[data-a=finalizar]'); await pg.click('.modal [data-m=so]'); await pg.wait_for_timeout(400)
+        check(await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual") == antes - 4, 'finalizar de novo refaz a baixa uma vez só')
         # relatório de outra loja → aviso
         await ir(pg, '#/estoque'); await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(300)
         await pg.set_input_files('#est-arq', 'test/fix/saipos_mov.xlsx'); await pg.wait_for_selector('.modal')

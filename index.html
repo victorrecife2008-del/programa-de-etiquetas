@@ -939,9 +939,45 @@ const Store = (() => {
   const r4 = (v) => Math.round(Number(v) * 10000) / 10000;
   const docEstoque = (nome) => { const a = estoqueRel(nome); const d = a ? JSON.parse(JSON.stringify(a)) : { itens: [], importacoes: [], ultimoMov: '' }; delete d.id; if (!Array.isArray(d.manuais)) d.manuais = []; return d; };
   const registrarMov = (doc, it, tipo, delta, motivo, obs) => {
-    doc.manuais.unshift({ id: uid(), em: new Date().toISOString(), tipo, itemId: it.id, nome: it.nome, unidade: it.unidade || '', qtd: r4(delta), saldo: r4(it.atual), motivo: motivo || '', obs: obs || '', por: perfil ? perfil.nome : '' });
+    const id = uid();
+    doc.manuais.unshift({ id, em: new Date().toISOString(), tipo, itemId: it.id, nome: it.nome, unidade: it.unidade || '', qtd: r4(delta), saldo: r4(it.atual), motivo: motivo || '', obs: obs || '', por: perfil ? perfil.nome : '' });
     doc.manuais = doc.manuais.slice(0, 500);
+    return id;
   };
+  // ----- Baixa automática no estoque (requisição/retirada finalizada) -----
+  const unEst = (u) => { u = String(u || '').toUpperCase().replace(/[^A-Z]/g, ''); return /^(UN|UND|UNID|UNIDADE|PC|PCA|PECA|ETQ|ETIQUETA|ETIQUETAS)$/.test(u) ? 'UN' : /^(KG|KILO|QUILO)$/.test(u) ? 'KG' : /^(L|LT|LITRO)$/.test(u) ? 'L' : u; };
+  function acharItemEstoque(doc, nome, unidade) {
+    const alvo = idItemEst(nome); if (!alvo) return null;
+    const ok = (i) => !unidade || !i.unidade || unEst(i.unidade) === unEst(unidade);
+    return doc.itens.find((i) => i.id === alvo && ok(i)) || doc.itens.find((i) => (i.id.startsWith(alvo) || alvo.startsWith(i.id)) && ok(i)) || null;
+  }
+  // linhas: [{ nome, qtd, unidade }] → saídas no estoque da loja. Devolve { movs: [ids], feitos: [nomes], faltaram: [nomes] }
+  function baixaEstoque(loja, linhas, motivo, obs) {
+    if (!estoqueRel(loja)) return { movs: [], feitos: [], faltaram: linhas.map((l) => l.nome), semEstoque: true };
+    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [];
+    linhas.forEach((l) => {
+      const it = acharItemEstoque(doc, l.nome, l.unidade);
+      if (!it || !(Number(l.qtd) > 0)) { faltaram.push(l.nome); return; }
+      it.atual = r4((Number(it.atual) || 0) - Number(l.qtd));
+      movs.push(registrarMov(doc, it, 'saida', -Number(l.qtd), motivo, obs)); feitos.push(it.nome);
+    });
+    if (movs.length) salvarEstoqueRel(loja, doc);
+    return { movs, feitos, faltaram };
+  }
+  // desfaz várias movimentações de uma vez (ex.: requisição reaberta ou excluída)
+  function estornarLote(loja, ids, motivo) {
+    if (!estoqueRel(loja) || !ids || !ids.length) return 0;
+    const doc = docEstoque(loja); let n = 0;
+    ids.forEach((id) => {
+      const mv = doc.manuais.find((x) => x.id === id); if (!mv || mv.estornado) return;
+      const it = doc.itens.find((i) => i.id === mv.itemId); if (!it) return;
+      it.atual = r4((Number(it.atual) || 0) - mv.qtd);
+      mv.estornado = { em: new Date().toISOString(), por: perfil ? perfil.nome : '' };
+      registrarMov(doc, it, 'estorno', -mv.qtd, motivo || ('Estorno de ' + mv.tipo), mv.obs); n++;
+    });
+    if (n) salvarEstoqueRel(loja, doc);
+    return n;
+  }
   // m: { itemId? , nome (para item novo), grupo, unidade, tipo: 'entrada'|'saida'|'ajuste', qtd (positiva; no ajuste é o saldo contado), motivo, obs }
   function movimentarEstoque(loja, m) {
     const qtd = Number(m.qtd);
@@ -1347,7 +1383,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, estornarLote, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
@@ -4145,11 +4181,25 @@ const BtPrinter = (() => {
     }).join('') + '</div>' +
       '<div class="campo"><label class="lbl" for="rq-obs">Observação</label><input id="rq-obs" class="inp" maxlength="120" value="' + esc(r.obs || '') + '"' + (aberta ? '' : ' disabled') + '></div>';
     if (aberta) html += '</div><div class="rodape-fixo"><button class="btn wpp" data-a="wppAgora"' + (r.itens.length ? '' : ' disabled') + '>' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="finalizar"' + (r.itens.length ? '' : ' disabled') + '>Finalizar (e-mail ou só salvar)</button><button class="lnk perigo" data-a="excluir">Excluir</button></div>';
-    else html += '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="email">Enviar por e-mail</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
+    else html += (r.baixa ? (r.baixa.semEstoque ? '<div class="aviso warn">Não deu baixa no estoque: a loja ' + esc(r.lojaNome) + ' ainda não tem estoque no sistema (aba Estoque).</div>'
+        : '<div class="aviso ' + (r.baixa.faltaram && r.baixa.faltaram.length ? 'warn' : 'ok') + '"><b>Baixa no estoque de ' + esc(r.lojaNome) + ':</b> ' + plural(r.baixa.feitos || 0, 'item', 'itens') + (r.baixa.desfeita ? ' (desfeita)' : '') +
+          (r.baixa.faltaram && r.baixa.faltaram.length ? '<br>Sem item no estoque (não baixou): ' + r.baixa.faltaram.map(esc).join(', ') : '') + '</div>') : '') +
+      '<button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="email">Enviar por e-mail</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
       (S.ehAdmin ? '<button class="lnk" data-a="reabrir">Reabrir para ler mais itens</button><button class="lnk perigo" data-a="excluir">Excluir</button>' : '') + '</div>';
     const arq = () => (r.tipo === 'retirada' ? 'retirada-' : 'requisicao-') + r.numero + '-' + nomeArquivo(r.lojaNome) + '.csv';
     const assunto = () => titulo + ' ' + r.numero + ' — ' + r.lojaNome + (r.para ? ' → ' + r.para : '');
-    const fechar = () => { r.status = 'enviada'; r.enviadaEm = new Date().toISOString(); S.salvarReq(r); };
+    // Ao finalizar, dá baixa (saída) no estoque da loja de cada item lido; ao reabrir/excluir, desfaz
+    const linhasBaixa = () => r.itens.map((i) => { const q = qtdItem(i);
+      return i.tipo === 'etiqueta' ? { nome: i.produtoNome, qtd: q * (i.porcoesPorEtq || 1), unidade: 'UN' } : i.tipo === 'lista' ? { nome: i.produtoNome, qtd: q, unidade: i.unidade || '' } : { nome: i.produtoNome, qtd: q, unidade: '' }; });
+    const darBaixa = () => {
+      if (r.baixa && r.baixa.movs && r.baixa.movs.length && !r.baixa.desfeita) return;
+      const res = S.baixaEstoque(r.lojaNome, linhasBaixa(), titulo + ' ' + r.numero, r.para || '');
+      r.baixa = { em: new Date().toISOString(), movs: res.movs, feitos: res.feitos.length, faltaram: res.faltaram, semEstoque: !!res.semEstoque };
+      return res;
+    };
+    const desfazerBaixa = (mot) => { if (r.baixa && r.baixa.movs && r.baixa.movs.length && !r.baixa.desfeita) { S.estornarLote(r.lojaNome, r.baixa.movs, mot); r.baixa.desfeita = true; } };
+    const fechar = () => { r.status = 'enviada'; r.enviadaEm = new Date().toISOString(); const res = darBaixa(); S.salvarReq(r);
+      if (res && !res.semEstoque) setTimeout(() => toast('Baixa no estoque: ' + plural(res.movs.length, 'item', 'itens') + (res.faltaram.length ? ' · ' + res.faltaram.length + ' sem item no estoque' : '') + '.'), 400); };
     const acoesR = {
       camera: () => Leitor.abrir(titulo, (txt) => lerNaSeparacao(r, txt)),
       digitado: async () => {
@@ -4170,7 +4220,7 @@ const BtPrinter = (() => {
       },
       finalizar: () => {
         const p = $('#rq-para'), o = $('#rq-obs'); if (p) r.para = p.value.trim(); if (o) r.obs = o.value.trim();
-        modal('<h3>Finalizar ' + esc(titulo.toLowerCase()) + '?</h3><p>' + plural(r.itens.length, 'item', 'itens') + ', ' + total + ' volumes' + (r.para ? ' para <b>' + esc(r.para) + '</b>' : '') + '.</p>' +
+        modal('<h3>Finalizar ' + esc(titulo.toLowerCase()) + '?</h3><p>' + plural(r.itens.length, 'item', 'itens') + ', ' + total + ' volumes' + (r.para ? ' para <b>' + esc(r.para) + '</b>' : '') + '.</p>' + (S.estoqueRel(r.lojaNome) ? '<p class="dica" style="margin:0">Ao finalizar, os itens saem (baixa) do estoque de <b>' + esc(r.lojaNome) + '</b>.</p>' : '') +
           '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Finalizar e enviar pelo WhatsApp</button><button class="btn sec2" data-m="email">Finalizar e enviar por e-mail</button><button class="btn sec2" data-m="so">Só finalizar</button><button class="lnk" data-m="nao">Voltar</button>', {
           wpp: () => { fechar(); fecharModal(); atualizar(); enviarWhatsApp(arq(), planilhaLeitura(r), textoLeitura(r)); },
           email: () => { fechar(); fecharModal(); atualizar(); enviarEmail(assunto(), textoLeitura(r)); },
@@ -4185,9 +4235,9 @@ const BtPrinter = (() => {
       },
       email: () => enviarEmail(assunto(), textoLeitura(r)),
       planilha: async () => { const x = await salvarArquivo(arq(), planilhaLeitura(r)); if (x === 'ok') toast('Planilha salva.'); },
-      reabrir: () => { r.status = 'aberta'; S.salvarReq(r); atualizar(); },
-      excluir: () => modal('<h3>Excluir ' + esc(r.numero) + '?</h3><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
-        sim: () => { S.excluirReq(r.id); fecharModal(); ir('#/req'); }, nao: fecharModal })
+      reabrir: () => { desfazerBaixa('Reaberta: ' + titulo + ' ' + r.numero); r.status = 'aberta'; S.salvarReq(r); atualizar(); if (r.baixa && r.baixa.desfeita) toast('A baixa no estoque foi desfeita; ao finalizar de novo ela é refeita.'); },
+      excluir: () => modal('<h3>Excluir ' + esc(r.numero) + '?</h3>' + (r.baixa && r.baixa.movs && r.baixa.movs.length && !r.baixa.desfeita ? '<p>A baixa que ela deu no estoque também é desfeita.</p>' : '') + '<button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        sim: () => { desfazerBaixa('Excluída: ' + titulo + ' ' + r.numero); S.excluirReq(r.id); fecharModal(); ir('#/req'); }, nao: fecharModal })
     };
     return { html, semNav: true, acoes: acoesR, depois: () => { const el = $('#t-cod'); if (el && !ehCelular()) el.focus(); } };
   }
