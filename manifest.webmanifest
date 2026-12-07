@@ -8,8 +8,8 @@
   "id": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F6F5F1",
-  "theme_color": "#1F6F4A",
+  "background_color": "#EDD1B9",
+  "theme_color": "#EDD1B9",
   "categories": [
     "food",
     "productivity",

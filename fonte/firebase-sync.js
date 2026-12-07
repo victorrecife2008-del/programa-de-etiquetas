@@ -41,6 +41,7 @@ const FirebaseSync = (() => {
     document.getElementById('nav').innerHTML = '';
     raiz.className = 'app sem-nav';
     raiz.innerHTML = '<div class="sec" style="padding-top:12vh;gap:16px;max-width:420px;margin:0 auto;width:100%">' +
+      (window.EMBLEMA_MATUTA ? '<img class="emblema" alt="Pizzaria Matuta" src="' + window.EMBLEMA_MATUTA + '" style="width:150px">' : '') +
       '<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;color:var(--quiet)">Inventory management</span>' + html + '</div>';
   }
   function telaLogin(msg, carregando, login) {

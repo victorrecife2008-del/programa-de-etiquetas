@@ -1,6 +1,6 @@
 :root{
-  --bg:#F6F5F1; --card:#FFFFFF; --ink:#1C1C1A; --quiet:#5C5B55; --line:#DDDBD3; --soft:#E9E7E0; --soft2:#EFEEE9;
-  --green:#1F6F4A; --green-d:#164F35; --green-bg:#E3F0E8; --green-t:#2E5E45;
+  --bg:#EDD1B9; --card:#FFFFFF; --ink:#111111; --quiet:#5B4636; --line:#D7B79D; --soft:#E3C3A8; --soft2:#F5E4D6;
+  --green:#111111; --green-d:#000000; --green-bg:#F7E6D8; --green-t:#2A2018;
   --warn:#9A3412; --warn-bg:#FDEDE4; --warn-line:#F4C7AE; --warn-t:#7C2D12;
   --r:#1E4E80; --r-bg:#E1ECF7; --c:#3F3580; --c-bg:#E6E3F5; --a:#6B5310; --a-bg:#F3EEDB;
   --radius:12px;
@@ -27,14 +27,14 @@ a{color:var(--green)}
 .lbl .nota{font-weight:400}
 .campo{display:flex;flex-direction:column}
 .inp{height:48px;width:100%;min-width:0;border:1px solid var(--line);border-radius:var(--radius);padding:0 14px;font-size:16px;background:var(--card)}
-.inp:focus,.btn:focus-visible,.seg button:focus-visible,.chip:focus-visible,.lst-item:focus-visible{outline:3px solid #7FB89A;outline-offset:1px}
+.inp:focus,.btn:focus-visible,.seg button:focus-visible,.chip:focus-visible,.lst-item:focus-visible{outline:3px solid #8A6A55;outline-offset:1px}
 .inp.erro{border-color:var(--warn)}
 .msg-erro{color:var(--warn);font-size:13px;margin-top:4px}
 .dica{font-size:12px;color:var(--quiet)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .btn{height:56px;border-radius:14px;border:none;background:var(--green);color:#fff;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;text-decoration:none}
-.btn:disabled{background:#A9C4B5;cursor:not-allowed}
+.btn:disabled{background:#B7A090;cursor:not-allowed}
 .btn.sec2{background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:600}
 .btn.peq{height:48px;font-size:15px}
 .btn.perigo{background:var(--card);color:var(--warn);border:1px solid var(--warn-line)}
@@ -127,7 +127,7 @@ a{color:var(--green)}
   .rel h2{font-size:12pt;margin:4mm 0 1mm}
   .rel .tot{display:flex;gap:8mm;font-size:11pt;margin-bottom:2mm}
 }
-.tag{font-size:11px;font-weight:700;color:var(--green);background:var(--green-bg,#E3F0E8);border-radius:5px;padding:2px 6px;vertical-align:middle}
+.tag{font-size:11px;font-weight:700;color:var(--green);background:var(--green-bg,#F7E6D8);border-radius:5px;padding:2px 6px;vertical-align:middle}
 .nav-in{grid-template-columns:repeat(8,1fr)}
 .nav-in a{font-size:9.2px;letter-spacing:-.3px;padding-left:0;padding-right:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .leitor{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:12px;overflow:hidden}
@@ -147,3 +147,7 @@ a{color:var(--green)}
 .lojabar svg{width:18px;height:18px;flex:none}
 .lojabar label{font-weight:600}
 .lojabar select.inp{height:36px;flex:1;max-width:240px;padding:0 10px;font-size:15px;font-weight:600}
+
+/* tema Pizzaria Matuta */
+.emblema{display:block;width:120px;height:auto;margin:0 auto 4px}
+.hdr .emblema-mini{width:58px;height:auto;flex:none}

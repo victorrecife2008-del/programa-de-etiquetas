@@ -6,33 +6,18 @@ if out.exists(): shutil.rmtree(out)
 (out / 'icons').mkdir(parents=True)
 
 css = (src/'app.css').read_text(encoding='utf-8')
-js = '\n'.join((src/f).read_text(encoding='utf-8') for f in ['qr.js','store.js','label.js','pdf.js','autobackup.js','firebase-sync.js','bt-printer.js','app.js'])
+js = '\n'.join((src/f).read_text(encoding='utf-8') for f in ['emblema.js','qr.js','store.js','label.js','pdf.js','autobackup.js','firebase-sync.js','bt-printer.js','app.js'])
 js = js.replace("if (typeof module !== 'undefined') module.exports = QR;", '').replace("if (typeof module !== 'undefined') module.exports = Store;", '')
 pwa = (src/'pwa.js').read_text(encoding='utf-8')
 
-# ---------- ícones ----------
-VERDE = (31, 111, 74); CREME = (246, 245, 241); TINTA = (28, 28, 26)
+# ---------- ícones: emblema da Pizzaria Matuta em preto e branco sobre o pêssego ----------
+PESSEGO = (237, 209, 185)
+EMBLEMA = Image.open(src/'emblema.png').convert('RGBA')
 def icone(tam, maskable=False):
     S = 1024
-    im = Image.new('RGB', (S, S), VERDE)
-    d = ImageDraw.Draw(im)
-    esc = 0.78 if maskable else 1.0          # área segura do ícone adaptável
-    def P(x, y): return (S/2 + (x - S/2) * esc, S/2 + (y - S/2) * esc)
-    # etiqueta branca
-    x0, y0, x1, y1 = 232, 300, 792, 724
-    d.rounded_rectangle([*P(x0, y0), *P(x1, y1)], radius=int(44*esc), fill=CREME)
-    # faixa preta da validade
-    d.rounded_rectangle([*P(292, 470), *P(600, 540)], radius=int(10*esc), fill=TINTA)
-    # linhas de texto
-    d.rounded_rectangle([*P(292, 372), *P(560, 412)], radius=int(12*esc), fill=TINTA)
-    d.rounded_rectangle([*P(292, 584), *P(520, 610)], radius=int(10*esc), fill=(120, 120, 112))
-    d.rounded_rectangle([*P(292, 640), *P(460, 666)], radius=int(10*esc), fill=(120, 120, 112))
-    # "QR"
-    q0 = P(632, 560); q1 = P(732, 660)
-    d.rectangle([*q0, *q1], fill=TINTA)
-    m = (q1[0]-q0[0]) / 5
-    for (cx, cy) in [(1,1),(3,1),(1,3),(2,2),(3,3)]:
-        d.rectangle([q0[0]+cx*m, q0[1]+cy*m, q0[0]+(cx+1)*m-1, q0[1]+(cy+1)*m-1], fill=CREME)
+    im = Image.new('RGBA', (S, S), PESSEGO + (255,))
+    larg = int(S * (0.62 if maskable else 0.82)); e = EMBLEMA.resize((larg, int(larg * EMBLEMA.height / EMBLEMA.width)), Image.LANCZOS)
+    im.paste(e, ((S - e.width) // 2, (S - e.height) // 2), e)
     if not maskable:  # cantos arredondados no ícone comum
         mask = Image.new('L', (S, S), 0); ImageDraw.Draw(mask).rounded_rectangle([0, 0, S-1, S-1], radius=220, fill=255)
         bg = Image.new('RGBA', (S, S), (0, 0, 0, 0)); bg.paste(im, (0, 0), mask); im = bg
@@ -48,7 +33,7 @@ manifest = {
   "name": "Inventory management", "short_name": "Inventory", "lang": "pt-BR",
   "description": "Etiquetas de validade para cozinha e relatório diário de produção.",
   "start_url": "./", "scope": "./", "id": "./", "display": "standalone", "orientation": "portrait",
-  "background_color": "#F6F5F1", "theme_color": "#1F6F4A", "categories": ["food", "productivity", "business"],
+  "background_color": "#EDD1B9", "theme_color": "#EDD1B9", "categories": ["food", "productivity", "business"],
   "icons": [
     {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
     {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
@@ -65,7 +50,7 @@ html = f'''<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1F6F4A">
+<meta name="theme-color" content="#EDD1B9">
 <meta name="description" content="Etiquetas de validade para cozinha e relatório diário de produção.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">

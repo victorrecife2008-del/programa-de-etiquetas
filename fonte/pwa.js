@@ -29,7 +29,7 @@
             if (nw.state === 'installed' && navigator.serviceWorker.controller) {
               const t = document.createElement('div');
               t.className = 'toast'; t.setAttribute('role', 'status');
-              t.innerHTML = 'Nova versão disponível. <button class="lnk" style="color:#9fd6b8;min-height:0;padding:0 4px">Atualizar</button>';
+              t.innerHTML = 'Nova versão disponível. <button class="lnk" style="color:#F0C8A8;min-height:0;padding:0 4px">Atualizar</button>';
               t.querySelector('button').onclick = () => location.reload();
               document.body.appendChild(t);
             }

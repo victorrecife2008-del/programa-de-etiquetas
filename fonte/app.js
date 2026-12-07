@@ -120,7 +120,7 @@
   const VIEWS = {};
   let acoes = {};
   let carregado = false;
-  const TELA_ABERTURA = '<div class="abertura" role="status"><svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1F6F4A"/><rect x="13" y="18" width="38" height="29" rx="3" fill="#F6F5F1"/><rect x="17" y="24" width="18" height="3" rx="1.5" fill="#1C1C1A"/><rect x="17" y="31" width="21" height="5" rx="1" fill="#1C1C1A"/><rect x="17" y="39" width="15" height="2" rx="1" fill="#78786F"/><rect x="40" y="35" width="7" height="7" fill="#1C1C1A"/></svg><span>Inventory management</span></div>';
+  const TELA_ABERTURA = '<div class="abertura" role="status">' + (window.EMBLEMA_MATUTA ? '<img class="emblema" alt="Pizzaria Matuta" src="' + window.EMBLEMA_MATUTA + '">' : '') + '<span>Inventory management</span></div>';
   function render() {
     fecharModal();
     if (!carregado) { root().innerHTML = TELA_ABERTURA; return; }
@@ -201,7 +201,7 @@
     const dataTxt = dias[agora.getDay()] + ', ' + agora.getDate() + ' de ' + meses[agora.getMonth()];
     const semBackup = S.ehAdmin && backupVencido();
     const tam = cfg.ajustes.tamanhoPadrao.replace('x', '×');
-    let html = '<header class="hdr"><h1><span class="sup">' + (S.perfil ? 'Olá, ' + esc(S.perfil.nome) + ' · ' : '') + esc(dataTxt) + '</span>Etiquetas</h1>' +
+    let html = '<header class="hdr">' + (window.EMBLEMA_MATUTA ? '<img class="emblema-mini" alt="Pizzaria Matuta" src="' + window.EMBLEMA_MATUTA + '">' : '') + '<h1><span class="sup">' + (S.perfil ? 'Olá, ' + esc(S.perfil.nome) + ' · ' : '') + esc(dataTxt) + '</span>Etiquetas</h1>' +
       (S.perfil ? '<button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none;gap:6px" data-a="sairTopo" aria-label="Sair da conta de ' + esc(S.perfil.nome) + '">' + I.sair + 'Sair</button>' : '') + '</header><div class="sec">';
     if (!S.podeSalvar) html += '<div class="aviso warn" role="alert">Este navegador não está deixando o app salvar os dados. O que você fizer agora some ao fechar. Abra o app pelo link em uma aba normal do navegador.</div>';
     const antigos = S.modo === 'nuvem' && S.ehAdmin && typeof FirebaseSync !== 'undefined' ? S.dadosLocaisAntigos() : null;
@@ -2249,7 +2249,7 @@
     else {
       if (document.querySelector('.toast-versao')) return true;
       const t = document.createElement('div'); t.className = 'toast toast-versao'; t.setAttribute('role', 'status');
-      t.innerHTML = 'Versão nova do app. <button class="lnk" style="color:#9fd6b8;min-height:0;padding:0 4px">Atualizar</button>';
+      t.innerHTML = 'Versão nova do app. <button class="lnk" style="color:#F0C8A8;min-height:0;padding:0 4px">Atualizar</button>';
       t.querySelector('button').onclick = aplicar; document.body.appendChild(t);
     }
     return true;
