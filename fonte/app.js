@@ -673,6 +673,22 @@
     const d = new Date(p.recebidoEm);
     return '<span style="color:' + (p.status === 'problema' ? '#B3261E' : 'var(--green)') + ';font-weight:600">' + (p.status === 'problema' ? 'Recebido com problema' : 'Recebido') + ' por ' + esc(p.recebidoPor || '—') + ' · ' + S.fmtData(d, true).slice(0, 5) + ' ' + S.fmtHora(d) + '</span>';
   }
+  // Prazo de pagamento: "À vista", "28 dias", "28/35/42" → datas de vencimento a partir do dia da entrega
+  function vencimentosPed(p) {
+    const t = String(p.prazo || '').trim();
+    if (!t || /vista/i.test(t)) return [];
+    const ns = (t.match(/\d+/g) || []).map(Number).filter((n) => n > 0 && n <= 365);
+    const base = /^\d{4}-\d{2}-\d{2}$/.test(p.dia) ? S.deKey(p.dia) : new Date();
+    return ns.map((n) => S.addDias(base, n));
+  }
+  function prazoPedTxt(p) {
+    const t = String(p.prazo || '').trim();
+    if (!t) return '';
+    if (/vista/i.test(t)) return 'À vista';
+    const v = vencimentosPed(p), hoje = S.diaKey(new Date());
+    const nums = (t.match(/\d+/g) || []).join('/');
+    return 'Prazo ' + (nums ? nums + ' dias' : esc(t)) + (v.length ? ' · vence ' + v.map((d) => { const k = S.diaKey(d), f = S.fmtData(d, true).slice(0, 5); return k < hoje ? f : k === hoje ? '<b>hoje</b>' : f; }).join(', ') : '');
+  }
   function receberPedido(p, depois) {
     if (pedRecebido(p)) {
       modal('<h3>' + esc(p.fornecedor) + '</h3><p>' + statusPedTxt(p) + (p.obsRecebimento ? '<br>' + esc(p.obsRecebimento) : '') + '</p>' +
@@ -742,43 +758,46 @@
   }
   function viewListaPedidos() {
     if (ui.pedSem == null) ui.pedSem = 0;
+    if (ui.pedAba === 'conf') return viewPedidosConferidos();
     if (ui.pedLoja == null || S.lojas().length > 1) ui.pedLoja = ''; // multiloja: só os pedidos da loja em uso
     const ini = S.addDias(inicioSemana(new Date()), 7 * ui.pedSem), dias = Array.from({ length: 7 }, (_, i) => S.diaKey(S.addDias(ini, i)));
     const daLoja = (p) => !ui.pedLoja || S.norm(p.loja) === S.norm(ui.pedLoja);
     const daSemana = S.pedidos().filter((p) => p.dia >= dias[0] && p.dia <= dias[6]);
-    const lista = daSemana.filter(daLoja), rec = lista.filter(pedRecebido).length;
+    const daSemLoja = daSemana.filter(daLoja), rec = daSemLoja.filter(pedRecebido).length, lista = daSemLoja.filter((p) => !pedRecebido(p));
     const fim = S.addDias(ini, 6), hoje = S.diaKey(new Date());
     const abas = S.lojas().length > 1 ? '' : '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
       [['', 'Todas']].concat(S.lojas().map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = daSemana.filter((p) => (!v || S.norm(p.loja) === S.norm(v)) && !pedRecebido(p)).length;
         return '<button class="chip" role="tab" data-a="lojaP" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.pedLoja) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
     let html = '<header class="hdr"><h1><span class="sup">Entregas de fornecedores</span>Pedidos da semana</h1></header><div class="sec">' +
+      abasPedidos('rec') +
       '<a class="btn" href="#/pedidos/novo">' + I.mais + 'Novo pedido</a>' +
       '<div class="card linha" style="padding:6px"><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="-1" aria-label="Semana anterior">‹</button>' +
-      '<span class="tx" style="text-align:center"><span class="t1">' + (ui.pedSem === 0 ? 'Esta semana' : ui.pedSem === 1 ? 'Próxima semana' : ui.pedSem === -1 ? 'Semana passada' : 'Semana') + '</span><span class="t2">' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + ' · ' + rec + ' de ' + lista.length + ' recebidos</span></span>' +
+      '<span class="tx" style="text-align:center"><span class="t1">' + (ui.pedSem === 0 ? 'Esta semana' : ui.pedSem === 1 ? 'Próxima semana' : ui.pedSem === -1 ? 'Semana passada' : 'Semana') + '</span><span class="t2">' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + ' · ' + plural(lista.length, 'a receber', 'a receber') + (rec ? ' · ' + rec + ' conferido' + (rec > 1 ? 's' : '') : '') + '</span></span>' +
       '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="1" aria-label="Próxima semana">›</button></div>' + abas + '</div>';
     dias.forEach((k) => {
       const doDia = lista.filter((p) => p.dia === k);
       if (!doDia.length) return;
-      const r = doDia.filter(pedRecebido).length;
-      html += '<div class="sec-t"><h2>' + fmtDia(k) + (k === hoje ? ' · hoje' : '') + '</h2><span class="dica">' + r + ' de ' + doDia.length + '</span></div><div class="sec" style="padding-top:0">';
+      html += '<div class="sec-t"><h2>' + fmtDia(k) + (k === hoje ? ' · hoje' : '') + '</h2><span class="dica">' + plural(doDia.length, 'pedido', 'pedidos') + '</span></div><div class="sec" style="padding-top:0">';
       doDia.forEach((p) => {
         const ok = pedRecebido(p);
         html += '<div class="card linha" style="gap:10px"><a href="#/pedidos/' + p.id + '" class="tx" style="color:inherit;text-decoration:none;min-width:0"><span class="t1">' + esc(p.fornecedor || 'Sem empresa') + '</span>' +
           '<span class="t2">' + esc(p.loja || '—') + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · ' + I.pdf.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' romaneio' : ' · sem romaneio') + '</span>' +
+          (p.prazo ? '<span class="t2">' + prazoPedTxt(p) + '</span>' : '') +
           '<span class="t2">' + statusPedTxt(p) + '</span></a>' +
           '<button class="marca ' + (p.status === 'problema' ? 'x' : 'ok') + '" data-a="receber" data-id="' + p.id + '" aria-pressed="' + ok + '" aria-label="' + (ok ? 'Recebido' : 'Marcar como recebido') + ': ' + esc(p.fornecedor) + '">' + (ok ? (p.status === 'problema' ? '!' : '✓') : '') + '</button></div>';
       });
       html += '</div>';
     });
-    const pend = lista.filter((p) => !pedRecebido(p)), prob = lista.filter((p) => p.status === 'problema');
+    const pend = lista, prob = daSemLoja.filter((p) => p.status === 'problema');
     if (pend.length || prob.length) {
       const diaAviso = Number(S.config().avisoPedidos.dia), ehDia = ui.pedSem === 0 && new Date().getDay() === diaAviso;
       html += '<div class="sec" style="padding-top:0"><div class="aviso ' + (ehDia && pend.length ? 'warn' : 'info') + '" style="display:flex;flex-direction:column;gap:8px"><span>' +
         (pend.length ? '<b>' + plural(pend.length, 'pedido ainda não entregue', 'pedidos ainda não entregues') + '</b>' : '') + (pend.length && prob.length ? ' e ' : '') + (prob.length ? '<b>' + plural(prob.length, 'com problema', 'com problema') + '</b>' : '') +
         (ehDia ? ' — hoje é dia do aviso semanal.' : ' nesta semana.') + '</span><button class="btn wpp peq" data-a="wppPend">' + I.wpp + 'Avisar no WhatsApp</button></div></div>';
     }
-    if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhum pedido ' + (ui.pedLoja ? 'para ' + esc(ui.pedLoja) + ' ' : '') + 'nesta semana. Toque em <b>Novo pedido</b> para cadastrar uma entrega.</div></div>';
+    if (!lista.length) html += '<div class="sec"><div class="vazio">' + (rec ? 'Todos os pedidos desta semana já foram conferidos. Veja na aba <b>Conferidos</b>.' : 'Nenhum pedido ' + (ui.pedLoja ? 'para ' + esc(ui.pedLoja) + ' ' : '') + 'nesta semana. Toque em <b>Novo pedido</b> para cadastrar uma entrega.') + '</div></div>';
     return { html, aba: 'pedidos', acoes: {
+      pedAba: (b) => { ui.pedAba = b.dataset.v; atualizar(); },
       sem: (b) => { ui.pedSem += Number(b.dataset.v); atualizar(); },
       lojaP: (b) => { ui.pedLoja = b.dataset.v; atualizar(); },
       receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); },
@@ -789,6 +808,41 @@
           (prob.length ? '*Com problema (' + prob.length + '):*\n' + prob.map(li).join('\n') : '');
         window.open('https://wa.me/?text=' + encodeURIComponent(txt.trim()), '_blank', 'noopener');
       }
+    } };
+  }
+  function abasPedidos(at) {
+    const nConf = S.pedidos().filter(pedRecebido).length, nRec = S.pedidos().filter((p) => !pedRecebido(p)).length;
+    return '<div class="seg" style="grid-template-columns:1fr 1fr" role="tablist" aria-label="Pedidos">' +
+      '<button role="tab" data-a="pedAba" data-v="rec" aria-pressed="' + (at === 'rec') + '">A receber' + (nRec ? ' · ' + nRec : '') + '</button>' +
+      '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button></div>';
+  }
+  // Aba dos pedidos já conferidos: por dia em que foram conferidos, com filtro de período
+  function viewPedidosConferidos() {
+    if (ui.pedConfData == null) ui.pedConfData = '30';
+    const diaConf = (p) => p.recebidoEm ? S.diaKey(new Date(p.recebidoEm)) : p.dia;
+    const porData = filtroData(ui.pedConfData);
+    const todos = S.pedidos().filter(pedRecebido).map((p) => ({ p, dia: diaConf(p) })).filter(porData)
+      .sort((a, b) => String(b.p.recebidoEm || b.dia).localeCompare(String(a.p.recebidoEm || a.dia)));
+    const prob = todos.filter((x) => x.p.status === 'problema').length, hoje = S.diaKey(new Date());
+    const venc = todos.map((x) => vencimentosPed(x.p).map((d) => S.diaKey(d))).reduce((a, v) => a.concat(v), []).filter((k) => k >= hoje && k <= S.diaKey(S.addDias(new Date(), 7))).length;
+    let html = '<header class="hdr"><h1><span class="sup">Entregas de fornecedores</span>Pedidos conferidos</h1></header><div class="sec">' + abasPedidos('conf') +
+      filtroDataHtml(ui.pedConfData, 'pedConfData') +
+      '<div class="grid3"><div class="stat ok"><b>' + todos.length + '</b><span>conferidos</span></div><div class="stat"><b' + (prob ? ' style="color:#B3261E"' : '') + '>' + prob + '</b><span>com problema</span></div><div class="stat"><b>' + venc + '</b><span>vencem em 7 dias</span></div></div></div>';
+    let atual = '';
+    todos.forEach(({ p, dia }) => {
+      if (dia !== atual) { if (atual) html += '</div>'; atual = dia; html += '<div class="sec-t"><h2>' + fmtDia(dia) + (dia === hoje ? ' · hoje' : '') + '</h2></div><div class="sec" style="padding-top:0">'; }
+      html += '<a class="card" href="#/pedidos/' + p.id + '" style="display:flex;flex-direction:column;gap:3px;padding:10px 14px;color:inherit;text-decoration:none;border-left:4px solid ' + (p.status === 'problema' ? '#B3261E' : 'var(--green)') + '">' +
+        '<b>' + esc(p.fornecedor || 'Sem empresa') + '</b>' +
+        '<span class="dica" style="margin:0">' + esc(p.loja || '—') + ' · entrega ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · romaneio' : '') + '</span>' +
+        (p.prazo ? '<span class="dica" style="margin:0">' + prazoPedTxt(p) + '</span>' : '') +
+        '<span style="font-size:13px">' + statusPedTxt(p) + '</span>' + (p.obsRecebimento ? '<span class="dica" style="margin:0">' + esc(p.obsRecebimento) + '</span>' : '') + '</a>';
+    });
+    if (atual) html += '</div>';
+    if (!todos.length) html += '<div class="sec"><div class="vazio">Nenhum pedido conferido nesse período.</div></div>';
+    return { html, aba: 'pedidos', acoes: {
+      pedAba: (b) => { ui.pedAba = b.dataset.v; atualizar(); },
+      pedConfData: (b) => { ui.pedConfData = b.dataset.v; atualizar(); },
+      change: (el) => { if (el.dataset.dia === 'pedConfData') { ui.pedConfData = el.value || '30'; atualizar(); } }
     } };
   }
   function viewFormPedido(id) {
@@ -804,6 +858,8 @@
       '<div class="campo"><label class="lbl" for="pd-forn">Empresa que vai entregar</label><input id="pd-forn" class="inp" list="pd-forns" value="' + esc(p.fornecedor) + '" placeholder="Ex.: Ceasa, Atacadão, Laticínios X" autocomplete="off"><datalist id="pd-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
       '<div class="campo"><label class="lbl" for="pd-loja">Loja que recebe</label><select id="pd-loja" class="inp">' + S.lojas().filter((l) => S.lojas().length < 2 || S.norm(l.nome) === S.norm(p.loja || S.minhaLoja())).map((l) => '<option' + (S.norm(l.nome) === S.norm(p.loja) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="pd-dia">Dia da entrega</label><input id="pd-dia" type="date" class="inp" value="' + esc(p.dia) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="pd-prazo">Prazo de pagamento</label><input id="pd-prazo" class="inp" list="pd-prazos" value="' + esc(p.prazo || '') + '" placeholder="Ex.: À vista, 28 dias, 28/35/42" autocomplete="off"><datalist id="pd-prazos">' + ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '45 dias', '28/35 dias', '28/35/42 dias', '30/60/90 dias'].map((x) => '<option value="' + x + '">').join('') + '</datalist>' +
+        '<span class="dica" style="margin-top:4px" id="pd-venc">' + (vencimentosPed(p).length ? 'Vence ' + vencimentosPed(p).map((d) => S.fmtData(d, true)).join(', ') : 'Os dias contam a partir do dia da entrega.') + '</span></div>' +
       '<div class="campo"><label class="lbl" for="pd-num">Nº do pedido ou da nota (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
       '<div class="campo"><label class="lbl" for="pd-obs">O que vem / observação (opcional)</label><input id="pd-obs" class="inp" value="' + esc(p.obs) + '" placeholder="Ex.: hortifrúti da semana"></div>' +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio de entrega</h2></div>' +
@@ -812,12 +868,17 @@
       '<div class="grid2"><button class="btn sec2" data-a="arq">' + I.pdf + 'PDF ou foto</button><button class="btn sec2" data-a="foto">' + I.camera + 'Tirar foto</button></div>' +
       '<input type="file" id="pd-arq" accept="application/pdf,image/*" multiple hidden><input type="file" id="pd-cam" accept="image/*" capture="environment" hidden>' +
       '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar pedido</button></div>';
-    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.numero = $('#pd-num').value.trim(); p.obs = $('#pd-obs').value.trim(); };
+    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.numero = $('#pd-num').value.trim(); p.obs = $('#pd-obs').value.trim(); p.prazo = $('#pd-prazo').value.trim(); };
     return { html, semNav: true, acoes: {
       arq: () => { lerCampos(); $('#pd-arq').click(); },
       foto: () => { lerCampos(); $('#pd-cam').click(); },
       tirarAnx: (b) => { lerCampos(); R.tirar.push(b.dataset.id); atualizar(); },
       tirarNovo: (b) => { lerCampos(); R.novos.splice(Number(b.dataset.i), 1); atualizar(); },
+      input: (el) => {
+        if (el.id !== 'pd-prazo' && el.id !== 'pd-dia') return;
+        const v = vencimentosPed({ prazo: $('#pd-prazo').value, dia: $('#pd-dia').value });
+        $('#pd-venc').textContent = /vista/i.test($('#pd-prazo').value) ? 'Pagamento na entrega.' : v.length ? 'Vence ' + v.map((d) => S.fmtData(d, true)).join(', ') : 'Os dias contam a partir do dia da entrega.';
+      },
       change: async (el) => {
         if (el.id !== 'pd-arq' && el.id !== 'pd-cam') return;
         lerCampos();
@@ -831,7 +892,7 @@
         if (!p.fornecedor) { toast('Escreva a empresa que vai entregar.'); $('#pd-forn').focus(); return; }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dia)) { toast('Escolha o dia da entrega.'); return; }
         const q = existente ? S.pedido(id) : p;
-        if (existente) Object.assign(q, { fornecedor: p.fornecedor, loja: p.loja, dia: p.dia, numero: p.numero, obs: p.obs });
+        if (existente) Object.assign(q, { fornecedor: p.fornecedor, loja: p.loja, dia: p.dia, numero: p.numero, obs: p.obs, prazo: p.prazo });
         const ficam = (q.anexos || []).filter((a) => !R.tirar.includes(a.id));
         (q.anexos || []).filter((a) => R.tirar.includes(a.id)).forEach((a) => S.excluirAnexo(a));
         q.anexos = ficam.concat(R.novos.map((a) => S.salvarAnexo(q.id, a.nome, a.tipo, a.dados)));
@@ -848,6 +909,7 @@
     const ok = pedRecebido(p), criado = new Date(p.criadoEm);
     let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(p.fornecedor) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span><b>Entrega:</b> ' + fmtDia(p.dia) + '</span><span><b>Loja:</b> ' + esc(p.loja || '—') + '</span>' +
+      (p.prazo ? '<span><b>Pagamento:</b> ' + prazoPedTxt(p) + '</span>' : '') +
       (p.numero ? '<span><b>Nº:</b> ' + esc(p.numero) + '</span>' : '') + (p.obs ? '<span><b>Obs.:</b> ' + esc(p.obs) + '</span>' : '') +
       '<span class="dica" style="margin:0">Cadastrado por ' + esc(p.criadoPor || '—') + ' em ' + S.fmtData(criado, true) + '</span></div>' +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio</h2></div>' +

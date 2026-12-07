@@ -24,13 +24,15 @@ async def main():
         await pg.screenshot(path='test/shots/pedidos-aba.png')
         await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(200)  # multiloja: o pedido é da loja em uso
         await pg.click('a[href="#/pedidos/novo"]'); await pg.wait_for_timeout(200)
-        await pg.fill('#pd-forn', 'Ceasa Hortifrúti'); await pg.select_option('#pd-loja', 'Casa Forte'); await pg.fill('#pd-num', '4521'); await pg.fill('#pd-obs', 'Verduras')
+        await pg.fill('#pd-forn', 'Ceasa Hortifrúti'); await pg.select_option('#pd-loja', 'Casa Forte'); await pg.fill('#pd-num', '4521'); await pg.fill('#pd-obs', 'Verduras'); await pg.fill('#pd-prazo', '28/35 dias'); await pg.wait_for_timeout(100)
+        check('Vence ' in await pg.inner_text('#pd-venc'), 'prazo mostra os vencimentos no cadastro')
         await pg.set_input_files('#pd-arq', ['test/fix/romaneio.pdf', 'test/fix/foto.jpg']); await pg.wait_for_timeout(1500)
         body = await pg.inner_text('body')
         check('romaneio.pdf' in body and 'foto.jpg' in body and 'Ceasa' in await pg.input_value('#pd-forn'), 'anexos entram e campos ficam')
         await pg.click('[data-a=salvar]'); await pg.wait_for_timeout(800)
         peds = await pg.evaluate("Store.pedidos()")
         check(len(peds)==1 and peds[0]['loja']=='Casa Forte' and len(peds[0]['anexos'])==2, 'pedido salvo com 2 anexos')
+        check(peds[0].get('prazo')=='28/35 dias' and 'Prazo 28/35 dias · vence' in await pg.inner_text('body'), 'prazo salvo e mostrado na lista')
         pdf = [a for a in peds[0]['anexos'] if a['tipo']=='application/pdf'][0]
         foto = [a for a in peds[0]['anexos'] if a['tipo']=='image/jpeg'][0]
         check(pdf['partes']>=2, f'PDF grande cortado em {pdf["partes"]} partes')
@@ -39,7 +41,7 @@ async def main():
         tam = await pg.evaluate(f"Store.lerAnexo({{id:'{pdf['id']}', partes:{pdf['partes']}, tipo:'application/pdf'}}).then(u => atob(u.split(',')[1]).length)")
         check(tam == pathlib.Path('test/fix/romaneio.pdf').stat().st_size, f'PDF volta inteiro ({tam} bytes)')
         body = await pg.inner_text('body')
-        check('Ceasa Hortifrúti' in body and '0 de 1 recebidos' in body, 'lista da semana mostra o pedido')
+        check('Ceasa Hortifrúti' in body and '1 a receber' in body, 'lista da semana mostra o pedido')
         await pg.screenshot(path='test/shots/pedidos-lista.png', full_page=True)
         check('1 pedido ainda não entregue' in await pg.inner_text('body'), 'aviso de pendentes na lista')
         await pg.click('[data-a=wppPend]'); ab = await pg.evaluate('window.__abertos')
@@ -52,11 +54,13 @@ async def main():
         p0 = await pg.evaluate("Store.pedidos()[0]")
         check(p0['status']=='recebido' and p0['recebidoPor']=='Maria' and p0['recebidoEm'], 'recebido por Maria com hora')
         body = await pg.inner_text('body')
-        check('Recebido por Maria' in body and '1 de 1 recebidos' in body, 'lista mostra ✓ e quem recebeu')
-        check(await pg.locator('[data-a=receber][aria-pressed=true]').count()==1, 'marca ✓ ligada')
+        check(await pg.locator('[data-a=receber]').count()==0 and 'Conferidos · 1' in body, f'conferido sai da aba A receber')
+        await pg.click('[data-a=pedAba][data-v=conf]'); await pg.wait_for_timeout(300)
+        body = await pg.inner_text('body')
+        check('Pedidos conferidos' in body and 'Recebido por Maria' in body and 'Ceasa' in body, 'aba Conferidos mostra o pedido e quem recebeu')
         await pg.screenshot(path='test/shots/pedidos-recebido.png', full_page=True)
         # detalhe, abrir foto
-        await pg.click('a[href^="#/pedidos/"].tx'); await pg.wait_for_timeout(300)
+        await pg.click('a.card[href^="#/pedidos/"]'); await pg.wait_for_timeout(300)
         await pg.click('[data-a=abrir][data-i="1"]'); await pg.wait_for_timeout(1200)
         check(await pg.locator('.modal-fundo img').count()==1, 'foto do romaneio abre na tela')
         await pg.screenshot(path='test/shots/pedido-foto.png')
@@ -75,10 +79,10 @@ async def main():
         n2 = await pg.evaluate("Array.from(__store.keys()).filter(k => k.includes('anexos/') && __store.get(k)).length")
         check(len(await pg.evaluate("Store.pedidos()[0].anexos"))==1 and n2 == pdf['partes'], f'remover anexo apaga as partes ({n2})')
         # semana seguinte vazia
-        await pg.click('a[href="#/pedidos"]'); await pg.click('[data-a=sem][data-v="1"]'); await pg.wait_for_timeout(200)
+        await pg.click('a[href="#/pedidos"]'); await pg.click('[data-a=pedAba][data-v=rec]'); await pg.click('[data-a=sem][data-v="1"]'); await pg.wait_for_timeout(200)
         check('Próxima semana' in await pg.inner_text('body') and 'Nenhum pedido' in await pg.inner_text('body'), 'navega entre semanas')
         # apagar
-        await pg.click('[data-a=sem][data-v="-1"]'); await pg.click('a[href^="#/pedidos/"].tx'); await pg.click('[data-a=apagar]'); await pg.click('[data-m=sim]'); await pg.wait_for_timeout(300)
+        await pg.click('[data-a=sem][data-v="-1"]'); await pg.click('[data-a=pedAba][data-v=conf]'); await pg.click('a.card[href^="#/pedidos/"]'); await pg.click('[data-a=apagar]'); await pg.click('[data-m=sim]'); await pg.wait_for_timeout(300)
         n3 = await pg.evaluate("Array.from(__store.keys()).filter(k => k.includes('anexos/') && __store.get(k)).length")
         check(await pg.evaluate("Store.pedidos().length")==0 and n3==0, 'apagar pedido apaga o romaneio')
         # Ajustes: aviso semanal
