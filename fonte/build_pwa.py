@@ -45,7 +45,7 @@ icone(180, True).convert('RGB').save(out/'icons/apple-touch-icon.png')
 icone(32).save(out/'icons/favicon-32.png')
 
 manifest = {
-  "name": "Etiquetas de Produção", "short_name": "Etiquetas", "lang": "pt-BR",
+  "name": "Inventory management", "short_name": "Inventory", "lang": "pt-BR",
   "description": "Etiquetas de validade para cozinha e relatório diário de produção.",
   "start_url": "./", "scope": "./", "id": "./", "display": "standalone", "orientation": "portrait",
   "background_color": "#F6F5F1", "theme_color": "#1F6F4A", "categories": ["food", "productivity", "business"],
@@ -67,8 +67,8 @@ html = f'''<!DOCTYPE html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Etiquetas">
-<title>Etiquetas de Produção</title>
+<meta name="apple-mobile-web-app-title" content="Inventory">
+<title>Inventory management</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">

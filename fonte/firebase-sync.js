@@ -41,7 +41,7 @@ const FirebaseSync = (() => {
     document.getElementById('nav').innerHTML = '';
     raiz.className = 'app sem-nav';
     raiz.innerHTML = '<div class="sec" style="padding-top:12vh;gap:16px;max-width:420px;margin:0 auto;width:100%">' +
-      '<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;color:var(--quiet)">Etiquetas de Produção</span>' + html + '</div>';
+      '<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;color:var(--quiet)">Inventory management</span>' + html + '</div>';
   }
   function telaLogin(msg, carregando, login) {
     tela('<h1 style="margin:0;font-size:28px">Entrar</h1><p class="dica" style="margin:0;font-size:14px">Use o e-mail e a senha cadastrados no app pelo administrador da cozinha.</p></div>' +

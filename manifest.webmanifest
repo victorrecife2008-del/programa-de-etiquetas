@@ -1,6 +1,6 @@
 {
-  "name": "Etiquetas de Produção",
-  "short_name": "Etiquetas",
+  "name": "Inventory management",
+  "short_name": "Inventory",
   "lang": "pt-BR",
   "description": "Etiquetas de validade para cozinha e relatório diário de produção.",
   "start_url": "./",

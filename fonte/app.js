@@ -120,7 +120,7 @@
   const VIEWS = {};
   let acoes = {};
   let carregado = false;
-  const TELA_ABERTURA = '<div class="abertura" role="status"><svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1F6F4A"/><rect x="13" y="18" width="38" height="29" rx="3" fill="#F6F5F1"/><rect x="17" y="24" width="18" height="3" rx="1.5" fill="#1C1C1A"/><rect x="17" y="31" width="21" height="5" rx="1" fill="#1C1C1A"/><rect x="17" y="39" width="15" height="2" rx="1" fill="#78786F"/><rect x="40" y="35" width="7" height="7" fill="#1C1C1A"/></svg><span>Etiquetas de Produção</span></div>';
+  const TELA_ABERTURA = '<div class="abertura" role="status"><svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1F6F4A"/><rect x="13" y="18" width="38" height="29" rx="3" fill="#F6F5F1"/><rect x="17" y="24" width="18" height="3" rx="1.5" fill="#1C1C1A"/><rect x="17" y="31" width="21" height="5" rx="1" fill="#1C1C1A"/><rect x="17" y="39" width="15" height="2" rx="1" fill="#78786F"/><rect x="40" y="35" width="7" height="7" fill="#1C1C1A"/></svg><span>Inventory management</span></div>';
   function render() {
     fecharModal();
     if (!carregado) { root().innerHTML = TELA_ABERTURA; return; }
