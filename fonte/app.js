@@ -3075,7 +3075,7 @@
   async function parearEUsar(d, depois) {
     if (d.pareado) { usarImpressora(d, depois); return; }
     modal('<h3>Pareando…</h3><p>Conectando com <b>' + esc(d.nome || d.endereco) + '</b>. Se o celular pedir confirmação, toque em <b>Parear</b>. Se pedir código, use <b>0000</b>.</p>', {});
-    try { const r = await BtPrinter.parear(d.endereco); usarImpressora(Object.assign({}, d, r || {}, { pareado: true }), depois); }
+    try { const r = await BtPrinter.parear(d.endereco, d.nome); usarImpressora(Object.assign({}, d, r || {}, { pareado: true }), depois); }
     catch (e) { modal('<h3>Não pareou</h3><p>' + esc(BtPrinter.erroAmigavel(e)) + '</p><div class="grid2"><button class="btn sec2" data-m="fechar">Fechar</button><button class="btn" data-m="denovo">Tentar de novo</button></div>', { fechar: fecharModal, denovo: () => parearEUsar(d, depois) }); }
   }
   async function procurarImpressoras(depois) {

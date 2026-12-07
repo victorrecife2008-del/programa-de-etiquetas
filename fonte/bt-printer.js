@@ -344,7 +344,16 @@ const BtPrinter = (() => {
     const r = await chamar('procurar', { segundos: segundos || 12 });
     return ((r && r.dispositivos) || []).filter((d) => d.nome || d.pareado);
   }
-  const parear = (endereco) => chamar('parear', { endereco, pin: '0000' });
+  // Senha de pareamento: Oasis (OIA-8380/8381) usa 1234; a maioria das outras, 0000. Tenta a provável e depois a outra.
+  const parear = async (endereco, nome) => {
+    const pins = /OIA|8380|8381|oasis/i.test(nome || '') ? ['1234', '0000'] : ['0000', '1234'];
+    let erro;
+    for (const pin of pins) {
+      try { return await chamar('parear', { endereco, pin }); }
+      catch (e) { erro = e; if (!/RECUSADO|FALHOU/i.test(String(e && (e.message || e)))) break; }
+    }
+    throw erro;
+  };
   // Parece impressora? (para mostrar primeiro na lista)
   const pareceImpressora = (nome) => ehNiimbot(nome) || /print|impress|label|etiq|thermal|term|pos|xp-|mht|zj|gprinter|munbyn|phomemo|^m\d{2}|^d\d{2}|^q\d|^p\d|tsc|zebra|elgin|bematech|knup|hprt|jk-/i.test(String(nome || ''));
 
