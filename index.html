@@ -178,7 +178,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '632ec69ab1'; window.__VERSAO_EM = '2026-12-07T14:37:34Z';
+window.__VERSAO = 'e4f3282dfd'; window.__VERSAO_EM = '2026-12-07T14:45:10Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1853,7 +1853,7 @@ const FirebaseSync = (() => {
   const DOMINIO = '@equipe.etiquetas'; // login simples "ana" vira "ana@equipe.etiquetas"
   const VERSAO = '10.14.1';
   // No app Android o SDK vem dentro do próprio app (pasta firebase/); no site, do Google.
-  const sdkUrl = (m) => (window.Capacitor ? 'firebase/' : 'https://www.gstatic.com/firebasejs/' + VERSAO + '/') + 'firebase-' + m + '-compat.js';
+  const sdkUrl = (m) => (window.Capacitor && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'firebase/' : 'https://www.gstatic.com/firebasejs/' + VERSAO + '/') + 'firebase-' + m + '-compat.js';
   const KP = 'etiquetas-producao.perfil';
   let db = null, auth = null, perfil = null;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

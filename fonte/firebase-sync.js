@@ -13,7 +13,7 @@ const FirebaseSync = (() => {
   const DOMINIO = '@equipe.etiquetas'; // login simples "ana" vira "ana@equipe.etiquetas"
   const VERSAO = '10.14.1';
   // No app Android o SDK vem dentro do próprio app (pasta firebase/); no site, do Google.
-  const sdkUrl = (m) => (window.Capacitor ? 'firebase/' : 'https://www.gstatic.com/firebasejs/' + VERSAO + '/') + 'firebase-' + m + '-compat.js';
+  const sdkUrl = (m) => (window.Capacitor && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'firebase/' : 'https://www.gstatic.com/firebasejs/' + VERSAO + '/') + 'firebase-' + m + '-compat.js';
   const KP = 'etiquetas-producao.perfil';
   let db = null, auth = null, perfil = null;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
