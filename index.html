@@ -458,6 +458,7 @@ const Store = (() => {
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const p2 = (n) => String(n).padStart(2, '0');
+  let cnpjCompletado = false;
   const LOJAS_PADRAO = [
     { nome: 'Boa Viagem', cnpj: '26.135.660/0001-73', matriz: true },
     { nome: 'Casa Forte', cnpj: '26.135.660/0004-16', matriz: false },
@@ -520,6 +521,11 @@ const Store = (() => {
       out.unidades.forEach((n) => { if (!out.lojas.some((l) => norm(l.nome) === norm(n))) out.lojas.push({ nome: n, cnpj: '', matriz: false }); });
     }
     out.lojas = out.lojas.filter((l) => l && l.nome);
+    // lojas da empresa sem CNPJ: completa com o CNPJ conhecido (o app grava de volta na primeira carga)
+    out.lojas.forEach((l) => {
+      const pad = LOJAS_PADRAO.find((x) => norm(x.nome) === norm(l.nome));
+      if (pad && !String(l.cnpj || '').replace(/\D/g, '')) { l.cnpj = pad.cnpj; cnpjCompletado = true; }
+    });
     if (out.lojas.length && !out.lojas.some((l) => l.matriz)) out.lojas[0].matriz = true;
     out.unidades = out.lojas.map((l) => l.nome);
     if (!Array.isArray(out.ajustes.tamanhosExtra)) out.ajustes.tamanhosExtra = [];
@@ -541,7 +547,7 @@ const Store = (() => {
   }
 
   // ---------- estado em memória ----------
-  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), diasCarregados: new Set(), usuarios: [] };
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), pedidos: new Map(), anexos: new Map(), diasCarregados: new Set(), usuarios: [] };
   let perfil = null; // usuário logado (versão sincronizada): { uid, nome, papel, dono }
   let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
   let podeSalvarLocal = true;
@@ -560,7 +566,7 @@ const Store = (() => {
   function salvarLocal() {
     if (modo !== 'local') return;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()), transferencias: Array.from(mem.transf.values()) }));
+      localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()), transferencias: Array.from(mem.transf.values()), pedidos: Array.from(mem.pedidos.values()), anexos: Array.from(mem.anexos.entries()) }));
       podeSalvarLocal = true;
     } catch (e) { podeSalvarLocal = false; }
     if (typeof AutoBackup !== 'undefined') AutoBackup.agendar();
@@ -593,6 +599,8 @@ const Store = (() => {
         mem.produtos = j.produtos || [];
         (j.lancamentos || []).forEach((l) => mem.lanc.set(l.id, completar(l)));
         (j.transferencias || []).forEach((t) => mem.transf.set(t.id, t));
+        (j.pedidos || []).forEach((t) => mem.pedidos.set(t.id, t));
+        (j.anexos || []).forEach(([k, v]) => mem.anexos.set(k, v));
       } else {
         mem.config = configPadrao(); mem.config.exemplo = true;
         mem.produtos = produtosExemplo();
@@ -656,6 +664,7 @@ const Store = (() => {
     };
     rdb.doc('config/app').onSnapshot((s) => {
       mem.config = normConfig(s.exists ? s.data() : null);
+      if (cnpjCompletado) { cnpjCompletado = false; if (!s.metadata.fromCache && (!perfil || perfil.papel === 'admin' || perfil.dono)) { try { salvarConfig(); } catch (e) { /* sem permissão: fica só na tela */ } } }
       if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
@@ -700,6 +709,10 @@ const Store = (() => {
     // Estoque das lojas (vem da Saipos pelo robô do Google) e requisições
     rdb.collection('estoqueSaipos').onSnapshot((s) => {
       s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
+    rdb.collection('pedidos').where('dia', '>=', diaKey(addDias(new Date(), -120))).onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.pedidos.delete(ch.doc.id); else mem.pedidos.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
       if (mem.pronto) emitir('dados');
     }, () => {});
     rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
@@ -871,6 +884,53 @@ const Store = (() => {
   }
   function tornarMatriz(i) { mem.config.lojas.forEach((l, j) => { l.matriz = j === i; }); salvarConfig(); }
   function excluirLoja(i) { mem.config.lojas.splice(i, 1); if (mem.config.lojas.length && !mem.config.lojas.some((l) => l.matriz)) mem.config.lojas[0].matriz = true; mem.config.unidades = mem.config.lojas.map((x) => x.nome); salvarConfig(); }
+  // ===== Pedidos de fornecedores (entregas da semana) =====
+  // O romaneio (PDF ou foto) vai na coleção "anexos", cortado em partes de até ~700 mil caracteres (limite do documento).
+  const PARTE = 700000;
+  const pedidos = () => Array.from(mem.pedidos.values()).sort((a, b) => String(a.dia).localeCompare(String(b.dia)) || String(a.criadoEm).localeCompare(String(b.criadoEm)));
+  const pedido = (id) => mem.pedidos.get(id) || null;
+  function salvarPedido(p) {
+    p.atualizadoEm = new Date().toISOString();
+    mem.pedidos.set(p.id, p);
+    const { id, ...corpo } = p;
+    emitir('dados');
+    return escrever('pedidos/' + id, corpo);
+  }
+  function novoPedido(dados) {
+    const agora = new Date();
+    return Object.assign({ id: uid(), criadoEm: agora.toISOString(), criadoPor: perfil ? perfil.nome : '', fornecedor: '', loja: minhaLoja() ? minhaLoja().nome : '', dia: diaKey(agora),
+      numero: '', obs: '', anexos: [], status: 'aguardando', recebidoPor: '', recebidoEm: '', obsRecebimento: '' }, dados || {});
+  }
+  function excluirPedido(id) {
+    const p = mem.pedidos.get(id); if (!p) return;
+    (p.anexos || []).forEach((a) => excluirAnexo(a));
+    mem.pedidos.delete(id); emitir('dados');
+    escrever('pedidos/' + id, null);
+  }
+  function salvarAnexo(pedidoId, nome, tipo, dataUrl) {
+    const aid = uid(), b64 = String(dataUrl).split(',')[1] || '', partes = Math.max(1, Math.ceil(b64.length / PARTE));
+    for (let i = 0; i < partes; i++) {
+      const doc = { pedido: pedidoId, ordem: i, partes, nome, tipo, dados: b64.slice(i * PARTE, (i + 1) * PARTE) };
+      if (modo === 'nuvem') escrever('anexos/' + aid + '_' + i, doc); else mem.anexos.set(aid + '_' + i, doc);
+    }
+    if (modo !== 'nuvem') salvarLocal();
+    return { id: aid, nome, tipo, partes, tamanho: Math.round(b64.length * 0.75), em: new Date().toISOString() };
+  }
+  function excluirAnexo(a) {
+    for (let i = 0; i < (a.partes || 1); i++) { if (modo === 'nuvem') escrever('anexos/' + a.id + '_' + i, null); else mem.anexos.delete(a.id + '_' + i); }
+    if (modo !== 'nuvem') salvarLocal();
+  }
+  async function lerAnexo(a) {
+    const ids = Array.from({ length: a.partes || 1 }, (_, i) => a.id + '_' + i);
+    let pedacos;
+    if (modo === 'nuvem') { await pendentes(); pedacos = await Promise.all(ids.map((k) => rdb.doc('anexos/' + k).get().then((d) => (d.exists ? d.data().dados : '')))); }
+    else pedacos = ids.map((k) => (mem.anexos.get(k) || {}).dados || '');
+    const b64 = pedacos.join('');
+    if (!b64) throw new Error('Arquivo não encontrado');
+    return 'data:' + (a.tipo || 'application/octet-stream') + ';base64,' + b64;
+  }
+  const fornecedores = () => Array.from(new Set(pedidos().map((p) => String(p.fornecedor || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
   function excluirReq(id) { mem.req.delete(id); escrever('requisicoes/' + id, null); }
   function excluirTransf(id) { mem.transf.delete(id); escrever('transferencias/' + id, null); }
 
@@ -1057,6 +1117,7 @@ const Store = (() => {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, syncTamanhos, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
@@ -2099,6 +2160,9 @@ const BtPrinter = (() => {
     else if (window.__pwa && window.__pwa.dicaIos()) html += '<div class="aviso info">Para instalar no iPhone: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</div>';
     if (semBackup) html += '<div class="aviso warn" style="display:flex;gap:10px;align-items:center"><span style="flex:1">' + (cfg.ultimoBackup ? 'Hora do backup: o último foi em ' + S.fmtData(new Date(cfg.ultimoBackup)) + '.' : 'Você ainda não salvou um backup fora do celular.') + '</span><button class="btn peq" style="width:auto;padding:0 14px;flex:none" data-a="backupAgora">Salvar agora</button></div>';
     html += '<a class="card linha" href="#/ajustes" style="text-decoration:none;color:inherit;background:var(--green-bg);border-color:transparent"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1" style="color:var(--green-d)">' + esc(cfg.ajustes.impressora || 'Impressão por PDF') + '</span><span class="t2" style="color:var(--green-t)">Etiqueta padrão ' + tam + ' mm</span></span>' + I.seta + '</a>';
+    { const ent = S.pedidos().filter((p) => p.dia === hoje), rec = ent.filter((p) => p.status === 'recebido' || p.status === 'problema').length;
+      html += '<a class="card linha" href="#/pedidos" style="text-decoration:none;color:inherit"><span style="color:var(--green)">' + I.nav.req + '</span><span class="tx"><span class="t1">Pedidos da semana</span><span class="t2">' +
+        (ent.length ? 'Entregas de hoje: ' + rec + ' de ' + ent.length + ' recebidas' : 'Nenhuma entrega marcada para hoje') + '</span></span>' + I.seta + '</a>'; }
     html += '<div class="grid3">' +
       '<div class="stat"><b>' + tot.etiquetas + '</b><span>impressas hoje</span></div>' +
       '<button class="stat' + (vencem.length ? ' alerta' : '') + '" style="text-align:left" data-a="vencem"><b>' + vencem.length + '</b><span>vencem hoje</span></button>' +
@@ -2464,6 +2528,197 @@ const BtPrinter = (() => {
     if (dest) seguir(dest.nome);
     else escolherDestino(seguir);
   }
+
+  // ================= PEDIDOS DE FORNECEDORES (entregas da semana) =================
+  const DIAS_SEM = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  function inicioSemana(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const w = (x.getDay() + 6) % 7; x.setDate(x.getDate() - w); return x; }
+  const fmtDia = (k) => { const d = S.deKey(k); return DIAS_SEM[d.getDay()] + ', ' + S.fmtData(d, true).slice(0, 5); };
+  const pedRecebido = (p) => p.status === 'recebido' || p.status === 'problema';
+  function statusPedTxt(p) {
+    if (!pedRecebido(p)) return '<span style="color:var(--quiet)">Aguardando entrega</span>';
+    const d = new Date(p.recebidoEm);
+    return '<span style="color:' + (p.status === 'problema' ? '#B3261E' : 'var(--green)') + ';font-weight:600">' + (p.status === 'problema' ? 'Recebido com problema' : 'Recebido') + ' por ' + esc(p.recebidoPor || '—') + ' · ' + S.fmtData(d, true).slice(0, 5) + ' ' + S.fmtHora(d) + '</span>';
+  }
+  function receberPedido(p, depois) {
+    if (pedRecebido(p)) {
+      modal('<h3>' + esc(p.fornecedor) + '</h3><p>' + statusPedTxt(p) + (p.obsRecebimento ? '<br>' + esc(p.obsRecebimento) : '') + '</p>' +
+        '<button class="btn sec2" data-m="desfazer">Desfazer conferência</button><button class="btn" data-m="ok">Fechar</button>', {
+        ok: fecharModal,
+        desfazer: () => { const q = S.pedido(p.id); Object.assign(q, { status: 'aguardando', recebidoPor: '', recebidoEm: '', recebidoUid: '', obsRecebimento: '' }); S.salvarPedido(q); fecharModal(); toast('Conferência desfeita.'); if (depois) depois(); else atualizar(); }
+      });
+      return;
+    }
+    const nome = S.perfil ? S.perfil.nome : '';
+    modal('<h3>Conferir entrega</h3><p style="margin:0"><b>' + esc(p.fornecedor) + '</b> · ' + esc(p.loja) + (p.numero ? ' · nº ' + esc(p.numero) : '') + '</p>' +
+      '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(nome) + '" autocomplete="name"></div>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Como chegou"><button data-m="st" data-v="recebido" aria-pressed="true">✓ Tudo certo</button><button data-m="st" data-v="problema" aria-pressed="false">Com problema</button></div>' +
+      '<div class="campo"><label class="lbl" for="rc-obs">Observação (opcional)</label><input id="rc-obs" class="inp" placeholder="Ex.: faltou 1 caixa de tomate"></div>' +
+      '<button class="btn" data-m="ok">✓ Confirmar recebimento</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+      st: (b, m) => { m.querySelectorAll('[data-m=st]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); },
+      nao: fecharModal,
+      ok: (b, m) => {
+        const quem = $('#rc-nome', m).value.trim(), obs = $('#rc-obs', m).value.trim();
+        const st = (m.querySelector('[data-m=st][aria-pressed=true]') || {}).dataset || {};
+        if (!quem) { toast('Escreva quem recebeu.'); $('#rc-nome', m).focus(); return; }
+        if (st.v === 'problema' && !obs) { toast('Conte qual foi o problema.'); $('#rc-obs', m).focus(); return; }
+        const q = S.pedido(p.id);
+        Object.assign(q, { status: st.v || 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: obs });
+        S.salvarPedido(q); fecharModal(); toast('Entrega de ' + q.fornecedor + ' conferida.'); if (depois) depois(); else atualizar();
+      }
+    });
+  }
+  // Romaneio: foto reduzida (JPEG) ou PDF até 5 MB
+  function lerArquivoRomaneio(f) {
+    return new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onerror = () => rej(new Error('Não foi possível ler ' + f.name));
+      if (/^image\//.test(f.type)) {
+        fr.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const max = 1800, k = Math.min(1, max / Math.max(img.width, img.height));
+            const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+            const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(img, 0, 0, c.width, c.height);
+            res({ nome: f.name.replace(/\.[^.]+$/, '') + '.jpg', tipo: 'image/jpeg', dados: c.toDataURL('image/jpeg', 0.72) });
+          };
+          img.onerror = () => rej(new Error('Não foi possível abrir a foto ' + f.name));
+          img.src = fr.result;
+        };
+      } else {
+        if (f.size > 5 * 1024 * 1024) { rej(new Error(f.name + ' tem mais de 5 MB. Mande uma foto do romaneio ou um PDF menor.')); return; }
+        fr.onload = () => res({ nome: f.name, tipo: f.type || 'application/pdf', dados: fr.result });
+      }
+      fr.readAsDataURL(f);
+    });
+  }
+  async function abrirAnexo(a) {
+    toast('Abrindo ' + a.nome + '…');
+    try {
+      const url = await S.lerAnexo(a);
+      if (/^image\//.test(a.tipo)) {
+        modal('<h3 style="word-break:break-all">' + esc(a.nome) + '</h3><img src="' + url + '" alt="Romaneio" style="width:100%;border-radius:10px;border:1px solid var(--line)"><button class="btn sec2" data-m="baixar">Baixar</button><button class="btn" data-m="ok">Fechar</button>', {
+          ok: fecharModal, baixar: async () => { const b = await (await fetch(url)).blob(); salvarArquivo(a.nome, b); }
+        });
+        return;
+      }
+      const b = await (await fetch(url)).blob();
+      if (!temBt() && !downloads) { const u = URL.createObjectURL(b); const w = window.open(u, '_blank', 'noopener'); if (w) { setTimeout(() => URL.revokeObjectURL(u), 60000); return; } }
+      await salvarArquivo(a.nome, b);
+    } catch (e) { toast('Não foi possível abrir o arquivo: ' + ((e && e.message) || e)); }
+  }
+  function viewListaPedidos() {
+    if (ui.pedSem == null) ui.pedSem = 0;
+    if (ui.pedLoja == null) ui.pedLoja = '';
+    const ini = S.addDias(inicioSemana(new Date()), 7 * ui.pedSem), dias = Array.from({ length: 7 }, (_, i) => S.diaKey(S.addDias(ini, i)));
+    const daLoja = (p) => !ui.pedLoja || S.norm(p.loja) === S.norm(ui.pedLoja);
+    const daSemana = S.pedidos().filter((p) => p.dia >= dias[0] && p.dia <= dias[6]);
+    const lista = daSemana.filter(daLoja), rec = lista.filter(pedRecebido).length;
+    const fim = S.addDias(ini, 6), hoje = S.diaKey(new Date());
+    const abas = '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
+      [['', 'Todas']].concat(S.lojas().map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = daSemana.filter((p) => (!v || S.norm(p.loja) === S.norm(v)) && !pedRecebido(p)).length;
+        return '<button class="chip" role="tab" data-a="lojaP" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.pedLoja) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
+    let html = '<header class="hdr sub"><a class="voltar" href="#/inicio" aria-label="Voltar">' + I.voltar + '</a><h1>Pedidos da semana</h1></header><div class="sec">' +
+      '<a class="btn" href="#/pedidos/novo">' + I.mais + 'Novo pedido</a>' +
+      '<div class="card linha" style="padding:6px"><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="-1" aria-label="Semana anterior">‹</button>' +
+      '<span class="tx" style="text-align:center"><span class="t1">' + (ui.pedSem === 0 ? 'Esta semana' : ui.pedSem === 1 ? 'Próxima semana' : ui.pedSem === -1 ? 'Semana passada' : 'Semana') + '</span><span class="t2">' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + ' · ' + rec + ' de ' + lista.length + ' recebidos</span></span>' +
+      '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="1" aria-label="Próxima semana">›</button></div>' + abas + '</div>';
+    dias.forEach((k) => {
+      const doDia = lista.filter((p) => p.dia === k);
+      if (!doDia.length) return;
+      const r = doDia.filter(pedRecebido).length;
+      html += '<div class="sec-t"><h2>' + fmtDia(k) + (k === hoje ? ' · hoje' : '') + '</h2><span class="dica">' + r + ' de ' + doDia.length + '</span></div><div class="sec" style="padding-top:0">';
+      doDia.forEach((p) => {
+        const ok = pedRecebido(p);
+        html += '<div class="card linha" style="gap:10px"><a href="#/pedidos/' + p.id + '" class="tx" style="color:inherit;text-decoration:none;min-width:0"><span class="t1">' + esc(p.fornecedor || 'Sem empresa') + '</span>' +
+          '<span class="t2">' + esc(p.loja || '—') + (p.numero ? ' · nº ' + esc(p.numero) : '') + ((p.anexos || []).length ? ' · ' + I.pdf.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' romaneio' : ' · sem romaneio') + '</span>' +
+          '<span class="t2">' + statusPedTxt(p) + '</span></a>' +
+          '<button class="marca ' + (p.status === 'problema' ? 'x' : 'ok') + '" data-a="receber" data-id="' + p.id + '" aria-pressed="' + ok + '" aria-label="' + (ok ? 'Recebido' : 'Marcar como recebido') + ': ' + esc(p.fornecedor) + '">' + (ok ? (p.status === 'problema' ? '!' : '✓') : '') + '</button></div>';
+      });
+      html += '</div>';
+    });
+    if (!lista.length) html += '<div class="sec"><div class="vazio">Nenhum pedido ' + (ui.pedLoja ? 'para ' + esc(ui.pedLoja) + ' ' : '') + 'nesta semana. Toque em <b>Novo pedido</b> para cadastrar uma entrega.</div></div>';
+    return { html, aba: 'inicio', acoes: {
+      sem: (b) => { ui.pedSem += Number(b.dataset.v); atualizar(); },
+      lojaP: (b) => { ui.pedLoja = b.dataset.v; atualizar(); },
+      receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); }
+    } };
+  }
+  function viewFormPedido(id) {
+    const existente = id ? S.pedido(id) : null;
+    if (!ui.pedRasc || ui.pedRasc.ref !== (id || 'novo')) {
+      const base = existente ? JSON.parse(JSON.stringify(existente)) : S.novoPedido({ dia: ui.pedSem ? S.diaKey(S.addDias(inicioSemana(new Date()), 7 * ui.pedSem)) : S.diaKey(new Date()), loja: ui.pedLoja || (S.minhaLoja() ? S.minhaLoja().nome : '') });
+      ui.pedRasc = { ref: id || 'novo', p: base, novos: [], tirar: [] };
+    }
+    const R = ui.pedRasc, p = R.p;
+    const anexos = (p.anexos || []).filter((a) => !R.tirar.includes(a.id));
+    const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    let html = '<header class="hdr sub"><a class="voltar" href="' + (id ? '#/pedidos/' + id : '#/pedidos') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (id ? 'Editar pedido' : 'Novo pedido') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="campo"><label class="lbl" for="pd-forn">Empresa que vai entregar</label><input id="pd-forn" class="inp" list="pd-forns" value="' + esc(p.fornecedor) + '" placeholder="Ex.: Ceasa, Atacadão, Laticínios X" autocomplete="off"><datalist id="pd-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
+      '<div class="campo"><label class="lbl" for="pd-loja">Loja que recebe</label><select id="pd-loja" class="inp">' + S.lojas().map((l) => '<option' + (S.norm(l.nome) === S.norm(p.loja) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
+      '<div class="campo"><label class="lbl" for="pd-dia">Dia da entrega</label><input id="pd-dia" type="date" class="inp" value="' + esc(p.dia) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="pd-num">Nº do pedido ou da nota (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
+      '<div class="campo"><label class="lbl" for="pd-obs">O que vem / observação (opcional)</label><input id="pd-obs" class="inp" value="' + esc(p.obs) + '" placeholder="Ex.: hortifrúti da semana"></div>' +
+      '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio de entrega</h2></div>' +
+      anexos.map((a) => '<div class="card linha"><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">' + (/^image/.test(a.tipo) ? 'Foto' : 'PDF') + ' · ' + kb(a.tamanho || 0) + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="tirarAnx" data-id="' + a.id + '">Remover</button></div>').join('') +
+      R.novos.map((a, i) => '<div class="card linha"><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">' + (/^image/.test(a.tipo) ? 'Foto' : 'PDF') + ' · ' + kb(Math.round((a.dados.length - a.dados.indexOf(',')) * 0.75)) + ' · novo</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="tirarNovo" data-i="' + i + '">Remover</button></div>').join('') +
+      '<div class="grid2"><button class="btn sec2" data-a="arq">' + I.pdf + 'PDF ou foto</button><button class="btn sec2" data-a="foto">' + I.camera + 'Tirar foto</button></div>' +
+      '<input type="file" id="pd-arq" accept="application/pdf,image/*" multiple hidden><input type="file" id="pd-cam" accept="image/*" capture="environment" hidden>' +
+      '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar pedido</button></div>';
+    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.numero = $('#pd-num').value.trim(); p.obs = $('#pd-obs').value.trim(); };
+    return { html, semNav: true, acoes: {
+      arq: () => { lerCampos(); $('#pd-arq').click(); },
+      foto: () => { lerCampos(); $('#pd-cam').click(); },
+      tirarAnx: (b) => { lerCampos(); R.tirar.push(b.dataset.id); atualizar(); },
+      tirarNovo: (b) => { lerCampos(); R.novos.splice(Number(b.dataset.i), 1); atualizar(); },
+      change: async (el) => {
+        if (el.id !== 'pd-arq' && el.id !== 'pd-cam') return;
+        lerCampos();
+        for (const f of Array.from(el.files || [])) {
+          try { R.novos.push(await lerArquivoRomaneio(f)); } catch (e) { toast(e.message); }
+        }
+        el.value = ''; atualizar();
+      },
+      salvar: () => {
+        lerCampos();
+        if (!p.fornecedor) { toast('Escreva a empresa que vai entregar.'); $('#pd-forn').focus(); return; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dia)) { toast('Escolha o dia da entrega.'); return; }
+        const q = existente ? S.pedido(id) : p;
+        if (existente) Object.assign(q, { fornecedor: p.fornecedor, loja: p.loja, dia: p.dia, numero: p.numero, obs: p.obs });
+        const ficam = (q.anexos || []).filter((a) => !R.tirar.includes(a.id));
+        (q.anexos || []).filter((a) => R.tirar.includes(a.id)).forEach((a) => S.excluirAnexo(a));
+        q.anexos = ficam.concat(R.novos.map((a) => S.salvarAnexo(q.id, a.nome, a.tipo, a.dados)));
+        S.salvarPedido(q); ui.pedRasc = null;
+        toast(existente ? 'Pedido atualizado.' : 'Pedido de ' + q.fornecedor + ' cadastrado.');
+        const dq = S.deKey(q.dia); ui.pedSem = Math.round((inicioSemana(dq) - inicioSemana(new Date())) / (7 * 864e5));
+        ir(existente ? '#/pedidos/' + q.id : '#/pedidos');
+      }
+    } };
+  }
+  function viewPedido(id) {
+    const p = S.pedido(id);
+    if (!p) { setTimeout(() => ir('#/pedidos'), 0); return { html: '', semNav: true }; }
+    const ok = pedRecebido(p), criado = new Date(p.criadoEm);
+    let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(p.fornecedor) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span><b>Entrega:</b> ' + fmtDia(p.dia) + '</span><span><b>Loja:</b> ' + esc(p.loja || '—') + '</span>' +
+      (p.numero ? '<span><b>Nº:</b> ' + esc(p.numero) + '</span>' : '') + (p.obs ? '<span><b>Obs.:</b> ' + esc(p.obs) + '</span>' : '') +
+      '<span class="dica" style="margin:0">Cadastrado por ' + esc(p.criadoPor || '—') + ' em ' + S.fmtData(criado, true) + '</span></div>' +
+      '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio</h2></div>' +
+      ((p.anexos || []).length ? p.anexos.map((a, i) => '<button class="card linha" style="text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit" data-a="abrir" data-i="' + i + '"><span style="color:var(--green)">' + (/^image/.test(a.tipo) ? I.camera : I.pdf) + '</span><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">Toque para abrir</span></span></button>').join('')
+        : '<div class="vazio" style="padding:14px">Sem romaneio. Toque em Editar para anexar o PDF ou a foto.</div>') +
+      '<div class="sec-t" style="padding:6px 0 0"><h2>Conferência</h2></div>' +
+      '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (ok ? (p.status === 'problema' ? '#B3261E' : 'var(--green)') : 'var(--line)') + '">' + statusPedTxt(p) + (p.obsRecebimento ? '<span>' + esc(p.obsRecebimento) + '</span>' : '') + '</div>' +
+      '</div><div class="rodape-fixo" style="display:flex;flex-direction:column;gap:8px">' +
+      '<button class="btn' + (ok ? ' sec2' : '') + '" data-a="receber">' + (ok ? 'Ver ou desfazer conferência' : '✓ Conferir entrega') + '</button>' +
+      '<div class="grid2"><a class="btn sec2" href="#/pedidos/' + p.id + '?editar=1">Editar</a>' + (S.ehAdmin ? '<button class="btn sec2" data-a="apagar">Apagar</button>' : '<button class="btn sec2" data-a="wpp">' + I.wpp + 'WhatsApp</button>') + '</div></div>';
+    return { html, semNav: true, acoes: {
+      abrir: (b) => abrirAnexo(p.anexos[Number(b.dataset.i)]),
+      receber: () => receberPedido(p),
+      wpp: () => window.open('https://wa.me/?text=' + encodeURIComponent('Entrega ' + p.fornecedor + ' · ' + p.loja + ' · ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + p.numero : '') + '\n' + (ok ? (p.status === 'problema' ? 'Recebido com problema' : 'Recebido') + ' por ' + p.recebidoPor + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '') : 'Aguardando entrega')), '_blank', 'noopener'),
+      apagar: () => modal('<h3>Apagar o pedido de ' + esc(p.fornecedor) + '?</h3><p>O romaneio anexado também será apagado.</p><button class="btn" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>',
+        { sim: () => { S.excluirPedido(p.id); fecharModal(); toast('Pedido apagado.'); ir('#/pedidos'); }, nao: fecharModal })
+    } };
+  }
+  VIEWS.pedidos = (r) => (!r.arg ? viewListaPedidos() : r.arg === 'novo' ? viewFormPedido(null) : r.q.get('editar') ? viewFormPedido(r.arg) : viewPedido(r.arg));
 
   VIEWS.transf = (r) => (r.arg ? viewTransf(r.arg) : viewListaTransf());
   // Filtro por data (transferências e requisições): hoje, 7 dias, 30 dias, todas ou um dia escolhido
@@ -3050,6 +3305,7 @@ const BtPrinter = (() => {
     let html = '<header class="hdr"><h1><span class="sup">Bipe o QR ou o código de barras</span>Requisições</h1></header><div class="sec">' +
       '<div class="grid2"><button class="btn" data-a="nova" data-v="requisicao">' + I.camera + 'Requisição</button><button class="btn" data-a="nova" data-v="retirada">' + I.camera + 'Retirada</button></div>' +
       '<a class="btn sec2" href="#/req/saipos">Sugestão pelo estoque (Saipos)</a>' +
+      '<a class="btn sec2" href="#/pedidos">' + I.nav.req + 'Pedidos de fornecedores da semana</a>' +
       '<p class="dica" style="margin:0">Leia o QR das etiquetas e o código de barras dos insumos que estão saindo. No fim, envie a lista por WhatsApp ou e-mail.</p>' + abas + filtroDataHtml(ui.reqData, 'dataR') + '</div>';
     if (abertasL.length) html += '<div class="sec-t"><h2>Em andamento</h2></div><div class="sec"><div class="lst">' + abertasL.map(item).join('') + '</div></div>';
     if (feitas.length) html += '<div class="sec-t"><h2>Enviadas (60 dias)</h2></div><div class="sec"><div class="lst">' + feitas.slice(0, 50).map(item).join('') + '</div></div>';

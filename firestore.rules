@@ -34,6 +34,15 @@ service cloud.firestore {
       allow read: if ativo();
       allow write: if admin();
     }
+    // Pedidos de fornecedores (entregas da semana): quem tem acesso cadastra e confere; só administrador apaga
+    match /pedidos/{id} {
+      allow read, create, update: if ativo();
+      allow delete: if admin();
+    }
+    // Romaneios (PDF/foto) dos pedidos, guardados em partes
+    match /anexos/{id} {
+      allow read, create, delete: if ativo();
+    }
     // Requisições de estoque: quem tem acesso cria e ajusta; só administrador apaga
     match /requisicoes/{id} {
       allow read, create, update: if ativo();

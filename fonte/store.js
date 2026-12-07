@@ -25,6 +25,7 @@ const Store = (() => {
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const p2 = (n) => String(n).padStart(2, '0');
+  let cnpjCompletado = false;
   const LOJAS_PADRAO = [
     { nome: 'Boa Viagem', cnpj: '26.135.660/0001-73', matriz: true },
     { nome: 'Casa Forte', cnpj: '26.135.660/0004-16', matriz: false },
@@ -87,6 +88,11 @@ const Store = (() => {
       out.unidades.forEach((n) => { if (!out.lojas.some((l) => norm(l.nome) === norm(n))) out.lojas.push({ nome: n, cnpj: '', matriz: false }); });
     }
     out.lojas = out.lojas.filter((l) => l && l.nome);
+    // lojas da empresa sem CNPJ: completa com o CNPJ conhecido (o app grava de volta na primeira carga)
+    out.lojas.forEach((l) => {
+      const pad = LOJAS_PADRAO.find((x) => norm(x.nome) === norm(l.nome));
+      if (pad && !String(l.cnpj || '').replace(/\D/g, '')) { l.cnpj = pad.cnpj; cnpjCompletado = true; }
+    });
     if (out.lojas.length && !out.lojas.some((l) => l.matriz)) out.lojas[0].matriz = true;
     out.unidades = out.lojas.map((l) => l.nome);
     if (!Array.isArray(out.ajustes.tamanhosExtra)) out.ajustes.tamanhosExtra = [];
@@ -108,7 +114,7 @@ const Store = (() => {
   }
 
   // ---------- estado em memória ----------
-  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), diasCarregados: new Set(), usuarios: [] };
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), pedidos: new Map(), anexos: new Map(), diasCarregados: new Set(), usuarios: [] };
   let perfil = null; // usuário logado (versão sincronizada): { uid, nome, papel, dono }
   let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
   let podeSalvarLocal = true;
@@ -127,7 +133,7 @@ const Store = (() => {
   function salvarLocal() {
     if (modo !== 'local') return;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()), transferencias: Array.from(mem.transf.values()) }));
+      localStorage.setItem(KEY, JSON.stringify({ versao: 2, config: mem.config, produtos: mem.produtos, lancamentos: Array.from(mem.lanc.values()), transferencias: Array.from(mem.transf.values()), pedidos: Array.from(mem.pedidos.values()), anexos: Array.from(mem.anexos.entries()) }));
       podeSalvarLocal = true;
     } catch (e) { podeSalvarLocal = false; }
     if (typeof AutoBackup !== 'undefined') AutoBackup.agendar();
@@ -160,6 +166,8 @@ const Store = (() => {
         mem.produtos = j.produtos || [];
         (j.lancamentos || []).forEach((l) => mem.lanc.set(l.id, completar(l)));
         (j.transferencias || []).forEach((t) => mem.transf.set(t.id, t));
+        (j.pedidos || []).forEach((t) => mem.pedidos.set(t.id, t));
+        (j.anexos || []).forEach(([k, v]) => mem.anexos.set(k, v));
       } else {
         mem.config = configPadrao(); mem.config.exemplo = true;
         mem.produtos = produtosExemplo();
@@ -223,6 +231,7 @@ const Store = (() => {
     };
     rdb.doc('config/app').onSnapshot((s) => {
       mem.config = normConfig(s.exists ? s.data() : null);
+      if (cnpjCompletado) { cnpjCompletado = false; if (!s.metadata.fromCache && (!perfil || perfil.papel === 'admin' || perfil.dono)) { try { salvarConfig(); } catch (e) { /* sem permissão: fica só na tela */ } } }
       if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
@@ -267,6 +276,10 @@ const Store = (() => {
     // Estoque das lojas (vem da Saipos pelo robô do Google) e requisições
     rdb.collection('estoqueSaipos').onSnapshot((s) => {
       s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
+      if (mem.pronto) emitir('dados');
+    }, () => {});
+    rdb.collection('pedidos').where('dia', '>=', diaKey(addDias(new Date(), -120))).onSnapshot((s) => {
+      s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.pedidos.delete(ch.doc.id); else mem.pedidos.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); });
       if (mem.pronto) emitir('dados');
     }, () => {});
     rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot((s) => {
@@ -438,6 +451,53 @@ const Store = (() => {
   }
   function tornarMatriz(i) { mem.config.lojas.forEach((l, j) => { l.matriz = j === i; }); salvarConfig(); }
   function excluirLoja(i) { mem.config.lojas.splice(i, 1); if (mem.config.lojas.length && !mem.config.lojas.some((l) => l.matriz)) mem.config.lojas[0].matriz = true; mem.config.unidades = mem.config.lojas.map((x) => x.nome); salvarConfig(); }
+  // ===== Pedidos de fornecedores (entregas da semana) =====
+  // O romaneio (PDF ou foto) vai na coleção "anexos", cortado em partes de até ~700 mil caracteres (limite do documento).
+  const PARTE = 700000;
+  const pedidos = () => Array.from(mem.pedidos.values()).sort((a, b) => String(a.dia).localeCompare(String(b.dia)) || String(a.criadoEm).localeCompare(String(b.criadoEm)));
+  const pedido = (id) => mem.pedidos.get(id) || null;
+  function salvarPedido(p) {
+    p.atualizadoEm = new Date().toISOString();
+    mem.pedidos.set(p.id, p);
+    const { id, ...corpo } = p;
+    emitir('dados');
+    return escrever('pedidos/' + id, corpo);
+  }
+  function novoPedido(dados) {
+    const agora = new Date();
+    return Object.assign({ id: uid(), criadoEm: agora.toISOString(), criadoPor: perfil ? perfil.nome : '', fornecedor: '', loja: minhaLoja() ? minhaLoja().nome : '', dia: diaKey(agora),
+      numero: '', obs: '', anexos: [], status: 'aguardando', recebidoPor: '', recebidoEm: '', obsRecebimento: '' }, dados || {});
+  }
+  function excluirPedido(id) {
+    const p = mem.pedidos.get(id); if (!p) return;
+    (p.anexos || []).forEach((a) => excluirAnexo(a));
+    mem.pedidos.delete(id); emitir('dados');
+    escrever('pedidos/' + id, null);
+  }
+  function salvarAnexo(pedidoId, nome, tipo, dataUrl) {
+    const aid = uid(), b64 = String(dataUrl).split(',')[1] || '', partes = Math.max(1, Math.ceil(b64.length / PARTE));
+    for (let i = 0; i < partes; i++) {
+      const doc = { pedido: pedidoId, ordem: i, partes, nome, tipo, dados: b64.slice(i * PARTE, (i + 1) * PARTE) };
+      if (modo === 'nuvem') escrever('anexos/' + aid + '_' + i, doc); else mem.anexos.set(aid + '_' + i, doc);
+    }
+    if (modo !== 'nuvem') salvarLocal();
+    return { id: aid, nome, tipo, partes, tamanho: Math.round(b64.length * 0.75), em: new Date().toISOString() };
+  }
+  function excluirAnexo(a) {
+    for (let i = 0; i < (a.partes || 1); i++) { if (modo === 'nuvem') escrever('anexos/' + a.id + '_' + i, null); else mem.anexos.delete(a.id + '_' + i); }
+    if (modo !== 'nuvem') salvarLocal();
+  }
+  async function lerAnexo(a) {
+    const ids = Array.from({ length: a.partes || 1 }, (_, i) => a.id + '_' + i);
+    let pedacos;
+    if (modo === 'nuvem') { await pendentes(); pedacos = await Promise.all(ids.map((k) => rdb.doc('anexos/' + k).get().then((d) => (d.exists ? d.data().dados : '')))); }
+    else pedacos = ids.map((k) => (mem.anexos.get(k) || {}).dados || '');
+    const b64 = pedacos.join('');
+    if (!b64) throw new Error('Arquivo não encontrado');
+    return 'data:' + (a.tipo || 'application/octet-stream') + ';base64,' + b64;
+  }
+  const fornecedores = () => Array.from(new Set(pedidos().map((p) => String(p.fornecedor || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
   function excluirReq(id) { mem.req.delete(id); escrever('requisicoes/' + id, null); }
   function excluirTransf(id) { mem.transf.delete(id); escrever('transferencias/' + id, null); }
 
@@ -624,6 +684,7 @@ const Store = (() => {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, syncTamanhos, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
