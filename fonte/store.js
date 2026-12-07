@@ -236,7 +236,7 @@ const Store = (() => {
       if (cnpjCompletado) { cnpjCompletado = false; if (!s.metadata.fromCache && (!perfil || perfil.papel === 'admin' || perfil.dono)) { try { salvarConfig(); } catch (e) { /* sem permissão: fica só na tela */ } } }
       if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
       if (!assinado) { assinado = true; assinarDados(); }
-      if (!s.metadata.fromCache && ehAdm() && perfil && (mem.config.matrizNome !== ((matriz() || {}).nome || '') || !mem.config.lojasMigradas)) migrarLojas();
+      if (ehAdm() && perfil && (mem.config.matrizNome !== ((matriz() || {}).nome || '') || !mem.config.lojasMigradas)) migrarLojas();
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
     let assinado = false;
@@ -338,7 +338,8 @@ const Store = (() => {
         mem.config.lojasMigradas = true;
       }
       mem.config.matrizNome = M;
-      await escrever('config/app', mem.config);
+      // grava só estes dois campos (não sobrescreve a configuração com uma cópia antiga do aparelho)
+      await rdb.doc('config/app').update({ matrizNome: M, lojasMigradas: !!mem.config.lojasMigradas });
     } catch (e) { /* tenta de novo na próxima abertura */ }
     migrando = false;
   }
