@@ -2784,6 +2784,7 @@
       ((f.codigos || []).length ? '<div class="chips">' + f.codigos.map((c, i) => '<button class="chip" data-a="tirarCod" data-i="' + i + '" aria-label="Remover código ' + esc(c) + '">' + esc(c) + ' ✕</button>').join('') + '</div>' : '') +
       '<div style="display:flex;gap:8px"><input id="p-cod" class="inp" inputmode="numeric" autocomplete="off" placeholder="Digite ou leia o código"><button class="btn sec2 peq" style="width:auto;padding:0 12px;flex:none" data-a="lerCod" aria-label="Ler código com a câmera">' + I.camera + '</button><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-a="addCod">Adicionar</button></div>' + err('codigos') + '</div>' +
       fiscalProdHtml(f) +
+      '<label class="card linha"><span class="tx"><span class="t1">Produto de cozimento</span><span class="t2">Pede o peso pronto e calcula a perda no relatório de produção</span></span><input id="p-coz" type="checkbox" style="width:24px;height:24px;accent-color:var(--green)"' + (S.ehCozimento(f) ? ' checked' : '') + '></label>' +
       '<label class="card linha"><span class="tx"><span class="t1">Não faz etiqueta</span><span class="t2">Produto só com código de barras (bebidas, descartáveis, limpeza…)</span></span><input id="p-semetq" type="checkbox" style="width:24px;height:24px;accent-color:var(--green)"' + (f.semEtiqueta ? ' checked' : '') + '></label>' +
       '<label class="card linha"><span class="tx"><span class="t1">Mostrar nos "Mais usados"</span><span class="t2">Atalho na tela de início</span></span><input id="p-mais" type="checkbox" style="width:24px;height:24px;accent-color:var(--green)"' + (f.maisUsados ? ' checked' : '') + '></label>' +
       '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar produto</button>' + (novo ? '' : '<button class="lnk perigo" data-a="excluir">Excluir produto</button>') + '</div>';
@@ -2791,7 +2792,7 @@
       html, semNav: true,
       acoes: {
         input: (el) => { if (el.id === 'p-nome') { f.nome = el.value; if (e.nome) { delete e.nome; } } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
-        change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; if (el.id === 'p-semetq') { f.semEtiqueta = el.checked; f._semEtqMudou = true; } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
+        change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; if (el.id === 'p-semetq') { f.semEtiqueta = el.checked; f._semEtqMudou = true; } if (el.id === 'p-coz') { f.cozimento = el.checked; f._cozMudou = true; } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
         dia: (b) => { const k = b.dataset.k; f.dias[k] = Math.max(0, Math.min(365, f.dias[k] + Number(b.dataset.d))); delete e.dias; atualizar(); },
         addCod: () => { const v = ($('#p-cod').value || '').trim(); if (!v) return; f.codigos = (f.codigos || []).filter((c) => c !== v).concat(v); delete e.codigos; atualizar(); },
         tirarCod: (b) => { f.codigos.splice(Number(b.dataset.i), 1); atualizar(); },
@@ -2805,6 +2806,7 @@
           f.nome = $('#p-nome').value;
           const dadosP = { id: novo ? null : f._id, nome: f.nome, categoria: f.categoria, dias: f.dias, alergenicos: f.alergenicos, maisUsados: f.maisUsados, codigos: f.codigos || [] };
           if (f._semEtqMudou) dadosP.semEtiqueta = !!f.semEtiqueta;
+          if (f._cozMudou) dadosP.cozimento = !!f.cozimento;
           if (f._fiscalMudou) { const fz = Object.assign({}, f.fiscal); ['ncm', 'cest', 'cfop', 'cfopExterno'].forEach((k) => { if (fz[k] != null) fz[k] = soDig(fz[k]); }); if (fz.unidade) fz.unidade = String(fz.unidade).toUpperCase(); dadosP.fiscal = fz; }
           const res = S.salvarProduto(dadosP);
           if (!res.ok) { f._erros = res.erros; atualizar(); toast('Confira os campos destacados.'); return; }
@@ -2846,6 +2848,10 @@
       '<div class="seg" style="grid-template-columns:1fr 1fr;flex:none;width:92px" role="group" aria-label="Unidade">' + S.UNIDADES_PESO.map((u) => '<button data-a="un" data-v="' + u + '" aria-pressed="' + (R.unidade === u) + '" style="height:40px">' + u + '</button>').join('') + '</div></div>' + err('qtdProd') + '</div>' +
       '<div class="campo"><label class="lbl" for="porcoes">Porções produzidas <span class="req">*</span></label><input id="porcoes" class="inp' + (e.porcoes ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoes) + '" placeholder="Ex.: 20" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoes') + '</div></div>' +
       '<div class="dica" id="rend" style="margin-top:-4px">' + (rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.') + '</div>';
+    if (p && S.ehCozimento(p)) {
+      html += '<div class="campo"><label class="lbl" for="pronto">Peso pronto, depois do cozimento</label><div style="display:flex;gap:6px;align-items:center"><input id="pronto" class="inp" inputmode="decimal" value="' + esc(R.pesoPronto || '') + '" placeholder="Ex.: 2,6" style="flex:1;font-weight:700;font-size:18px" autocomplete="off"><span style="font-weight:600;width:40px">' + esc(R.unidade) + '</span></div>' +
+        '<div class="dica" id="perda" style="margin-top:4px">' + perdaHtml() + '</div></div>';
+    }
     if (p && !S.ehInsumoBruto(p)) {
       if (R.insumoId === undefined) { const i0 = S.insumoDoProduto(p); R.insumoId = i0 ? i0.id : ''; }
       const ins = S.produtos().filter(S.ehInsumoBruto).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -2886,6 +2892,7 @@
           if (el.id === 'lote') { R.lote = el.value; delete e.lote; }
           if (el.id === 'resp') { R.responsavel = el.value; delete e.responsavel; }
           if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; atualizarRendimento(); }
+          if (el.id === 'pronto') { R.pesoPronto = el.value; const pe = $('#perda'); if (pe) pe.innerHTML = perdaHtml(); }
           if (el.id === 'etq-n') {
             const v = el.value.replace(/\D/g, '').slice(0, 2); if (el.value !== v) el.value = v;
             if (Number(v) >= 1) { R.etiquetas = Number(v); delete e.etiquetas; }
@@ -2922,6 +2929,15 @@
     const n = Math.min(99, Math.ceil(tot / pe));
     if (n === R.etiquetas) return '<span class="dica">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' ✓</span>';
     return '<button class="lnk" data-a="usarSug" data-n="' + n + '" style="padding:4px 0;min-height:0">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' · usar ' + n + '</button>';
+  }
+  function perdaHtml() {
+    const R = rascunho, cru = S.num(R && R.qtdProd), pr = S.num(R && R.pesoPronto);
+    if (!(cru > 0)) return 'Preencha o peso transformado (cru) e o peso pronto para calcular a perda.';
+    if (!(pr > 0)) return 'Opcional: com o peso pronto, a perda do cozimento vai para o relatório.';
+    const x = S.perdaDe(cru, pr), u = esc(R.unidade);
+    if (x.qtd > 0) return 'Perda no cozimento: <b style="color:#B3261E">' + S.fmtNum(x.qtd) + ' ' + u + ' (' + String(x.pct).replace('.', ',') + '%)</b>';
+    if (x.qtd < 0) return 'Rendeu mais que o peso cru: <b style="color:var(--green)">+' + S.fmtNum(-x.qtd) + ' ' + u + ' (+' + String(-x.pct).replace('.', ',') + '%)</b>';
+    return 'Sem perda no cozimento.';
   }
   function custoPorcHtml() {
     const R = rascunho; if (!R || !R.insumoId) return 'Sem insumo escolhido, o custo da porção não é calculado.';
@@ -3501,6 +3517,12 @@
   }
 
   // ================= RELATÓRIO =================
+  function perdaDiaTxt(tot) {
+    return Object.keys(tot.perdaPorUn).map((u) => { const q = tot.perdaPorUn[u], c = tot.cruCoz[u]; return S.fmtNum(Math.round(q * 1000) / 1000) + ' ' + u + (c > 0 ? ' (' + String(Math.round(q / c * 1000) / 10).replace('.', ',') + '%)' : ''); }).join(' · ');
+  }
+  function perdaTxt(cru, pronto, x, u) {
+    return 'Cozimento: ' + S.fmtNum(cru) + ' ' + u + ' cru → ' + S.fmtNum(pronto) + ' ' + u + ' pronto · ' + (x.qtd > 0 ? 'perda ' + S.fmtNum(x.qtd) + ' ' + u + ' (' + String(x.pct).replace('.', ',') + '%)' : x.qtd < 0 ? 'rendeu +' + S.fmtNum(-x.qtd) + ' ' + u + ' (+' + String(-x.pct).replace('.', ',') + '%)' : 'sem perda');
+  }
   VIEWS.relatorio = (r) => {
     const hoje = S.diaKey(new Date());
     const dia = r.q.get('dia') && /^\d{4}-\d{2}-\d{2}$/.test(r.q.get('dia')) ? r.q.get('dia') : hoje;
@@ -3518,6 +3540,7 @@
       '<div class="grid3"><div class="stat"><b>' + tot.producoes + '</b><span>' + (tot.producoes === 1 ? 'produção' : 'produções') + '</span></div>' +
       '<div class="stat ok"><b>' + esc(totaisTxt(tot.porUn)) + '</b><span>produzidos</span></div>' +
       '<div class="stat"><b>' + tot.porcoes + '</b><span>porções · ' + tot.etiquetas + ' etiq.</span></div></div>' +
+      (tot.cozimentos ? '<div class="card linha"><span class="tx"><span class="t1">Perda no cozimento</span><span class="t2">' + plural(tot.cozimentos, 'produção com peso pronto', 'produções com peso pronto') + '</span></span><b style="color:#B3261E;text-align:right">' + perdaDiaTxt(tot) + '</b></div>' : '') +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Visão"><button data-a="modo" data-v="lanc" aria-pressed="' + (ui.relModo === 'lanc') + '">Lançamentos</button><button data-a="modo" data-v="prod" aria-pressed="' + (ui.relModo === 'prod') + '">Total por produto</button></div><div class="lst">';
     if (!S.diaCarregado(dia)) html += '<div class="vazio">Carregando…</div>';
     else if (!lista.length) html += '<div class="vazio">Nenhuma produção neste dia.</div>';
@@ -3527,7 +3550,8 @@
         const reimp = l.reimpressoes.reduce((s, x) => s + x.n, 0);
         html += '<button class="lst-item' + (c ? ' cancelado' : '') + '" data-a="lanc" data-id="' + l.id + '"><span style="font-size:13px;font-weight:600;color:var(--quiet);min-width:40px">' + S.fmtHora(new Date(l.manipulacao)) + '</span>' +
           '<span class="tx" style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</span>' +
-          '<span class="dica">' + S.CONS[l.cons].nome + ' · ' + esc(l.lote) + ' · ' + esc(l.responsavel) + (l.padrao ? '' : ' · prazo personalizado') + (l.custo && l.custo.porcao ? ' · R$ ' + Number(l.custo.porcao).toFixed(2).replace('.', ',') + '/porção' : '') + '</span></span>' +
+          '<span class="dica">' + S.CONS[l.cons].nome + ' · ' + esc(l.lote) + ' · ' + esc(l.responsavel) + (l.padrao ? '' : ' · prazo personalizado') + (l.custo && l.custo.porcao ? ' · R$ ' + Number(l.custo.porcao).toFixed(2).replace('.', ',') + '/porção' : '') + '</span>' +
+            (l.perda ? '<span class="dica" style="color:' + (l.perda.qtd > 0 ? '#B3261E' : 'var(--green)') + '">' + perdaTxt(l.qtdProd, l.pesoPronto, l.perda, l.unidade) + '</span>' : '') + '</span>' +
           '<span style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:16px">' + S.fmtNum(l.qtdProd) + ' ' + esc(l.unidade) + '</b><span class="dica">' + (l.porcoes ? plural(l.porcoes, 'porção', 'porções') + ' · ' : '') + l.etiquetas + ' etiq.' + (reimp ? ' +' + reimp + ' reimp.' : '') + '</span></span></button>';
       });
     } else {
@@ -3541,6 +3565,7 @@
           html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><span style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:15px;font-weight:600">' + esc(g.produto) + '</span><b style="font-size:18px">' + S.fmtNum(g.qtd) + ' ' + esc(u) + '</b></span>' +
             '<span class="barra" aria-hidden="true"><span style="width:' + Math.max(3, Math.round(g.qtd / max * 100)) + '%"></span></span>' +
             (g.porcoes ? '<span style="font-size:14px"><b>' + plural(g.porcoes, 'porção', 'porções') + '</b>' + (S.rendimento(g.qtdPorcionada, u, g.porcoes) ? ' · ' + esc(S.rendimento(g.qtdPorcionada, u, g.porcoes)) : '') + '</span>' : '') +
+            (g.cruCoz ? '<span class="dica" style="color:' + (g.perda > 0 ? '#B3261E' : 'var(--green)') + '">' + perdaTxt(g.cruCoz, g.pronto, S.perdaDe(g.cruCoz, g.pronto), u) + '</span>' : '') +
             '<span class="dica">' + plural(g.producoes, 'produção', 'produções') + ' · ' + esc(cons) + ' · ' + g.etiquetas + ' etiq.</span></div>';
         });
       });
@@ -3576,6 +3601,8 @@
       ['Manipulação', S.fmtData(new Date(l.manipulacao)) + ' ' + S.fmtHora(new Date(l.manipulacao))],
       ['Validade', S.fmtData(new Date(l.validade)) + ' ' + S.fmtHora(new Date(l.validade))],
       ['Lote', l.lote], ['Responsável', l.responsavel], ['Porções por etiqueta', l.porcoesPorEtq ? String(l.porcoesPorEtq) : '—'], ['Produzido', S.fmtNum(l.qtdProd) + ' ' + l.unidade + (l.porcoes ? ' → ' + plural(l.porcoes, 'porção', 'porções') + (S.rendimento(l.qtdProd, l.unidade, l.porcoes) ? ' (' + S.rendimento(l.qtdProd, l.unidade, l.porcoes) + ')' : '') : '')],
+      ...(l.perda ? [['Cozimento', perdaTxt(l.qtdProd, l.pesoPronto, l.perda, l.unidade)]] : []),
+      ...(l.custo ? [['Custo', 'R$ ' + Number(l.custo.porcao).toFixed(2).replace('.', ',') + ' por porção · total R$ ' + Number(l.custo.total).toFixed(2).replace('.', ',') + ' (' + l.custo.insumoNome + ')']] : []),
       ['Etiquetas', l.etiquetas + ' (' + l.tamanho.replace('x', '×') + ' mm)' + (l.reimpressoes.length ? ' · reimpressas ' + l.reimpressoes.reduce((s, x) => s + x.n, 0) : '')]
     ];
     let h = '<h3>' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</h3><div class="card">' +
@@ -3643,11 +3670,15 @@
     ctx.fillText((cfg.ajustes.nome || 'Estabelecimento') + (cfg.ajustes.cnpj ? ' · CNPJ ' + cfg.ajustes.cnpj : '') + ' · ' + S.fmtData(dd), mm(M), mm(y + 3)); ctx.fillStyle = '#000'; y += 9;
     f('700', 3.6);
     ctx.fillText(plural(tot.producoes, 'produção', 'produções') + '    ' + totaisTxt(tot.porUn) + ' transformados    ' + plural(tot.porcoes, 'porção', 'porções') + '    ' + plural(tot.etiquetas, 'etiqueta', 'etiquetas'), mm(M), mm(y + 3)); y += 10;
+    if (tot.cozimentos) { f('700', 3.4); ctx.fillStyle = '#B3261E'; ctx.fillText('Perda no cozimento: ' + perdaDiaTxt(tot), mm(M), mm(y + 1)); ctx.fillStyle = '#000'; y += 8; }
     const ok = lista.filter((l) => l.status !== 'cancelado').slice().reverse();
     const gPor = (q, u, p) => { const r = S.rendimento(q, u, p); return r ? r.replace(' por porção', '') : '—'; };
     tabela('Lançamentos', [['Hora', 11], ['Produto', 40], ['Conservação', 21], ['Lote', 22], ['Responsável', 26], ['Validade', 15], ['Peso', 18, true], ['Porções', 16, true], ['Por porção', 17, true]],
       ok.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, S.CONS[l.cons].nome, l.lote, l.responsavel, S.fmtData(new Date(l.validade), true), S.fmtNum(l.qtdProd) + ' ' + l.unidade, l.porcoes || '—', gPor(l.qtdProd, l.unidade, l.porcoes)]));
     const grupos = S.porProduto(lista).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR'));
+    const coz = ok.filter((l) => l.perda);
+    if (coz.length) tabela('Cozimento (perda de peso)', [['Hora', 12], ['Produto', 52], ['Lote', 24], ['Cru', 22, true], ['Pronto', 22, true], ['Perda', 26, true], ['%', 28, true]],
+      coz.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, l.lote, S.fmtNum(l.qtdProd) + ' ' + l.unidade, S.fmtNum(l.pesoPronto) + ' ' + l.unidade, S.fmtNum(l.perda.qtd) + ' ' + l.unidade, String(l.perda.pct).replace('.', ',') + '%']));
     tabela('Total por produto', [['Produto', 66], ['Produções', 22, true], ['Peso', 28, true], ['Porções', 24, true], ['Por porção', 24, true], ['Etiquetas', 22, true]],
       grupos.map((g) => [g.produto, g.producoes, S.fmtNum(g.qtd) + ' ' + g.unidade, g.porcoes || '—', gPor(g.qtdPorcionada, g.unidade, g.porcoes), g.etiquetas]));
     const canc = lista.filter((l) => l.status === 'cancelado');
@@ -3674,8 +3705,10 @@
     S.porProduto(lista).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR')).forEach((g) => {
       const r = S.rendimento(g.qtdPorcionada, g.unidade, g.porcoes);
       t += '• ' + g.produto + ': ' + S.fmtNum(g.qtd) + ' ' + g.unidade + (g.porcoes ? ' → ' + plural(g.porcoes, 'porção', 'porções') + (r ? ' (' + r + ')' : '') : '') + '\n';
+      if (g.cruCoz) t += '   ' + perdaTxt(g.cruCoz, g.pronto, S.perdaDe(g.cruCoz, g.pronto), g.unidade) + '\n';
     });
     const c = lista.filter((l) => l.status === 'cancelado').length;
+    if (tot.cozimentos) t += '\nPerda no cozimento: ' + perdaDiaTxt(tot);
     if (c) t += '\n' + plural(c, 'lançamento cancelado', 'lançamentos cancelados') + ' (fora dos totais).';
     return t;
   }
@@ -3686,12 +3719,13 @@
   }
   function csv(lista) {
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const cab = ['Data', 'Hora', 'Produto', 'Conservação', 'Dias', 'Validade', 'Lote', 'Responsável', 'Peso transformado', 'Unidade', 'Porções', 'Por porção (g ou ml)', 'Porções por etiqueta', 'Etiquetas', 'Situação', 'Motivo'];
+    const cab = ['Data', 'Hora', 'Produto', 'Conservação', 'Dias', 'Validade', 'Lote', 'Responsável', 'Peso transformado', 'Unidade', 'Porções', 'Por porção (g ou ml)', 'Porções por etiqueta', 'Etiquetas', 'Peso pronto', 'Perda no cozimento', 'Perda (%)', 'Custo por porção (R$)', 'Situação', 'Motivo'];
     const rows = lista.slice().reverse().map((l) => {
       const m = new Date(l.manipulacao), v = new Date(l.validade);
       return [S.fmtData(m), S.fmtHora(m), l.produtoNome, S.CONS[l.cons].nome, l.dias, S.fmtData(v) + ' ' + S.fmtHora(v), l.lote, l.responsavel,
         String(l.qtdProd).replace('.', ','), l.unidade, l.porcoes || '', l.porcoes > 0 && (l.unidade === 'kg' || l.unidade === 'L') ? Math.round(l.qtdProd * 1000 / l.porcoes) : '',
-        l.porcoesPorEtq || '', l.etiquetas, l.status === 'cancelado' ? 'Cancelado' : 'OK', l.motivo || ''];
+        l.porcoesPorEtq || '', l.etiquetas, l.perda ? String(l.pesoPronto).replace('.', ',') : '', l.perda ? String(l.perda.qtd).replace('.', ',') : '', l.perda ? String(l.perda.pct).replace('.', ',') : '',
+        l.custo ? String(l.custo.porcao).replace('.', ',') : '', l.status === 'cancelado' ? 'Cancelado' : 'OK', l.motivo || ''];
     });
     return '﻿' + [cab].concat(rows).map((r) => r.map(q).join(';')).join('\r\n');
   }

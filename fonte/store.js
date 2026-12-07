@@ -392,6 +392,9 @@ const Store = (() => {
     if (de('fiscal')) novo.fiscal = Object.assign({}, de('fiscal'));
     if (de('estoque')) novo.estoque = Object.assign({}, de('estoque'));
     if (de('semEtiqueta')) novo.semEtiqueta = true; // produto só com código de barras (não imprime etiqueta)
+    if (de('rendimento')) novo.rendimento = Object.assign({}, de('rendimento'));
+    if (de('custoHist')) novo.custoHist = de('custoHist').slice();
+    if (de('cozimento') !== undefined) novo.cozimento = !!de('cozimento');
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;
@@ -951,6 +954,8 @@ const Store = (() => {
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
       registradoPor: perfil ? perfil.nome : '', loja: minhaLoja()
     });
+    const pronto = num(r.pesoPronto);
+    if (pronto > 0 && num(r.qtdProd) > 0) { l.pesoPronto = pronto; l.perda = perdaDe(num(r.qtdProd), pronto); }
     const c = custoDaProducao(r.insumoId, num(r.qtdProd), num(r.porcoes));
     if (c) {
       l.custo = Object.assign({ em: l.criadoEm }, c);
@@ -1047,19 +1052,25 @@ const Store = (() => {
   }
   const doDia = (k) => lancs().filter((l) => l.dia === k).sort((a, b) => b.manipulacao.localeCompare(a.manipulacao));
   const diaCarregado = (k) => modo !== 'nuvem' || mem.diasCarregados.has(k);
+  // Cozimento: peso cru (transformado) → peso pronto. Perda positiva = encolheu; negativa = rendeu mais (ex.: arroz)
+  const ehCozimento = (p) => !!p && (p.cozimento === true || (p.cozimento === undefined && /cozid|refogad|assad|desfiad|frit|grelhad|cozinh|ensopad|braseado|caramelizad/i.test(norm(p.nome))));
+  function perdaDe(cru, pronto) { const q = Math.round((cru - pronto) * 1000) / 1000; return { qtd: q, pct: cru > 0 ? Math.round(q / cru * 1000) / 10 : 0 }; }
   function totais(lista) {
     const v = lista.filter((l) => l.status !== 'cancelado');
     const porUn = {};
     v.forEach((l) => { porUn[l.unidade] = (porUn[l.unidade] || 0) + l.qtdProd; });
     const etiquetas = v.reduce((s, l) => s + l.etiquetas + l.reimpressoes.reduce((a, r) => a + r.n, 0), 0);
     const porcoes = v.reduce((s, l) => s + (l.porcoes || 0), 0);
-    return { producoes: v.length, porUn, etiquetas, porcoes };
+    const perdaPorUn = {}, cruCoz = {};
+    v.filter((l) => l.perda).forEach((l) => { perdaPorUn[l.unidade] = (perdaPorUn[l.unidade] || 0) + l.perda.qtd; cruCoz[l.unidade] = (cruCoz[l.unidade] || 0) + l.qtdProd; });
+    return { producoes: v.length, porUn, etiquetas, porcoes, perdaPorUn, cruCoz, cozimentos: v.filter((l) => l.perda).length };
   }
   function porProduto(lista) {
     const g = {};
     lista.filter((l) => l.status !== 'cancelado').forEach((l) => {
       const k = l.produtoId + '|' + l.unidade;
-      if (!g[k]) g[k] = { produto: l.produtoNome, unidade: l.unidade, qtd: 0, producoes: 0, etiquetas: 0, cons: {}, porcoes: 0, qtdPorcionada: 0 };
+      if (!g[k]) g[k] = { produto: l.produtoNome, unidade: l.unidade, qtd: 0, producoes: 0, etiquetas: 0, cons: {}, porcoes: 0, qtdPorcionada: 0, cruCoz: 0, pronto: 0, perda: 0 };
+      if (l.perda) { g[k].cruCoz += l.qtdProd; g[k].pronto += l.pesoPronto; g[k].perda += l.perda.qtd; }
       g[k].qtd += l.qtdProd; g[k].producoes++; g[k].etiquetas += l.etiquetas;
       if (l.porcoes > 0) { g[k].porcoes += l.porcoes; g[k].qtdPorcionada += l.qtdProd; }
       g[k].cons[l.cons] = (g[k].cons[l.cons] || 0) + l.qtdProd;
@@ -1156,7 +1167,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, ehInsumoBruto, insumoSugerido, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
