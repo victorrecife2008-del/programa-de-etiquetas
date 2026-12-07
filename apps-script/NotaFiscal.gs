@@ -8,6 +8,9 @@
  *     e vai consultando até a SEFAZ responder.
  *  3. Quando autoriza, grava na transferência a chave, o número, o link da DANFE (PDF)
  *     e o do XML. Se a SEFAZ recusar, grava o motivo para o app mostrar.
+ *  4. Cancelamento: o app muda a nota para status 'cancelando' com o motivo
+ *     (nfe.cancelar.justificativa). O robô pede o cancelamento à Focus/SEFAZ
+ *     (até 24 h depois da autorização) e grava 'cancelado' ou o erro.
  *
  * O token da Focus NUNCA vai para o celular: fica nas Propriedades do script.
  *   FOCUS_TOKEN_HOMOLOGACAO  → notas de teste (sem valor fiscal)
@@ -50,7 +53,7 @@ function notasPendentes_() {
   const r = api_('post', ':runQuery', {
     structuredQuery: {
       from: [{ collectionId: 'transferencias' }],
-      where: { fieldFilter: { field: { fieldPath: 'nfe.status' }, op: 'IN', value: { arrayValue: { values: [{ stringValue: 'pedido' }, { stringValue: 'processando' }] } } } },
+      where: { fieldFilter: { field: { fieldPath: 'nfe.status' }, op: 'IN', value: { arrayValue: { values: [{ stringValue: 'pedido' }, { stringValue: 'processando' }, { stringValue: 'cancelando' }] } } } },
       limit: 20
     }
   }) || [];
@@ -68,6 +71,7 @@ function tratarNota_(id, nfe) {
     return;
   }
   const ref = nfe.ref || ('T-' + id + '-' + (nfe.tentativa || 1));
+  if (nfe.status === 'cancelando') { gravarNfe_(id, cancelamento_(amb, token, ref, nfe)); return; }
   let resp;
   if (nfe.status === 'pedido') {
     gravarNfe_(id, Object.assign({}, nfe, { status: 'processando', ref: ref, enviadoEm: new Date().toISOString() }));
@@ -89,6 +93,22 @@ function focus_(amb, token, metodo, caminho, corpoJson) {
   let corpo = {};
   try { corpo = JSON.parse(r.getContentText() || '{}'); } catch (e) { corpo = { mensagem: r.getContentText().slice(0, 300) }; }
   return { codigo: r.getResponseCode(), corpo: corpo };
+}
+
+// Pede o cancelamento à Focus (DELETE com a justificativa) e traduz a resposta.
+function cancelamento_(amb, token, ref, nfe) {
+  const agora = new Date().toISOString();
+  const just = String((nfe.cancelar && nfe.cancelar.justificativa) || '').trim();
+  const resp = focus_(amb, token, 'delete', '/v2/nfe/' + encodeURIComponent(ref), JSON.stringify({ justificativa: just }));
+  const c = resp.corpo || {}, st = String(c.status || '');
+  if (st === 'cancelado') {
+    return Object.assign({}, nfe, { status: 'cancelado', canceladoEm: agora, atualizadoEm: agora, erroCancelamento: '',
+      xmlCancelamento: c.caminho_xml_cancelamento ? FOCUS_URL[amb] + c.caminho_xml_cancelamento : '', mensagem: c.mensagem_sefaz || 'Cancelamento homologado' });
+  }
+  if (resp.codigo >= 500) return Object.assign({}, nfe, { atualizadoEm: agora, mensagem: 'Focus NFe fora do ar, tentando cancelar de novo…' }); // continua 'cancelando'
+  const erros = (c.erros || []).map(function (e) { return e.mensagem || ''; }).join(' · ');
+  return Object.assign({}, nfe, { status: 'autorizado', atualizadoEm: agora,
+    erroCancelamento: String(c.mensagem_sefaz || erros || c.mensagem || ('Resposta ' + resp.codigo + ' da Focus NFe')).slice(0, 400) });
 }
 
 // Traduz a resposta da Focus para o que o app mostra.

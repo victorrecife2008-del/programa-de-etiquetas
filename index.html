@@ -2833,7 +2833,7 @@ const BtPrinter = (() => {
 
   VIEWS.transf = (r) => (r.arg === 'notas' ? viewNotasTransf() : r.arg ? viewTransf(r.arg) : viewListaTransf());
   // ===== Relatório das notas fiscais de transferência: lista, totais, reimpressão da DANFE, planilha =====
-  const NFE_ROT = { autorizado: ['Autorizada', 'var(--green)'], erro: ['Recusada', '#B3261E'], pedido: ['Enviando', 'var(--quiet)'], processando: ['Aguardando SEFAZ', 'var(--quiet)'], cancelado: ['Cancelada', '#B3261E'] };
+  const NFE_ROT = { autorizado: ['Autorizada', 'var(--green)'], erro: ['Recusada', '#B3261E'], pedido: ['Enviando', 'var(--quiet)'], processando: ['Aguardando SEFAZ', 'var(--quiet)'], cancelando: ['Cancelando', 'var(--quiet)'], cancelado: ['Cancelada', '#B3261E'] };
   const valorNota = (t) => { const n = t.nfe || {}; if (n.total != null) return Number(n.total) || 0; try { return Number(JSON.parse(n.json || '{}').valor_total) || 0; } catch (e) { return 0; } };
   const diaNota = (t) => { const n = t.nfe || {}; return String(n.autorizadoEm || n.pedidoEm || t.criadoEm || '').slice(0, 10) ? S.diaKey(new Date(n.autorizadoEm || n.pedidoEm || t.criadoEm)) : t.dia; };
   function viewNotasTransf() {
@@ -2842,13 +2842,14 @@ const BtPrinter = (() => {
     if (ui.nfSit == null) ui.nfSit = '';
     if (ui.nfAmb == null) ui.nfAmb = (S.config().nfe || {}).ambiente === 'producao' ? 'producao' : 'homologacao';
     const porData = filtroData(ui.nfData);
-    const todas = S.transferencias().filter((t) => t.nfe && t.nfe.status).map((t) => Object.assign({}, t, { dia: diaNota(t) }))
+    const todas = [].concat(...S.transferencias().map((t) => (t.nfe && t.nfe.status ? [t.nfe] : []).concat(t.nfeCanceladas || []).map((n) => Object.assign({}, t, { nfe: n }))))
+      .map((t) => Object.assign({}, t, { dia: diaNota(t) }))
       .filter((t) => (t.nfe.ambiente === 'producao' ? 'producao' : 'homologacao') === ui.nfAmb)
       .sort((a, b) => String((b.nfe.autorizadoEm || b.nfe.pedidoEm || b.criadoEm)).localeCompare(String(a.nfe.autorizadoEm || a.nfe.pedidoEm || a.criadoEm)));
     const daLoja = (t) => !ui.nfLoja || S.norm(t.origem) === S.norm(ui.nfLoja) || S.norm(t.destino) === S.norm(ui.nfLoja);
     const doPeriodo = todas.filter(porData).filter(daLoja);
-    const lista = doPeriodo.filter((t) => !ui.nfSit || (ui.nfSit === 'pendente' ? ['pedido', 'processando'].includes(t.nfe.status) : t.nfe.status === ui.nfSit));
-    const aut = doPeriodo.filter((t) => t.nfe.status === 'autorizado'), rec = doPeriodo.filter((t) => t.nfe.status === 'erro'), pen = doPeriodo.filter((t) => ['pedido', 'processando'].includes(t.nfe.status));
+    const lista = doPeriodo.filter((t) => !ui.nfSit || (ui.nfSit === 'pendente' ? ['pedido', 'processando', 'cancelando'].includes(t.nfe.status) : t.nfe.status === ui.nfSit));
+    const aut = doPeriodo.filter((t) => t.nfe.status === 'autorizado'), rec = doPeriodo.filter((t) => t.nfe.status === 'erro'), pen = doPeriodo.filter((t) => ['pedido', 'processando', 'cancelando'].includes(t.nfe.status)), canc = doPeriodo.filter((t) => t.nfe.status === 'cancelado');
     const total = aut.reduce((a, t) => a + valorNota(t), 0);
     const reais = (v) => 'R$ ' + v.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     const chip = (a, v, t, on) => '<button class="chip" data-a="' + a + '" data-v="' + esc(v) + '" aria-pressed="' + on + '" style="white-space:nowrap">' + t + '</button>';
@@ -2860,6 +2861,7 @@ const BtPrinter = (() => {
       '<button class="stat" data-a="nfSit" data-v="erro" style="cursor:pointer;font:inherit;text-align:left;color:inherit' + (ui.nfSit === 'erro' ? ';border:2px solid #B3261E' : '') + '"><b' + (rec.length ? ' style="color:#B3261E"' : '') + '>' + rec.length + '</b><span>recusadas</span></button>' +
       '<button class="stat" data-a="nfSit" data-v="pendente" style="cursor:pointer;font:inherit;text-align:left;color:inherit' + (ui.nfSit === 'pendente' ? ';border:2px solid var(--quiet)' : '') + '"><b>' + pen.length + '</b><span>em andamento</span></button></div>' +
       '<div class="card linha"><span class="tx"><span class="t1">Valor das notas autorizadas</span><span class="t2">' + (ui.nfSit ? 'Toque no número de novo para ver todas' : 'No período e lojas escolhidos') + '</span></span><b>' + reais(total) + '</b></div>' +
+      (canc.length ? '<button class="lnk" data-a="nfSit" data-v="cancelado" style="align-self:flex-start;min-height:0;padding:0">' + (ui.nfSit === 'cancelado' ? 'Ver todas as notas' : plural(canc.length, 'nota cancelada', 'notas canceladas') + ' · ver') + '</button>' : '') +
       (lista.length ? '<button class="btn sec2 peq" data-a="nfPlanilha">' + I.pdf + 'Baixar relatório (planilha)</button>' : '') + '</div>';
     if (lista.length) {
       html += '<div class="sec" style="padding-top:0">';
@@ -3059,7 +3061,9 @@ const BtPrinter = (() => {
     if (cfg.serie) nota.serie = String(cfg.serie);
     return nota;
   }
-  const NFE_ST = { pedido: ['Enviando para a SEFAZ…', 'info'], processando: ['Aguardando a SEFAZ…', 'info'], autorizado: ['Autorizada', 'ok'], erro: ['Não autorizada', 'warn'], cancelado: ['Cancelada', 'warn'] };
+  const NFE_ST = { pedido: ['Enviando para a SEFAZ…', 'info'], processando: ['Aguardando a SEFAZ…', 'info'], autorizado: ['Autorizada', 'ok'], erro: ['Não autorizada', 'warn'], cancelando: ['Cancelando na SEFAZ…', 'info'], cancelado: ['Cancelada', 'warn'] };
+  // A SEFAZ só aceita cancelar a NF-e até 24 horas depois da autorização
+  const prazoCancelar = (n) => { const a = new Date(n.autorizadoEm || 0).getTime(); return a ? a + 24 * 3600e3 - Date.now() : 0; };
   function nfeBlocoHtml(t) {
     const n = t.nfe;
     if (!n) return S.ehAdmin && t.itens.length ? '<button class="btn sec2" data-a="nfe">' + I.pdf + 'Emitir NF-e e DANFE</button>' : '';
@@ -3069,7 +3073,16 @@ const BtPrinter = (() => {
     if (n.status === 'autorizado') {
       h += '<span class="dica" style="margin:0">Nº ' + esc(n.numero) + (n.serie ? ' · série ' + esc(n.serie) : '') + '<br><span style="word-break:break-all">Chave ' + esc(n.chave) + '</span></span>' +
         (n.danfe ? '<a class="btn" href="' + esc(n.danfe) + '" target="_blank" rel="noopener">' + I.pdf + 'Abrir DANFE (PDF)</a>' : '') +
-        '<div class="grid2">' + (n.xml ? '<a class="btn sec2 peq" href="' + esc(n.xml) + '" target="_blank" rel="noopener">Baixar XML</a>' : '') + '<button class="btn wpp peq" data-a="nfeWpp">' + I.wpp + 'DANFE no WhatsApp</button></div>';
+        '<div class="grid2">' + (n.xml ? '<a class="btn sec2 peq" href="' + esc(n.xml) + '" target="_blank" rel="noopener">Baixar XML</a>' : '') + '<button class="btn wpp peq" data-a="nfeWpp">' + I.wpp + 'DANFE no WhatsApp</button></div>' +
+        (n.erroCancelamento ? '<span style="color:#B3261E;font-size:14px">Não foi possível cancelar: ' + esc(n.erroCancelamento) + '</span>' : '') +
+        (S.ehAdmin ? (prazoCancelar(n) > 0 ? '<button class="lnk perigo" data-a="nfeCancelar" style="align-self:flex-start">Cancelar esta nota</button>'
+          : '<span class="dica" style="margin:0">O prazo de 24 h para cancelar já passou.</span>') : '');
+    } else if (n.status === 'cancelando') {
+      h += '<span class="dica" style="margin:0">Nº ' + esc(n.numero) + ' · pedido de cancelamento enviado. Esta tela atualiza sozinha.</span>';
+    } else if (n.status === 'cancelado') {
+      h += '<span class="dica" style="margin:0">Nº ' + esc(n.numero) + (n.serie ? ' · série ' + esc(n.serie) : '') + (n.canceladoEm ? ' · cancelada em ' + S.fmtData(new Date(n.canceladoEm), true) + ' ' + S.fmtHora(new Date(n.canceladoEm)) : '') + (n.cancelar && n.cancelar.justificativa ? '<br>Motivo: ' + esc(n.cancelar.justificativa) : '') + '</span>' +
+        '<div class="grid2">' + (n.danfe ? '<a class="btn sec2 peq" href="' + esc(n.danfe) + '" target="_blank" rel="noopener">DANFE</a>' : '') + (n.xmlCancelamento ? '<a class="btn sec2 peq" href="' + esc(n.xmlCancelamento) + '" target="_blank" rel="noopener">XML do cancelamento</a>' : '') + '</div>' +
+        (S.ehAdmin ? '<button class="btn sec2 peq" data-a="nfe">Emitir nova nota</button>' : '');
     } else if (n.status === 'erro') {
       h += '<span style="color:#B3261E;font-size:14px">' + esc(n.mensagem || 'A nota foi recusada.') + '</span>' + (S.ehAdmin ? '<button class="btn sec2 peq" data-a="nfe">Corrigir e emitir de novo</button>' : '');
     } else if (n.status === 'pedido' || n.status === 'processando') {
@@ -3079,6 +3092,23 @@ const BtPrinter = (() => {
   }
   const acoesNfe = (t) => ({
     nfe: () => ir('#/nfe/' + t.id),
+    nfeCancelar: () => {
+      const n = t.nfe || {};
+      const tela = (erro, txt) => modal('<h3>Cancelar a NF-e nº ' + esc(n.numero) + '?</h3><p>' + (n.ambiente === 'producao' ? 'A nota será <b>cancelada na SEFAZ</b>. Isso não tem volta.' : 'Nota de teste (sem valor fiscal).') + ' Depois, se precisar, emita uma nova.</p>' +
+        '<div class="campo"><label class="lbl" for="nc-just">Motivo do cancelamento (mínimo 15 letras)</label><textarea id="nc-just" class="inp" rows="3" maxlength="255" style="height:auto;padding:10px" placeholder="Ex.: Nota emitida com quantidade errada">' + esc(txt || '') + '</textarea></div>' +
+        (erro ? '<div class="msg-erro" role="alert">' + esc(erro) + '</div>' : '') +
+        '<button class="btn perigo" data-m="sim">Cancelar a nota</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+        nao: fecharModal,
+        sim: (b, m) => {
+          const j = $('#nc-just', m).value.replace(/\s+/g, ' ').trim();
+          if (j.length < 15) { tela('Escreva o motivo com pelo menos 15 letras (exigência da SEFAZ).', j); return; }
+          const t2 = S.transferencia(t.id); if (!t2 || !t2.nfe || t2.nfe.status !== 'autorizado') { fecharModal(); return; }
+          t2.nfe = Object.assign({}, t2.nfe, { status: 'cancelando', erroCancelamento: '', cancelar: { justificativa: j, pedidoEm: new Date().toISOString(), pedidoPor: S.perfil ? S.perfil.nome : '' } });
+          S.salvarTransf(t2); fecharModal(); toast('Pedido de cancelamento enviado.'); atualizar();
+        }
+      });
+      tela('', '');
+    },
     nfeWpp: () => {
       const n = t.nfe || {};
       const txt = 'NF-e de transferência ' + t.numero + ' (' + t.origem + ' → ' + t.destino + ')' + (n.ambiente !== 'producao' ? ' [TESTE]' : '') + '\nNº ' + n.numero + (n.serie ? ' série ' + n.serie : '') + '\nChave ' + n.chave + '\nDANFE: ' + n.danfe;
@@ -3128,6 +3158,7 @@ const BtPrinter = (() => {
         const fazer = () => {
           linhas.forEach((l) => { if (l.produtoId) S.salvarFiscalProduto(l.produtoId, { ncm: soDig(l.ncm), unidade: l.unidade, custo: S.num(l.valor), cfop: soDig(l.cfop) }); });
           const t2 = S.transferencia(t.id);
+          if (t2.nfe && t2.nfe.status === 'cancelado') { const velha = Object.assign({}, t2.nfe); delete velha.json; t2.nfeCanceladas = (t2.nfeCanceladas || []).concat([velha]); }
           t2.nfe = { status: 'pedido', ambiente: amb, json: JSON.stringify(nota), tentativa: ((t2.nfe && t2.nfe.tentativa) || 0) + 1, pedidoEm: new Date().toISOString(), pedidoPor: S.perfil ? S.perfil.nome : '', total: nota.valor_total };
           S.salvarTransf(t2); ui.nfeRasc = null; fecharModal(); toast('Nota enviada para emissão.'); ir('#/transf/' + t.id);
         };

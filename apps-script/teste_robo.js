@@ -13,7 +13,7 @@ const ctx = {
     chamadas.push({ url, op });
     if (url.startsWith('https://firestore')) {
       if (url.endsWith(':runQuery')) {
-        const out = Object.entries(docs).filter(([k, d]) => ['pedido', 'processando'].includes(d.nfe.status)).map(([k, d]) => ({ document: { name: 'projects/x/databases/(default)/documents/' + k, fields: ctx.paraCampos_(d) } }));
+        const out = Object.entries(docs).filter(([k, d]) => ['pedido', 'processando', 'cancelando'].includes(d.nfe.status)).map(([k, d]) => ({ document: { name: 'projects/x/databases/(default)/documents/' + k, fields: ctx.paraCampos_(d) } }));
         return { getResponseCode: () => 200, getContentText: () => JSON.stringify(out) };
       }
       const m = url.match(/documents\/(transferencias\/[^?]+)\?updateMask/);
@@ -53,3 +53,18 @@ ok(n.status === 'erro' && /NCM inválido/.test(n.mensagem) && n.ref === 'T-tx2-2
 docs['transferencias/tx3'] = { nfe: { status: 'pedido', ambiente: 'producao', json: '{}' } };
 ctx.processarNotas();
 ok(docs['transferencias/tx3'].nfe.status === 'erro' && /token/.test(docs['transferencias/tx3'].nfe.mensagem), 'sem token avisa');
+// 5) cancelamento: cancelando → DELETE com justificativa → cancelado
+docs['transferencias/tx2'] = { nfe: { status: 'cancelando', ambiente: 'homologacao', ref: 'T-tx2-1', numero: '20', danfe: 'x', cancelar: { justificativa: 'Nota emitida com quantidade errada' } } };
+chamadas.length = 0;
+focusResp = [[200, { status_sefaz: '135', mensagem_sefaz: 'Evento registrado e vinculado a NF-e', status: 'cancelado', caminho_xml_cancelamento: '/arquivos/canc.xml' }]];
+ctx.processarNotas();
+const del = chamadas.find((c) => c.url.includes('focusnfe'));
+ok(del && del.op.method === 'delete' && del.url.endsWith('/v2/nfe/T-tx2-1') && JSON.parse(del.op.payload).justificativa === 'Nota emitida com quantidade errada', 'DELETE na Focus com a justificativa');
+n = docs['transferencias/tx2'].nfe;
+ok(n.status === 'cancelado' && n.xmlCancelamento === 'https://homologacao.focusnfe.com.br/arquivos/canc.xml' && n.canceladoEm && n.danfe === 'x', 'fica cancelado com XML do cancelamento');
+// 6) SEFAZ recusa o cancelamento (prazo) → volta a autorizado com o erro
+docs['transferencias/tx3'] = { nfe: { status: 'cancelando', ambiente: 'homologacao', ref: 'T-tx3-1', numero: '21', cancelar: { justificativa: 'Nota emitida com quantidade errada' } } };
+focusResp = [[200, { status: 'erro_cancelamento', mensagem_sefaz: 'Rejeição 501: Prazo de cancelamento superior ao previsto na Legislação' }]];
+ctx.processarNotas();
+n = docs['transferencias/tx3'].nfe;
+ok(n.status === 'autorizado' && /Prazo de cancelamento/.test(n.erroCancelamento), 'recusa do cancelamento volta para autorizada com o motivo');
