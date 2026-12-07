@@ -10,8 +10,10 @@ service cloud.firestore {
     function cfg() { return get(/databases/$(database)/documents/config/app).data; }
     function matrizNome() { return cfg().get('matrizNome', ''); }
     function lojaDe() { return perfil().get('loja', '') != '' ? perfil().get('loja', '') : matrizNome(); }
-    function daLoja(n) { return ativo() && n == lojaDe(); }
-    function veMatriz() { return admin() || (ativo() && lojaDe() == matrizNome()); }
+    // lojas que o responsável acessa (marcadas no cadastro); sem lista, só a loja dele
+    function lojasDe() { return perfil().get('lojas', []).size() > 0 ? perfil().get('lojas', []) : [lojaDe()]; }
+    function daLoja(n) { return ativo() && n in lojasDe(); }
+    function veMatriz() { return admin() || (ativo() && matrizNome() in lojasDe()); }
 
     match /usuarios/{uid} {
       allow read: if ativo() || (logado() && request.auth.uid == uid);
@@ -42,7 +44,7 @@ service cloud.firestore {
     // Estoque das lojas vindo da Saipos (gravado pelo robô do Google): só leitura no app
     match /estoqueSaipos/{id} {
       allow list: if veMatriz();
-      allow get: if veMatriz() || (ativo() && (id == '_status' || cfg().get('saipos', {}).get('lojas', {}).get(id, '') == lojaDe()));
+      allow get: if veMatriz() || (ativo() && (id == '_status' || cfg().get('saipos', {}).get('lojas', {}).get(id, '') in lojasDe()));
       allow write: if admin();
     }
     // Pedidos de fornecedores (entregas da semana): quem tem acesso cadastra e confere; só administrador apaga

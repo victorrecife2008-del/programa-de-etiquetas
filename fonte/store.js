@@ -258,16 +258,16 @@ const Store = (() => {
     // Por isso as consultas dele já vêm filtradas pela loja; a busca dos dias usa "in" (até 30 dias por consulta).
     function assinarDados() {
       const restrito = !!perfil && !ehAdm();
-      const L = restrito ? lojaDoCadastro() : '', M = (matriz() || {}).nome || '', naMatriz = !restrito || norm(L) === norm(M);
+      const LS = restrito ? lojasPermitidas() : [], M = (matriz() || {}).nome || '', naMatriz = !restrito || LS.some((n) => norm(n) === norm(M));
       const dias = (de, ate) => { const out = []; for (let i = de; i <= ate; i++) out.push(diaKey(addDias(new Date(), i))); return out; };
       // ouve "col" filtrada por campo == L e dia dentro da janela (em blocos de 30); se faltar índice, cai para só a loja
       const ouvirLoja = (col, campo, de, ate, cb, erro) => {
         const lista = dias(de, ate), blocos = [];
         for (let i = 0; i < lista.length; i += 30) blocos.push(lista.slice(i, i + 30));
-        blocos.forEach((b) => rdb.collection(col).where(campo, '==', L).where('dia', 'in', b).onSnapshot(cb, (e) => {
+        LS.forEach((L) => blocos.forEach((b) => rdb.collection(col).where(campo, '==', L).where('dia', 'in', b).onSnapshot(cb, (e) => {
           if (e && /failed-precondition|index/i.test(e.code + ' ' + e.message)) rdb.collection(col).where(campo, '==', L).onSnapshot(cb, erro || (() => {}));
           else if (erro) erro(e);
-        }));
+        })));
       };
       const desde = diaKey(addDias(new Date(), -35));
       const aplicar = (s) => {
@@ -284,9 +284,9 @@ const Store = (() => {
       };
       if (restrito) ouvirLoja('lancamentos', 'loja', -35, 3, lancsOk, erroSub);
       else rdb.collection('lancamentos').where('dia', '>=', desde).onSnapshot(lancsOk, erroSub);
-      (restrito ? rdb.collection('lancamentos').where('loja', '==', L) : rdb.collection('lancamentos')).where('validadeDia', '==', diaKey(new Date())).onSnapshot((s) => {
+      (restrito ? LS.map((L) => rdb.collection('lancamentos').where('loja', '==', L)) : [rdb.collection('lancamentos')]).forEach((q) => q.where('validadeDia', '==', diaKey(new Date())).onSnapshot((s) => {
         aplicar(s); if (mem.pronto) emitir('dados');
-      }, erroSub);
+      }, erroSub));
       const transfOk = (s) => {
         s.docChanges().forEach((ch) => {
           if (ch.type === 'removed') { mem.transf.delete(ch.doc.id); return; }
@@ -304,7 +304,7 @@ const Store = (() => {
       else {
         const um = (id) => rdb.doc('estoqueSaipos/' + id).onSnapshot((d) => { if (d.exists) mem.estoque.set(id, Object.assign(clone(d.data()), { id })); else mem.estoque.delete(id); if (mem.pronto) emitir('dados'); }, () => {});
         um('_status');
-        Object.entries((mem.config.saipos || {}).lojas || {}).filter(([, n]) => norm(n) === norm(L)).forEach(([id]) => um(id));
+        Object.entries((mem.config.saipos || {}).lojas || {}).filter(([, n]) => LS.some((L) => norm(n) === norm(L))).forEach(([id]) => um(id));
       }
       const pedOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.pedidos.delete(ch.doc.id); else mem.pedidos.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); }); if (mem.pronto) emitir('dados'); };
       if (restrito) ouvirLoja('pedidos', 'loja', -120, 35, pedOk);
@@ -348,7 +348,7 @@ const Store = (() => {
     if (modo !== 'nuvem' || mem.diasCarregados.has(k)) return;
     mem.diasCarregados.add(k);
     try {
-      const q = perfil && !ehAdm() ? rdb.collection('lancamentos').where('loja', '==', lojaDoCadastro()) : rdb.collection('lancamentos');
+      const q = perfil && !ehAdm() ? rdb.collection('lancamentos').where('loja', 'in', lojasPermitidas().slice(0, 10)) : rdb.collection('lancamentos');
       const s = await q.where('dia', '==', k).get();
       s.docs.forEach((d) => mem.lanc.set(d.id, completar(Object.assign(clone(d.data()), { id: d.id }))));
       emitir('dados');
@@ -478,11 +478,21 @@ const Store = (() => {
   // Multiloja: cada pessoa trabalha numa loja por vez. O responsável fica preso à loja do cadastro;
   // dono e administradores escolhem qual loja estão vendo (fica guardado neste aparelho).
   const ehAdm = () => !perfil || perfil.papel === 'admin' || !!perfil.dono;
-  function minhaLoja() {
-    if (ehAdm() && pref.lojaVendo && lojaPorNome(pref.lojaVendo)) return lojaPorNome(pref.lojaVendo).nome;
-    return lojaDoCadastro();
+  // Lojas que a pessoa pode acessar: administrador, todas; responsável, as marcadas no cadastro (ou só a loja dele).
+  function lojasPermitidas() {
+    if (ehAdm()) return mem.config.lojas.map((l) => l.nome);
+    const eu = mem.usuarios.find((u) => u.uid === perfil.uid) || perfil;
+    const ls = (Array.isArray(eu.lojas) ? eu.lojas : []).map((n) => lojaPorNome(n)).filter(Boolean).map((l) => l.nome);
+    return ls.length ? ls : [lojaDoCadastro()];
   }
-  function escolherLoja(nome) { if (!ehAdm() || !lojaPorNome(nome)) return false; pref.lojaVendo = lojaPorNome(nome).nome; salvarPref(); return true; }
+  function minhaLoja() {
+    const ok = lojasPermitidas();
+    const vendo = ((pref.lojaVendoPor || {})[perfil ? perfil.uid : '-']) || (!perfil ? pref.lojaVendo : ''); // cada login guarda a sua
+    if (vendo && lojaPorNome(vendo) && ok.some((n) => norm(n) === norm(vendo))) return lojaPorNome(vendo).nome;
+    const cad = lojaDoCadastro();
+    return ok.some((n) => norm(n) === norm(cad)) ? cad : ok[0] || cad;
+  }
+  function escolherLoja(nome) { if (!lojaPorNome(nome) || !lojasPermitidas().some((n) => norm(n) === norm(nome))) return false; pref.lojaVendoPor = Object.assign({}, pref.lojaVendoPor, { [perfil ? perfil.uid : '-']: lojaPorNome(nome).nome }); salvarPref(); return true; }
   const separar = () => mem.config.lojas.length > 1;
   const ehDaLoja = (n) => !separar() || norm(n || (matriz() || {}).nome) === norm(minhaLoja());
   const vendoMatriz = () => !separar() || (matriz() && norm(matriz().nome) === norm(minhaLoja()));
@@ -626,7 +636,7 @@ const Store = (() => {
       manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
       lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade, porcoes: num(r.porcoes), porcoesPorEtq: num(r.porcoesPorEtq),
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
-      registradoPor: perfil ? perfil.nome : '', loja: perfil && !ehAdm() ? lojaDoCadastro() : minhaLoja()
+      registradoPor: perfil ? perfil.nome : '', loja: minhaLoja()
     });
     mem.lanc.set(l.id, l);
     gravarLanc(l);
@@ -753,7 +763,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
     estoqueStatus, estoqueLojas, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,

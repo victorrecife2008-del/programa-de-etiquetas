@@ -152,8 +152,9 @@
   function lojaBarHtml() {
     const ls = S.lojas(); if (ls.length < 2) return '';
     const atual = S.minhaLoja();
-    return '<div class="lojabar">' + I.nav.inicio + (S.ehAdmin
-      ? '<label for="loja-ativa">Loja</label><select id="loja-ativa" class="inp" aria-label="Loja que você está vendo">' + ls.map((l) => '<option' + (S.norm(l.nome) === S.norm(atual) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select>'
+    const ok = S.lojasPermitidas();
+    return '<div class="lojabar">' + I.nav.inicio + (ok.length > 1
+      ? '<label for="loja-ativa">Loja</label><select id="loja-ativa" class="inp" aria-label="Loja que você está vendo">' + ls.filter((l) => ok.some((n) => S.norm(n) === S.norm(l.nome))).map((l) => '<option' + (S.norm(l.nome) === S.norm(atual) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select>'
       : '<span>Loja <b>' + esc(atual) + '</b></span>') + '</div>';
   }
   function avisoHtml() {
@@ -2690,6 +2691,13 @@
   }
 
   const papelTxt = (u) => (u.dono ? 'Dono' : u.papel === 'admin' ? 'Administrador' : 'Responsável');
+  // Lojas que o usuário acessa (responsável); administrador acessa todas
+  const lojasDoUsuario = (u) => { const ls = (Array.isArray(u.lojas) && u.lojas.length ? u.lojas : [u.loja || (S.matriz() || {}).nome]).filter((n) => S.lojaPorNome(n)); return ls.length ? ls : [(S.matriz() || {}).nome]; };
+  const lojasTxt = (u) => (u.dono || u.papel === 'admin' ? 'todas as lojas' : lojasDoUsuario(u).join(', '));
+  const lojasChipsHtml = (sel, papel) => papel === 'admin'
+    ? '<div class="campo"><span class="lbl">Lojas que acessa</span><p class="dica" style="margin:0">Administrador acessa <b>todas as lojas</b>.</p></div>'
+    : '<div class="campo"><span class="lbl">Lojas que acessa (toque para marcar)</span><div class="chips" role="group" aria-label="Lojas que acessa">' +
+      S.lojas().map((l) => '<button class="chip" data-m="lojaAc" data-v="' + esc(l.nome) + '" aria-pressed="' + sel.some((n) => S.norm(n) === S.norm(l.nome)) + '">' + esc(l.nome) + '</button>').join('') + '</div></div>';
   function contaHtml() {
     const p = S.perfil; if (!p) return '';
     return '<h2 style="margin:14px 0 0;font-size:17px">Sua conta</h2><div class="card linha"><span class="tx"><span class="t1">' + esc(p.nome) + '</span><span class="t2">' + esc(papelTxt(p)) + ' · ' + esc(FirebaseSync.loginDe(p.email || p.login)) + '</span></span>' +
@@ -2720,7 +2728,7 @@
     us.forEach((u) => {
       const inativo = u.ativo === false;
       html += '<button class="lst-item' + (inativo ? ' cancelado' : '') + '" data-a="editarUsuario" data-id="' + esc(u.uid) + '"><span class="ava" style="background:' + (u.papel === 'admin' ? 'var(--green-bg);color:var(--green-d)' : 'var(--soft);color:var(--ink)') + '" aria-hidden="true">' + esc((u.nome || '?').slice(0, 2).toUpperCase()) + '</span>' +
-        '<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(u.nome) + (inativo ? ' <span class="tag-cancel">Desativado</span>' : '') + '</span><span class="dica">' + esc(papelTxt(u)) + ' · ' + esc(u.loja || S.matriz().nome) + ' · ' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</span></span>' + (u.dono ? '' : I.seta) + '</button>';
+        '<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(u.nome) + (inativo ? ' <span class="tag-cancel">Desativado</span>' : '') + '</span><span class="dica">' + esc(papelTxt(u)) + ' · ' + esc(lojasTxt(u)) + ' · ' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</span></span>' + (u.dono ? '' : I.seta) + '</button>';
     });
     if (!us.length) html += '<div class="vazio">Ninguém cadastrado ainda.</div>';
     html += '</div></div>';
@@ -2728,16 +2736,18 @@
       '<div class="campo"><label class="lbl" for="u-nome">Nome</label><input id="u-nome" class="inp" maxlength="30" autofocus value="' + esc(v.nome) + '"></div>' +
       '<div class="campo"><label class="lbl" for="u-login">E-mail (a pessoa entra com ele)</label><input id="u-login" class="inp" type="email" inputmode="email" maxlength="80" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="Ex.: maria.silva@gmail.com" value="' + esc(v.login) + '"></div>' +
       '<div class="campo"><label class="lbl" for="u-senha">Senha (mínimo 6)</label><input id="u-senha" class="inp" type="text" autocomplete="new-password" value="' + esc(v.senha) + '"></div>' +
-      '<div class="campo"><label class="lbl" for="u-loja">Loja</label><select id="u-loja" class="inp">' + S.lojas().map((l) => '<option' + (S.norm(v.loja || S.minhaLoja()) === S.norm(l.nome) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
-      '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Nível"><button data-m="papel" data-v="responsavel" aria-pressed="' + (v.papel !== 'admin') + '">Responsável</button><button data-m="papel" data-v="admin" aria-pressed="' + (v.papel === 'admin') + '">Administrador</button></div></div>' +
+      '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Nível"><button data-m="papel" data-v="responsavel" aria-pressed="' + (v.papel !== 'admin') + '">Responsável</button><button data-m="papel" data-v="admin" aria-pressed="' + (v.papel === 'admin') + '">Administrador</button></div></div>' + lojasChipsHtml(v.lojas, v.papel) +
       (erro ? '<div class="msg-erro" role="alert">' + esc(erro) + '</div>' : '') +
       '<button class="btn" data-m="criar">Cadastrar</button><button class="btn sec2" data-m="nao">Cancelar</button>';
     const abrirNovo = (erro, v) => {
       const m = modal(formNovo(erro, v), {
         nao: fecharModal,
-        papel: (b) => { v = ler(m); v.papel = b.dataset.v; abrirNovo('', v); },
+        papel: (b) => { v = ler(m, v); v.papel = b.dataset.v; abrirNovo('', v); },
+        lojaAc: (b) => { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); },
         criar: async (b) => {
-          v = ler(m); b.disabled = true; b.textContent = 'Cadastrando…';
+          v = ler(m, v);
+          if (v.papel !== 'admin' && !v.lojas.length) { abrirNovo('Marque pelo menos uma loja.', v); return; }
+          b.disabled = true; b.textContent = 'Cadastrando…';
           const r = await FirebaseSync.criarUsuario(v);
           if (!r.ok) { abrirNovo(r.erro, v); return; }
           fecharModal();
@@ -2745,24 +2755,32 @@
         }
       });
     };
-    const ler = (m) => ({ nome: $('#u-nome', m).value, login: $('#u-login', m).value, senha: $('#u-senha', m).value, loja: $('#u-loja', m).value,
+    const ler = (m, ant) => ({ nome: $('#u-nome', m).value, login: $('#u-login', m).value, senha: $('#u-senha', m).value,
+      lojas: $('[data-m=lojaAc]', m) ? Array.from(m.querySelectorAll('[data-m=lojaAc][aria-pressed=true]')).map((x) => x.dataset.v) : (ant ? ant.lojas : []),
       papel: ($('[data-m=papel][aria-pressed=true]', m) || {}).dataset ? $('[data-m=papel][aria-pressed=true]', m).dataset.v : 'responsavel' });
     return {
       html, semNav: true,
       acoes: {
-        novoUsuario: () => abrirNovo('', { nome: '', login: '', senha: '', papel: 'responsavel', loja: S.minhaLoja() }),
+        novoUsuario: () => abrirNovo('', { nome: '', login: '', senha: '', papel: 'responsavel', lojas: [S.minhaLoja()] }),
         editarUsuario: (b) => {
           const u = us.find((x) => x.uid === b.dataset.id); if (!u || u.dono) return;
           const eu = u.uid === S.perfil.uid;
           modal('<h3>' + esc(u.nome) + '</h3><p>E-mail: <b>' + esc(FirebaseSync.loginDe(u.email || u.login)) + '</b></p>' +
-            '<div class="campo"><label class="lbl" for="e-loja">Loja</label><select id="e-loja" class="inp">' + S.lojas().map((l) => '<option' + (S.norm(u.loja || S.matriz().nome) === S.norm(l.nome) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
-            '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr"><button data-m="nivel" data-v="responsavel" aria-pressed="' + (u.papel !== 'admin') + '"' + (eu ? ' disabled' : '') + '>Responsável</button><button data-m="nivel" data-v="admin" aria-pressed="' + (u.papel === 'admin') + '"' + (eu ? ' disabled' : '') + '>Administrador</button></div></div>' +
+            '<div class="campo"><span class="lbl">Nível de acesso</span><div class="seg" style="grid-template-columns:1fr 1fr"><button data-m="nivel" data-v="responsavel" aria-pressed="' + (u.papel !== 'admin') + '"' + (eu ? ' disabled' : '') + '>Responsável</button><button data-m="nivel" data-v="admin" aria-pressed="' + (u.papel === 'admin') + '"' + (eu ? ' disabled' : '') + '>Administrador</button></div></div>' + lojasChipsHtml(lojasDoUsuario(u), u.papel) +
             (eu ? '<p class="dica">Você não pode mudar o seu próprio nível nem se desativar.</p>'
               : (u.ativo === false ? '<button class="btn" data-m="ativar">Reativar acesso</button>' : '<button class="btn perigo" data-m="desativar">Desativar acesso</button>')) +
             '<p class="dica">Para trocar a senha de alguém, desative este acesso e cadastre a pessoa com outro e-mail.</p><button class="btn sec2" data-m="fechar">Fechar</button>', {
             fechar: fecharModal,
-            change: (el) => { if (el.id === 'e-loja') { S.salvarUsuario(u.uid, Object.assign({}, u, { loja: el.value })); toast(u.nome + ' agora é da loja ' + el.value + '.'); } },
-            nivel: (bb) => { if (eu) return; S.salvarUsuario(u.uid, Object.assign({}, u, { papel: bb.dataset.v })); fecharModal(); toast(u.nome + ' agora é ' + (bb.dataset.v === 'admin' ? 'administrador.' : 'responsável.')); atualizar(); },
+            lojaAc: (bb, m) => {
+              const ligar = bb.getAttribute('aria-pressed') !== 'true';
+              const marcadas = Array.from(m.querySelectorAll('[data-m=lojaAc][aria-pressed=true]')).map((x) => x.dataset.v).filter((n) => ligar || n !== bb.dataset.v).concat(ligar ? [bb.dataset.v] : []);
+              if (!marcadas.length) { toast('Deixe pelo menos uma loja marcada.'); return; }
+              bb.setAttribute('aria-pressed', ligar);
+              const ord = S.lojas().map((l) => l.nome).filter((n) => marcadas.includes(n));
+              Object.assign(u, { lojas: ord, loja: ord[0] }); // a primeira marcada é onde a pessoa começa
+              S.salvarUsuario(u.uid, Object.assign({}, u)); toast(u.nome + ': ' + ord.join(', ') + '.');
+            },
+            nivel: (bb) => { if (eu) return; if (bb.dataset.v !== 'admin' && !(Array.isArray(u.lojas) && u.lojas.length)) u.lojas = lojasDoUsuario(u); S.salvarUsuario(u.uid, Object.assign({}, u, { papel: bb.dataset.v })); fecharModal(); toast(u.nome + ' agora é ' + (bb.dataset.v === 'admin' ? 'administrador.' : 'responsável.')); atualizar(); },
             desativar: () => { S.salvarUsuario(u.uid, Object.assign({}, u, { ativo: false })); fecharModal(); toast(u.nome + ' não consegue mais entrar.'); atualizar(); },
             ativar: () => { S.salvarUsuario(u.uid, Object.assign({}, u, { ativo: true })); fecharModal(); toast('Acesso de ' + u.nome + ' reativado.'); atualizar(); }
           });
