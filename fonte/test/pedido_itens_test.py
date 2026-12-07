@@ -16,6 +16,7 @@ async def main():
         await pg.goto(URL); await pg.wait_for_selector('#l-email')
         await pg.fill('#l-email', await pg.evaluate('FirebaseSync.DONO')); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
         await pg.wait_for_selector('.nav')
+        await pg.wait_for_function('Store.produtos().length > 1')
         await pg.evaluate("(() => { const p = Store.produtos()[0]; Store.salvarFiscalProduto(p.id, { custo: 12.5, unidade: 'KG' }); })()")
         nome0 = await pg.evaluate("Store.produtos()[0].nome")
         await pg.click('.nav a:has-text("Pedidos")'); await pg.wait_for_timeout(200)
