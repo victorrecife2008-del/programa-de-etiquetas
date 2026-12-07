@@ -4072,7 +4072,12 @@ const BtPrinter = (() => {
     const [ano, mes] = ui.cmvMes.split('-').map(Number);
     const de = S.diaKey(new Date(ano, mes - 1, 1)), ate = S.diaKey(new Date(ano, mes, 0));
     const lojas = S.lojasPermitidas();
-    const fatMes = ((S.config().cmvFat || {})[ui.cmvMes]) || {};
+    const fatMes = ((S.config().cmvFat || {})[ui.cmvMes]) || {}, fatSem = ((S.config().cmvFatSem || {})[ui.cmvMes]) || {};
+    // semanas do mês (segunda a domingo, cortadas no mês)
+    const semanas = []; { let d = new Date(ano, mes - 1, 1); const fimMes = new Date(ano, mes, 0);
+      while (d <= fimMes) { const ini = new Date(d), fim = new Date(d); while (fim.getDay() !== 0 && fim < fimMes) fim.setDate(fim.getDate() + 1); semanas.push([S.diaKey(ini), S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5)]); d = new Date(fim); d.setDate(d.getDate() + 1); } }
+    // faturamento do mês = soma das semanas digitadas (ou o valor do mês, se foi digitado assim antes)
+    const fatDe = (loja) => { const w = ((((S.config().cmvFatSem || {})[ui.cmvMes]) || {})[loja]) || {}, soma = Object.values(w).reduce((a, v) => a + (Number(v) || 0), 0); return Object.keys(w).length ? Math.round(soma * 100) / 100 : Number(fatMes[loja]) || 0; };
     const R = (v) => (v < 0 ? '−' : '') + 'R$ ' + Math.abs(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     const pct = (v, f) => f > 0 && v != null ? ' <span style="font-weight:700">(' + (v / f * 100).toFixed(1).replace('.', ',') + '%)</span>' : '';
     const dados = lojas.map((l) => S.cmvLoja(l, de, ate));
@@ -4081,10 +4086,13 @@ const BtPrinter = (() => {
       '<p class="dica" style="margin:0"><b>Real</b> = estoque inicial + compras + transferências recebidas − transferências enviadas − estoque final (pelos inventários). <b>Teórico</b> = o que saiu em vendas na Saipos × custo. As compras que chegam na matriz e são transferidas contam para a loja que recebeu.</p></div><div class="sec" style="padding-top:0">';
     let tReal = 0, tTeo = 0, tFat = 0, okReal = true, semFat = false;
     dados.forEach((d) => {
-      const fat = Number(fatMes[d.loja]) || 0; tFat += fat;
+      const fat = fatDe(d.loja); tFat += fat;
       if (!fat && !d.semDados && (d.real != null || d.teorico)) semFat = true;
       html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><b style="font-size:17px">' + esc(d.loja) + '</b>' +
-        '<div style="display:flex;gap:8px;align-items:center"><label class="lbl" for="fat-' + esc(d.loja) + '" style="flex:1;margin:0">Faturamento do mês (R$)</label><input class="inp" data-fat="' + esc(d.loja) + '" id="fat-' + esc(d.loja) + '" inputmode="decimal" value="' + (fat ? String(fat).replace('.', ',') : '') + '" placeholder="Ex.: 85000" style="width:140px;text-align:right"' + (S.ehAdmin ? '' : ' disabled') + '></div>';
+        '<details class="card" style="padding:8px 12px"' + (ui.cmvAberto === d.loja ? ' open' : '') + ' data-fatdet="' + esc(d.loja) + '"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;min-height:32px"><span>Faturamento do mês</span><b>' + (fat ? R(fat) : '<span class="dica" style="margin:0">digitar por semana</span>') + '</b></summary>' +
+          '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' + semanas.map(([k, rot]) => { const v = (fatSem[d.loja] || {})[k];
+            return '<div style="display:flex;gap:8px;align-items:center"><label class="lbl" for="fs-' + esc(d.loja) + '-' + k + '" style="flex:1;margin:0;font-weight:500">Semana ' + rot + '</label><input class="inp" data-fs="' + esc(d.loja) + '" data-sem="' + k + '" id="fs-' + esc(d.loja) + '-' + k + '" inputmode="decimal" value="' + (v ? String(v).replace('.', ',') : '') + '" placeholder="R$" style="width:130px;height:44px;text-align:right"' + (S.ehAdmin ? '' : ' disabled') + '></div>'; }).join('') +
+          '<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px"><span>Total do mês</span><b id="fst-' + esc(d.loja) + '">' + R(fat) + '</b></div></div></details>';
       if (d.semDados) { html += '<span class="dica" style="margin:0">Sem estoque no sistema. Importe o relatório da Saipos e faça os inventários.</span></div>'; okReal = false; return; }
       if (d.real != null) { tReal += d.real;
         html += '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV real</span><b>' + R(d.real) + pct(d.real, fat) + '</b></div>' +
@@ -4105,7 +4113,14 @@ const BtPrinter = (() => {
     return { html, semNav: true, acoes: {
       change: (el) => {
         if (el.id === 'cmv-mes' && el.value) { ui.cmvMes = el.value; atualizar(); return; }
-        if (el.dataset.fat) { const c = S.config(); c.cmvFat = c.cmvFat || {}; c.cmvFat[ui.cmvMes] = Object.assign({}, c.cmvFat[ui.cmvMes] || {}, { [el.dataset.fat]: S.num(el.value) || 0 }); S.salvarConfig(); atualizar(); }
+        if (el.dataset.fs) { // faturamento da semana: guarda e soma no mês
+          const c = S.config(), loja = el.dataset.fs; c.cmvFatSem = c.cmvFatSem || {}; c.cmvFatSem[ui.cmvMes] = c.cmvFatSem[ui.cmvMes] || {};
+          const w = c.cmvFatSem[ui.cmvMes][loja] = Object.assign({}, c.cmvFatSem[ui.cmvMes][loja] || {});
+          const v = S.num(el.value); if (v > 0) w[el.dataset.sem] = v; else delete w[el.dataset.sem];
+          S.salvarConfig(); ui.cmvAberto = loja;
+          if (!document.activeElement || !document.activeElement.dataset || !document.activeElement.dataset.fs) atualizar();
+          else { const t = $('#fst-' + CSS.escape(loja)); if (t) t.textContent = R(fatDe(loja)); }
+        }
       }
     } };
   };
