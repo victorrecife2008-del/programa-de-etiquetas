@@ -949,6 +949,7 @@
       '<div class="card linha"><span class="tx"><span class="t1">' + (st.ultimaBusca ? 'Última busca: ' + S.fmtData(new Date(st.ultimaBusca), true) + ' ' + S.fmtHora(new Date(st.ultimaBusca)) : 'Ainda não buscou') + '</span><span class="t2">' + (st.pedidoEm && (!st.ultimaBusca || st.pedidoEm > st.ultimaBusca) ? 'Busca pedida: o robô procura em até 1 minuto…' : 'Busca automática a cada 30 minutos') + '</span></span>' +
       (S.ehAdmin ? '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="neBuscar">Buscar agora</button>' : '') + '</div>' +
       (erros.length ? '<div class="aviso warn">' + erros.map((x) => '<b>' + esc(x.loja) + '</b>: ' + esc(x.msg)).join('<br>') + '</div>' : '') +
+      (S.ehAdmin ? '<label class="card linha"><span class="tx"><span class="t1">Registrar a ciência na SEFAZ</span><span class="t2">' + (((S.config().nfeEntrada || {}).ciencia) ? 'Ligado: o robô registra a "Ciência da operação" em cada nota nova para a SEFAZ liberar os itens e os vencimentos.' : 'Desligado: só chega o resumo (fornecedor, valor, data). Para vir os itens, ligue.') + '</span></span><input type="checkbox" data-a="neCiencia" style="width:24px;height:24px;accent-color:var(--green)"' + (((S.config().nfeEntrada || {}).ciencia) ? ' checked' : '') + '></label>' : '') +
       (prox7.length ? '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:4px"><b>Vencimentos dos próximos 7 dias · ' + R$(prox7.reduce((a, d) => a + d.valor, 0)) + '</b>' + prox7.slice(0, 8).map((d) => '<span class="dica" style="margin:0">' + (d.vencimento === hoje ? '<b style="color:#B3261E">hoje</b>' : S.fmtData(S.deKey(d.vencimento), true).slice(0, 5)) + ' · ' + esc(d.n.emitente) + ' · ' + R$(d.valor) + '</span>').join('') + '</div>' : '') +
       '<div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="tablist"><button data-a="neAba" data-v="nova" aria-pressed="' + (ui.neAba === 'nova') + '">Para lançar · ' + de('nova').length + '</button><button data-a="neAba" data-v="lancada" aria-pressed="' + (ui.neAba === 'lancada') + '">Lançadas · ' + de('lancada').length + '</button><button data-a="neAba" data-v="ignorada" aria-pressed="' + (ui.neAba === 'ignorada') + '">Ignoradas</button></div></div><div class="sec" style="padding-top:0"><div class="lst">';
     html += lista.length ? lista.map((n) => {
@@ -961,6 +962,7 @@
     html += '</div></div>';
     return { html, aba: 'pedidos', acoes: {
       neAba: (b) => { ui.neAba = b.dataset.v; atualizar(); },
+      neCiencia: () => { const c = S.config(), on = !((c.nfeEntrada || {}).ciencia); c.nfeEntrada = Object.assign({}, c.nfeEntrada || {}, { ciencia: on }); S.salvarConfig(); toast(on ? 'Ciência ligada: na próxima busca os itens começam a chegar.' : 'Ciência desligada.'); atualizar(); },
       neBuscar: async () => { try { await S.pedirBuscaNotas(); toast('Busca pedida. As notas aparecem aqui em até 1 minuto.'); } catch (e) { toast('Não consegui pedir a busca agora.'); } atualizar(); }
     } };
   }
@@ -978,7 +980,7 @@
       '<span class="dica" style="margin:0;word-break:break-all">Chave ' + esc(n.chave || n.id) + '</span>' +
       '<span style="font-weight:600;color:' + (ST_NE[st] || ST_NE.nova)[1] + '">' + (n.situacao === 'cancelada' ? 'Cancelada pelo fornecedor' + (n.cancelamento && n.cancelamento.motivo ? ': ' + esc(n.cancelamento.motivo) : '') : (ST_NE[st] || ST_NE.nova)[0] + (lancou ? ' por ' + esc(n.lancada.por || '') + ' em ' + S.fmtData(new Date(n.lancada.em), true) : '') + (st === 'ignorada' && n.ignorada && n.ignorada.motivo ? ': ' + esc(n.ignorada.motivo) : '')) + '</span></div>';
     if ((n.duplicatas || []).length) html += '<div class="sec-t" style="padding:6px 0 0"><h2>Vencimentos</h2></div>' + n.duplicatas.map((x) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + (x.vencimento ? fmtDia(x.vencimento) + '/' + x.vencimento.slice(0, 4) : '—') + '</span><span class="t2">Parcela ' + esc(x.numero || '') + '</span></span><b>' + R$(x.valor) + '</b></div>').join('');
-    if (!n.completa) html += '<div class="aviso info">A SEFAZ ainda não liberou os itens desta nota. O robô já registrou a ciência da operação e busca de novo sozinho; normalmente chega em alguns minutos.</div>';
+    if (!n.completa) html += '<div class="aviso info">' + (n.manifestacao === 'ciencia' ? 'A SEFAZ ainda não liberou os itens desta nota. A ciência já foi registrada e o robô busca de novo sozinho; normalmente chega em alguns minutos.' : 'Só chegou o resumo desta nota. Para vir os itens e os vencimentos, ligue <b>Registrar a ciência na SEFAZ</b> na tela de notas.') + '</div>';
     else {
       html += '<div class="sec-t" style="padding:6px 0 0"><h2>Itens · ' + n.itens.length + '</h2><span class="dica">item do estoque e conversão</span></div>' +
         '<datalist id="ne-itens">' + itensEst.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>';

@@ -143,7 +143,8 @@ function gravarNfe_(id, nfe) {
 // a cada 30 minutos (ou quando alguém toca em "Buscar agora" no app) o robô pergunta à
 // Focus NFe quais NF-e foram emitidas contra o CNPJ de cada loja e grava em "nfesRecebidas".
 // Para a SEFAZ liberar o XML completo (itens e vencimentos), o robô registra a
-// "Ciência da operação" (evento neutro: só diz que a empresa viu a nota).
+// "Ciência da operação" (evento neutro: só diz que a empresa viu a nota) — SÓ se a
+// opção estiver ligada no app (config.app → nfeEntrada.ciencia = true).
 // O lançamento no estoque e o custo são feitos no app, por quem confere a nota.
 // ======================================================================================
 const NFE_ENT_MIN = 30;
@@ -168,7 +169,7 @@ function buscarNotasEntrada_() {
   if (!pedido && Date.now() - ultima < NFE_ENT_MIN * 60000) { completarPendentes_(token); return; }
   props.setProperty('NFE_ENT_ULTIMA', String(Date.now()));
   const cfg = lerDoc_('config/app') || {};
-  const ciencia = !(cfg.nfeEntrada && cfg.nfeEntrada.ciencia === false);
+  const ciencia = !!(cfg.nfeEntrada && cfg.nfeEntrada.ciencia === true); // só com a opção ligada no app
   const porCnpj = {}; let novas = 0;
   (cfg.lojas || []).forEach(function (l) {
     const cnpj = soDig_(l.cnpj || (l.fiscal || {}).cnpj); if (cnpj.length !== 14) return;
