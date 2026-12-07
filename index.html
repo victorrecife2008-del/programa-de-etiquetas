@@ -178,7 +178,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '6ca15b4fd5'; window.__VERSAO_EM = '2026-12-07T19:48:47Z';
+window.__VERSAO = 'f82299d75d'; window.__VERSAO_EM = '2026-12-07T20:01:09Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -3382,6 +3382,78 @@ const BtPrinter = (() => {
       change: (el) => { if (el.dataset.dia === 'pedConfData') { ui.pedConfData = el.value || '30'; atualizar(); } }
     } };
   }
+  // ----- Itens do pedido de compra (feitos com os produtos do app) -----
+  function totalItensPed(p) { if ((p.itens || []).length) p.valor = Math.round(p.itens.reduce((a, i) => a + (Number(i.qtd) || 0) * (Number(i.preco) || 0), 0) * 100) / 100; }
+  function lerItensPed(p) {
+    if (!(p.itens || []).length) return;
+    document.querySelectorAll('[data-pi-qtd]').forEach((el) => { const it = p.itens[Number(el.dataset.piQtd)]; if (it) it.qtd = S.num(el.value) || 0; });
+    document.querySelectorAll('[data-pi-preco]').forEach((el) => { const it = p.itens[Number(el.dataset.piPreco)]; if (it) it.preco = S.num(el.value) || 0; });
+    document.querySelectorAll('[data-pi-un]').forEach((el) => { const it = p.itens[Number(el.dataset.piUn)]; if (it) it.unidade = el.value.trim().toUpperCase() || 'UN'; });
+    totalItensPed(p);
+  }
+  const n2 = (v) => (Number(v) || 0) ? String(Math.round(Number(v) * 10000) / 10000).replace('.', ',') : '';
+  function itensPedidoHtml(p) {
+    const its = p.itens || [];
+    return '<div class="sec-t" style="padding:6px 0 0"><h2>Itens do pedido</h2><span class="dica">' + (its.length ? plural(its.length, 'item', 'itens') : 'opcional') + '</span></div>' +
+      its.map((it, i) => '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:15px">' + esc(it.nome) + '</b><button type="button" class="lnk perigo" data-a="piTirar" data-i="' + i + '" style="min-height:0;padding:0 4px" aria-label="Tirar ' + esc(it.nome) + '">Tirar</button></span>' +
+        '<div style="display:grid;grid-template-columns:1fr 64px 1fr;gap:6px;align-items:end"><label style="font-size:12px;color:var(--quiet)">Quantidade<input class="inp" data-pi-qtd="' + i + '" inputmode="decimal" value="' + n2(it.qtd) + '" style="height:42px;font-weight:700"></label>' +
+        '<label style="font-size:12px;color:var(--quiet)">Unid.<input class="inp" data-pi-un="' + i + '" value="' + esc(it.unidade || 'UN') + '" maxlength="5" style="height:42px;text-transform:uppercase;padding:0 6px;text-align:center"></label>' +
+        '<label style="font-size:12px;color:var(--quiet)">Preço unit. (R$)<input class="inp" data-pi-preco="' + i + '" inputmode="decimal" value="' + n2(it.preco) + '" style="height:42px"></label></div>' +
+        '<span class="dica" style="margin:0;text-align:right">Subtotal <b id="pi-sub-' + i + '">' + (valorPedTxt({ valor: it.qtd * it.preco }) || '—') + '</b></span></div>').join('') +
+      '<button type="button" class="btn sec2" data-a="piAdd">' + I.mais + 'Adicionar produto</button>' +
+      (its.length ? '<div class="card linha"><span class="tx"><span class="t1">Total do pedido</span></span><b id="pi-total">' + (valorPedTxt({ valor: p.valor }) || 'R$ 0,00') + '</b></div>' : '');
+  }
+  function escolherProdutoPedido(p) {
+    const lista = (q) => { const b = S.norm(q); const ps = S.produtos().filter((x) => !b || S.norm(x.nome).includes(b) || S.norm(x.categoria).includes(b)).slice(0, 80);
+      return ps.length ? ps.map((x) => '<button class="lst-item" data-m="pick" data-id="' + x.id + '"><span style="flex:1;display:flex;flex-direction:column;text-align:left"><span style="font-weight:600">' + esc(x.nome) + '</span><span class="dica">' + esc(x.categoria) + (Number((x.fiscal || {}).custo) > 0 ? ' · último custo R$ ' + Number(x.fiscal.custo).toFixed(2).replace('.', ',') : '') + ((p.itens || []).some((i) => i.produtoId === x.id) ? ' · já está no pedido' : '') + '</span></span></button>').join('') : '<div class="vazio">Nada encontrado.</div>'; };
+    modal('<h3>Adicionar produto</h3><input id="m-busca" class="inp" type="search" placeholder="Buscar produto ou categoria" autofocus><div class="picker-lista" id="m-lista">' + lista('') + '</div><button class="btn sec2" data-m="fechar">Fechar</button>', {
+      input: (el, m) => { if (el.id === 'm-busca') $('#m-lista', m).innerHTML = lista(el.value); },
+      pick: (b) => {
+        const x = S.produto(b.dataset.id); if (!x) return;
+        p.itens = p.itens || [];
+        if (!p.itens.some((i) => i.produtoId === x.id)) p.itens.push({ produtoId: x.id, nome: x.nome, unidade: String((x.fiscal || {}).unidade || x.unidadeEstoque || 'UN').toUpperCase(), qtd: 1, preco: Number((x.fiscal || {}).custo) || 0 });
+        totalItensPed(p); fecharModal(); atualizar(); toast(x.nome + ' no pedido.');
+      },
+      fechar: fecharModal
+    });
+  }
+  // PDF do pedido de compra: fornecedor, loja, entrega, itens (qtd, unid., preço, subtotal), total e prazo/vencimentos
+  function pedidoCanvas(p) {
+    const cfg = S.config(), K = 5, W = 210, H = 297, M = 14, mm = (v) => v * K, paginas = [];
+    let c, ctx, y;
+    const f = (peso, tam) => { ctx.font = peso + ' ' + mm(tam).toFixed(1) + 'px "DM Sans", Arial, sans-serif'; };
+    const cortar = (t, max) => { t = String(t); if (ctx.measureText(t).width <= mm(max)) return t; while (t.length > 1 && ctx.measureText(t + '…').width > mm(max)) t = t.slice(0, -1); return t + '…'; };
+    const nova = () => { c = document.createElement('canvas'); c.width = mm(W); c.height = mm(H); ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.fillStyle = '#000'; paginas.push(c); y = M; };
+    const R = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const loja = S.lojaPorNome ? S.lojaPorNome(p.loja) : null;
+    nova();
+    f('700', 7); ctx.fillText('Pedido de compra', mm(M), mm(y + 6)); y += 11;
+    f('400', 3.2); ctx.fillStyle = '#333';
+    ctx.fillText([cfg.ajustes.nome, p.loja ? 'Loja ' + p.loja : '', loja && loja.cnpj ? 'CNPJ ' + loja.cnpj : ''].filter(Boolean).join(' · '), mm(M), mm(y + 3)); y += 6;
+    ctx.fillText('Emitido em ' + S.fmtData(new Date()) + ' ' + S.fmtHora(new Date()) + (S.perfil ? ' por ' + S.perfil.nome : '') + (p.numero ? ' · Nº ' + p.numero : ''), mm(M), mm(y + 3)); y += 9; ctx.fillStyle = '#000';
+    const caixa = (rot, val, x, w) => { f('400', 2.8); ctx.fillStyle = '#555'; ctx.fillText(rot, mm(x), mm(y + 3)); ctx.fillStyle = '#000'; f('700', 4); ctx.fillText(cortar(val, w - 2), mm(x), mm(y + 8.5)); };
+    caixa('Fornecedor', p.fornecedor || '—', M, 95); caixa('Entrega', p.dia ? S.fmtData(S.deKey(p.dia)) : '—', M + 100, 45); caixa('Total', R(p.valor), M + 145, 40); y += 14;
+    const vs = vencimentosPed(p);
+    caixa('Prazo de pagamento', (p.prazo || 'não informado') + (vs.length ? ' · vence ' + vs.map((d) => S.fmtData(d, true)).join(', ') : ''), M, W - 2 * M); y += 15;
+    const cols = [['Produto', 82], ['Qtd.', 22, true], ['Unid.', 16], ['Preço unit.', 30, true], ['Subtotal', 32, true]];
+    const cab = () => { ctx.fillStyle = '#eee'; ctx.fillRect(mm(M), mm(y), mm(W - 2 * M), mm(7)); ctx.fillStyle = '#000'; f('700', 3); let x = M; cols.forEach((col) => { ctx.textAlign = col[2] ? 'right' : 'left'; ctx.fillText(col[0], mm(col[2] ? x + col[1] - 1.5 : x + 1.5), mm(y + 4.8)); x += col[1]; }); ctx.textAlign = 'left'; y += 7; };
+    cab();
+    (p.itens || []).forEach((it) => {
+      if (y + 7 > H - M - 20) { nova(); cab(); }
+      const lin = [it.nome, S.fmtNum(it.qtd || 0), it.unidade || 'UN', R(it.preco), R((it.qtd || 0) * (it.preco || 0))];
+      let x = M; f('400', 3.1);
+      cols.forEach((col, i) => { ctx.textAlign = col[2] ? 'right' : 'left'; ctx.fillText(cortar(lin[i], col[1] - 3), mm(col[2] ? x + col[1] - 1.5 : x + 1.5), mm(y + 4.8)); x += col[1]; });
+      ctx.textAlign = 'left'; ctx.fillStyle = '#ccc'; ctx.fillRect(mm(M), mm(y + 6.8), mm(W - 2 * M), 1); ctx.fillStyle = '#000'; y += 7;
+    });
+    y += 3; f('700', 4.4); ctx.textAlign = 'right'; ctx.fillText('Total: ' + R(p.valor), mm(W - M - 1.5), mm(y + 4)); ctx.textAlign = 'left'; y += 10;
+    if (p.obs) { f('400', 3.2); ctx.fillText(cortar('Obs.: ' + p.obs, W - 2 * M), mm(M), mm(y + 3)); y += 8; }
+    paginas.forEach((pc, i) => { const cx = pc.getContext('2d'); cx.font = '400 ' + mm(2.5) + 'px "DM Sans", Arial, sans-serif'; cx.fillStyle = '#666'; cx.fillText('Página ' + (i + 1) + ' de ' + paginas.length, mm(M), mm(H - M + 4)); });
+    return paginas;
+  }
+  const pdfPedido = (p) => { const pags = pedidoCanvas(p); return Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.9); };
+  const textoPedido = (p) => 'Pedido de compra' + (S.config().ajustes.nome ? ' — ' + S.config().ajustes.nome : '') + '\nFornecedor: ' + (p.fornecedor || '') + '\nLoja: ' + (p.loja || '') + '\nEntrega: ' + (p.dia ? S.fmtData(S.deKey(p.dia)) : '') + '\n\n' +
+    (p.itens || []).map((i) => '• ' + i.nome + ': ' + S.fmtNum(i.qtd || 0) + ' ' + (i.unidade || 'UN') + ' × ' + valorPedTxt({ valor: i.preco }) + ' = ' + valorPedTxt({ valor: i.qtd * i.preco })).join('\n') +
+    '\n\nTotal: ' + (valorPedTxt({ valor: p.valor }) || 'R$ 0,00') + (p.prazo ? '\nPrazo: ' + p.prazo + (vencimentosPed(p).length ? ' (vence ' + vencimentosPed(p).map((d) => S.fmtData(d, true)).join(', ') + ')' : '') : '');
   function viewFormPedido(id) {
     const existente = id ? S.pedido(id) : null;
     if (!ui.pedRasc || ui.pedRasc.ref !== (id || 'novo')) {
@@ -3395,26 +3467,30 @@ const BtPrinter = (() => {
       '<div class="campo"><label class="lbl" for="pd-forn">Empresa que vai entregar</label><input id="pd-forn" class="inp" list="pd-forns" value="' + esc(p.fornecedor) + '" placeholder="Ex.: Ceasa, Atacadão, Laticínios X" autocomplete="off"><datalist id="pd-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
       '<div class="campo"><label class="lbl" for="pd-loja">Loja que recebe</label><select id="pd-loja" class="inp">' + S.lojas().filter((l) => S.lojas().length < 2 || S.norm(l.nome) === S.norm(p.loja || S.minhaLoja())).map((l) => '<option' + (S.norm(l.nome) === S.norm(p.loja) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="pd-dia">Dia da entrega</label><input id="pd-dia" type="date" class="inp" value="' + esc(p.dia) + '"></div>' +
-      '<div class="campo"><label class="lbl" for="pd-valor">Valor do romaneio (R$)</label><input id="pd-valor" class="inp" inputmode="decimal" value="' + (Number(p.valor) > 0 ? Number(p.valor).toFixed(2).replace('.', ',') : '') + '" placeholder="Ex.: 1.250,90" autocomplete="off" style="font-weight:700"></div>' +
+      '<div class="campo"><label class="lbl" for="pd-valor">Valor ' + ((p.itens || []).length ? 'do pedido (soma dos itens)' : 'do romaneio') + ' (R$)</label><input id="pd-valor" class="inp" inputmode="decimal"' + ((p.itens || []).length ? ' readonly' : '') + ' value="' + (Number(p.valor) > 0 ? Number(p.valor).toFixed(2).replace('.', ',') : '') + '" placeholder="Ex.: 1.250,90" autocomplete="off" style="font-weight:700"></div>' +
       '<div class="campo"><label class="lbl" for="pd-prazo">Prazo de pagamento</label><input id="pd-prazo" class="inp" value="' + esc(p.prazo || '') + '" placeholder="Toque numa opção ou escreva (ex.: 28/35/42)" autocomplete="off">' +
         '<div class="chips" style="margin-top:6px">' + ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '45 dias', '28/35 dias', '28/35/42 dias', '30/60/90 dias'].map((x) => '<button type="button" class="chip" data-a="pdPrazo" data-v="' + x + '" aria-pressed="' + (S.norm(p.prazo || '') === S.norm(x)) + '" style="white-space:nowrap">' + x + '</button>').join('') + '</div>' +
         '<span class="dica" style="margin-top:4px" id="pd-venc">' + (vencimentosPed(p).length ? 'Vence ' + vencimentosPed(p).map((d) => S.fmtData(d, true)).join(', ') : 'Os dias contam a partir do dia da entrega.') + '</span></div>' +
       '<div class="campo"><label class="lbl" for="pd-num">Nº do pedido ou da nota (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
       '<div class="campo"><label class="lbl" for="pd-obs">O que vem / observação (opcional)</label><input id="pd-obs" class="inp" value="' + esc(p.obs) + '" placeholder="Ex.: hortifrúti da semana"></div>' +
-      '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio de entrega</h2></div>' +
+      itensPedidoHtml(p) +
+      '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio de entrega' + ((p.itens || []).length ? ' (opcional)' : '') + '</h2></div>' +
       anexos.map((a) => '<div class="card linha"><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">' + (/^image/.test(a.tipo) ? 'Foto' : 'PDF') + ' · ' + kb(a.tamanho || 0) + '</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="tirarAnx" data-id="' + a.id + '">Remover</button></div>').join('') +
       R.novos.map((a, i) => '<div class="card linha"><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">' + (/^image/.test(a.tipo) ? 'Foto' : 'PDF') + ' · ' + kb(Math.round((a.dados.length - a.dados.indexOf(',')) * 0.75)) + ' · novo</span></span><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="tirarNovo" data-i="' + i + '">Remover</button></div>').join('') +
       '<div class="grid2"><button class="btn sec2" data-a="arq">' + I.pdf + 'PDF ou foto</button><button class="btn sec2" data-a="foto">' + I.camera + 'Tirar foto</button></div>' +
       '<input type="file" id="pd-arq" accept="application/pdf,image/*" multiple hidden><input type="file" id="pd-cam" accept="image/*" capture="environment" hidden>' +
       '</div><div class="rodape-fixo"><button class="btn" data-a="salvar">Salvar pedido</button></div>';
-    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.numero = $('#pd-num').value.trim(); p.obs = $('#pd-obs').value.trim(); p.prazo = $('#pd-prazo').value.trim(); p.valor = S.num($('#pd-valor').value) || 0; };
+    const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.numero = $('#pd-num').value.trim(); p.obs = $('#pd-obs').value.trim(); p.prazo = $('#pd-prazo').value.trim(); p.valor = S.num($('#pd-valor').value) || 0; lerItensPed(p); };
     return { html, semNav: true, acoes: {
       arq: () => { lerCampos(); $('#pd-arq').click(); },
       foto: () => { lerCampos(); $('#pd-cam').click(); },
       tirarAnx: (b) => { lerCampos(); R.tirar.push(b.dataset.id); atualizar(); },
       tirarNovo: (b) => { lerCampos(); R.novos.splice(Number(b.dataset.i), 1); atualizar(); },
       pdPrazo: (b) => { lerCampos(); p.prazo = b.dataset.v; atualizar(); },
+      piAdd: () => { lerCampos(); escolherProdutoPedido(p); },
+      piTirar: (b) => { lerCampos(); p.itens.splice(Number(b.dataset.i), 1); totalItensPed(p); atualizar(); },
       input: (el) => {
+        if (el.dataset.piQtd != null || el.dataset.piPreco != null) { lerItensPed(p); const t = $('#pi-total'); if (t) t.textContent = valorPedTxt({ valor: p.valor }) || 'R$ 0,00'; const v = $('#pd-valor'); if (v) v.value = p.valor ? p.valor.toFixed(2).replace('.', ',') : ''; const it = p.itens[Number(el.dataset.piQtd != null ? el.dataset.piQtd : el.dataset.piPreco)], st = $('#pi-sub-' + (el.dataset.piQtd != null ? el.dataset.piQtd : el.dataset.piPreco)); if (it && st) st.textContent = valorPedTxt({ valor: it.qtd * it.preco }) || '—'; return; }
         if (el.id !== 'pd-prazo' && el.id !== 'pd-dia') return;
         const v = vencimentosPed({ prazo: $('#pd-prazo').value, dia: $('#pd-dia').value });
         $('#pd-venc').textContent = /vista/i.test($('#pd-prazo').value) ? 'Pagamento na entrega.' : v.length ? 'Vence ' + v.map((d) => S.fmtData(d, true)).join(', ') : 'Os dias contam a partir do dia da entrega.';
@@ -3432,14 +3508,14 @@ const BtPrinter = (() => {
         if (!p.fornecedor) { toast('Escreva a empresa que vai entregar.'); $('#pd-forn').focus(); return; }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dia)) { toast('Escolha o dia da entrega.'); return; }
         const q = existente ? S.pedido(id) : p;
-        if (existente) Object.assign(q, { fornecedor: p.fornecedor, loja: p.loja, dia: p.dia, numero: p.numero, obs: p.obs, prazo: p.prazo, valor: p.valor });
+        if (existente) Object.assign(q, { fornecedor: p.fornecedor, loja: p.loja, dia: p.dia, numero: p.numero, obs: p.obs, prazo: p.prazo, valor: p.valor, itens: (p.itens || []).slice() });
         const ficam = (q.anexos || []).filter((a) => !R.tirar.includes(a.id));
         (q.anexos || []).filter((a) => R.tirar.includes(a.id)).forEach((a) => S.excluirAnexo(a));
         q.anexos = ficam.concat(R.novos.map((a) => S.salvarAnexo(q.id, a.nome, a.tipo, a.dados)));
         S.salvarPedido(q); ui.pedRasc = null;
         toast(existente ? 'Pedido atualizado.' : 'Pedido de ' + q.fornecedor + ' cadastrado.');
         const dq = S.deKey(q.dia); ui.pedSem = Math.round((inicioSemana(dq) - inicioSemana(new Date())) / (7 * 864e5));
-        ir(existente ? '#/pedidos/' + q.id : '#/pedidos');
+        ir(existente || (q.itens || []).length ? '#/pedidos/' + q.id : '#/pedidos');
       }
     } };
   }
@@ -3449,10 +3525,13 @@ const BtPrinter = (() => {
     const ok = pedRecebido(p), criado = new Date(p.criadoEm);
     let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" aria-label="Voltar">' + I.voltar + '</a><h1>' + esc(p.fornecedor) + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span><b>Entrega:</b> ' + fmtDia(p.dia) + '</span><span><b>Loja:</b> ' + esc(p.loja || '—') + '</span>' +
-      (valorPedTxt(p) ? '<span><b>Valor do romaneio:</b> ' + valorPedTxt(p) + '</span>' : '') +
+      (valorPedTxt(p) ? '<span><b>' + ((p.itens || []).length ? 'Valor do pedido' : 'Valor do romaneio') + ':</b> ' + valorPedTxt(p) + '</span>' : '') +
       (p.prazo ? '<span><b>Pagamento:</b> ' + prazoPedTxt(p) + '</span>' : '') +
       (p.numero ? '<span><b>Nº:</b> ' + esc(p.numero) + '</span>' : '') + (p.obs ? '<span><b>Obs.:</b> ' + esc(p.obs) + '</span>' : '') +
       '<span class="dica" style="margin:0">Cadastrado por ' + esc(p.criadoPor || '—') + ' em ' + S.fmtData(criado, true) + '</span></div>' +
+      ((p.itens || []).length ? '<div class="sec-t" style="padding:6px 0 0"><h2>Itens do pedido</h2><span class="dica">' + plural(p.itens.length, 'item', 'itens') + '</span></div>' +
+        p.itens.map((i) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + S.fmtNum(i.qtd || 0) + ' ' + esc(String(i.unidade || 'UN').toLowerCase()) + ' × ' + (valorPedTxt({ valor: i.preco }) || 'R$ 0,00') + '</span></span><b>' + (valorPedTxt({ valor: i.qtd * i.preco }) || '—') + '</b></div>').join('') +
+        '<div class="grid2"><button class="btn peq" data-a="pedPdf">' + I.pdf + 'PDF do pedido</button><button class="btn wpp peq" data-a="pedWpp">' + I.wpp + 'Enviar ao fornecedor</button></div>' : '') +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio</h2></div>' +
       ((p.anexos || []).length ? p.anexos.map((a, i) => '<button class="card linha" style="text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit" data-a="abrir" data-i="' + i + '"><span style="color:var(--green)">' + (/^image/.test(a.tipo) ? I.camera : I.pdf) + '</span><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">Toque para abrir</span></span></button>').join('')
         : '<div class="vazio" style="padding:14px">Sem romaneio. Toque em Editar para anexar o PDF ou a foto.</div>') +
@@ -3464,6 +3543,8 @@ const BtPrinter = (() => {
     return { html, semNav: true, acoes: {
       abrir: (b) => abrirAnexo(p.anexos[Number(b.dataset.i)]),
       receber: () => receberPedido(p),
+      pedPdf: async (b) => { b.disabled = true; const r = await salvarArquivo('pedido-' + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', pdfPedido(p)); atualizar(); if (r === 'ok') toast('PDF do pedido salvo.'); else if (r !== 'recusado') toast('Não foi possível gerar o PDF.'); },
+      pedWpp: async (b) => { b.disabled = true; await enviarWhatsApp('pedido-' + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', pdfPedido(p), textoPedido(p)); atualizar(); },
       wpp: () => window.open('https://wa.me/?text=' + encodeURIComponent('Entrega ' + p.fornecedor + ' · ' + p.loja + ' · ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + p.numero : '') + '\n' + (ok ? (p.status === 'problema' ? 'Recebido com problema' : 'Recebido') + ' por ' + p.recebidoPor + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '') : 'Aguardando entrega')), '_blank', 'noopener'),
       apagar: () => modal('<h3>Apagar o pedido de ' + esc(p.fornecedor) + '?</h3><p>O romaneio anexado também será apagado.</p><button class="btn" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>',
         { sim: () => { S.excluirPedido(p.id); fecharModal(); toast('Pedido apagado.'); ir('#/pedidos'); }, nao: fecharModal })
