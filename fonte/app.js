@@ -2901,7 +2901,9 @@
     const err = (k) => e[k] ? '<div class="msg-erro" role="alert">' + esc(e[k]) + '</div>' : '';
     const manip = new Date(R.manipulacao), val = S.calcValidade(manip, R.dias);
     const padrao = p ? p.dias[R.cons] : 0;
-    let html = '<header class="hdr sub"><a class="voltar" href="#/inicio" aria-label="Voltar">' + I.voltar + '</a><h1>Nova etiqueta</h1></header><div class="sec" style="padding-bottom:16px">' +
+    let html = '<header class="hdr sub"><a class="voltar" href="#/inicio" aria-label="Voltar">' + I.voltar + '</a><h1>' + (R.soTroca ? 'Troca de etiqueta' : 'Nova etiqueta') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Tipo"><button data-a="tipoEtq" data-v="prod" aria-pressed="' + !R.soTroca + '">Produção nova</button><button data-a="tipoEtq" data-v="troca" aria-pressed="' + !!R.soTroca + '">Só troca de etiqueta</button></div>' +
+      (R.soTroca ? '<div class="aviso info">Troca de etiqueta: <b>não lança produção</b> no relatório, no estoque nem no custo. Use a data de manipulação da etiqueta antiga para a validade continuar a mesma.</div>' : '') +
       '<div class="campo"><span class="lbl">Produto</span><button class="inp' + (e.produto ? ' erro' : '') + '" data-a="escolher" style="display:flex;align-items:center;justify-content:space-between;text-align:left;font-weight:600;height:52px">' +
       (p ? esc(p.nome) : '<span style="color:var(--quiet);font-weight:400">Escolher produto</span>') + I.baixo + '</button>' + err('produto') + '</div>';
     if (p) {
@@ -2910,30 +2912,38 @@
       html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Dias de validade</span><span class="t2">' + esc(d.ajustes.temp[R.cons]) + ' · padrão ' + plural(padrao, 'dia', 'dias') + '</span></span>' +
         '<div class="step"><button data-a="dias" data-d="-1" aria-label="Menos um dia">−</button><span class="v">' + plural(R.dias, 'dia', 'dias') + '</span><button data-a="dias" data-d="1" aria-label="Mais um dia">+</button></div></div>';
       if (R.dias !== padrao) html += '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--warn);margin-top:-6px">Prazo personalizado só nesta etiqueta<button class="lnk" data-a="padrao">Usar padrão</button></div>';
+      if (R.soTroca) {
+        const lo = new Date(manip.getTime() - manip.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+        html += '<div class="campo"><label class="lbl" for="manip">Manipulação (da etiqueta antiga)</label><input id="manip" type="datetime-local" class="inp' + (e.manipulacao ? ' erro' : '') + '" value="' + lo + '">' + err('manipulacao') + '</div>';
+      }
       html += '<div class="grid2"><div class="campo"><span class="lbl">Manipulação</span><div class="card box-val"><span class="a" style="font-weight:600">' + S.fmtData(manip) + '</span><span class="b" style="color:var(--quiet)">' + S.fmtHora(manip) + ' · <button class="lnk" style="padding:0;min-height:0;font-size:13px" data-a="agora">agora</button></span></div></div>' +
         '<div class="campo"><span class="lbl">Validade</span><div class="box-val" style="background:var(--warn-bg);border:1px solid var(--warn-line)"><span class="a" style="color:var(--warn)">' + S.fmtData(val) + '</span><span class="b" style="color:var(--warn-t)">' + S.fmtHora(val) + ' · calculada</span></div></div></div>';
     }
     const resps = S.perfil ? S.usuarios().filter((u) => u.ativo !== false).map((u) => u.nome) : d.ajustes.responsaveis;
     html += '<div class="grid2"><div class="campo"><label class="lbl" for="lote">Lote</label><input id="lote" class="inp' + (e.lote ? ' erro' : '') + '" value="' + esc(R.lote) + '" autocomplete="off" maxlength="20">' + err('lote') + '</div>' +
       '<div class="campo"><label class="lbl" for="resp">Responsável</label><input id="resp" class="inp' + (e.responsavel ? ' erro' : '') + '" value="' + esc(R.responsavel) + '" list="lista-resp" autocomplete="off" maxlength="30"><datalist id="lista-resp">' + resps.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>' + err('responsavel') + '</div></div>';
+    if (R.soTroca && p) {
+      const o = loteOriginal(R);
+      html += '<div class="dica" id="lote-orig" style="margin-top:-6px">' + (o ? 'Lote encontrado: produção de ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + (o.manipulacao !== R.manipulacao || o.dias !== R.dias || o.cons !== R.cons ? ' · <button class="lnk" data-a="usarOrig" style="min-height:0;padding:0">usar a mesma manipulação e validade</button>' : ' · mesma manipulação e validade ✓') : 'Escreva o lote da etiqueta antiga. Se for de uma produção do app, ele traz a manipulação e a validade.') + '</div>';
+    }
     const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
-    html += '<div class="grid2"><div class="campo"><label class="lbl" for="qtd">Peso transformado <span class="req">*</span></label>' +
+    if (!R.soTroca) html += '<div class="grid2"><div class="campo"><label class="lbl" for="qtd">Peso transformado <span class="req">*</span></label>' +
       '<div style="display:flex;gap:6px"><input id="qtd" class="inp' + (e.qtdProd ? ' erro' : '') + '" inputmode="decimal" value="' + esc(R.qtdProd) + '" placeholder="Ex.: 3,5" style="flex:1;font-weight:700;font-size:18px" autocomplete="off">' +
       '<div class="seg" style="grid-template-columns:1fr 1fr;flex:none;width:92px" role="group" aria-label="Unidade">' + S.UNIDADES_PESO.map((u) => '<button data-a="un" data-v="' + u + '" aria-pressed="' + (R.unidade === u) + '" style="height:40px">' + u + '</button>').join('') + '</div></div>' + err('qtdProd') + '</div>' +
       '<div class="campo"><label class="lbl" for="porcoes">Porções produzidas <span class="req">*</span></label><input id="porcoes" class="inp' + (e.porcoes ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoes) + '" placeholder="Ex.: 20" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoes') + '</div></div>' +
       '<div class="dica" id="rend" style="margin-top:-4px">' + (rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.') + '</div>';
-    if (p && S.ehCozimento(p)) {
+    if (p && S.ehCozimento(p) && !R.soTroca) {
       html += '<div class="campo"><label class="lbl" for="pronto">Peso pronto, depois do cozimento</label><div style="display:flex;gap:6px;align-items:center"><input id="pronto" class="inp" inputmode="decimal" value="' + esc(R.pesoPronto || '') + '" placeholder="Ex.: 2,6" style="flex:1;font-weight:700;font-size:18px" autocomplete="off"><span style="font-weight:600;width:40px">' + esc(R.unidade) + '</span></div>' +
         '<div class="dica" id="perda" style="margin-top:4px">' + perdaHtml() + '</div></div>';
     }
-    if (p && !S.ehInsumoBruto(p)) {
+    if (p && !S.ehInsumoBruto(p) && !R.soTroca) {
       if (R.insumoId === undefined) { const i0 = S.insumoDoProduto(p); R.insumoId = i0 ? i0.id : ''; }
       const ins = S.produtos().filter(S.ehInsumoBruto).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
       html += '<div class="campo"><label class="lbl" for="insumo">Insumo bruto usado (para o custo da porção)</label><select id="insumo" class="inp"><option value="">— Não calcular o custo —</option>' +
         ins.map((i) => '<option value="' + i.id + '"' + (R.insumoId === i.id ? ' selected' : '') + '>' + esc(i.nome) + (Number((i.fiscal || {}).custo) > 0 ? ' · R$ ' + Number(i.fiscal.custo).toFixed(2).replace('.', ',') + '/' + esc(R.unidade) : ' · sem custo') + '</option>').join('') + '</select>' +
         '<div class="dica" id="custo-porc" style="margin-top:4px">' + custoPorcHtml() + '</div></div>';
     }
-    html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta <span class="req">*</span></label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
+    html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta ' + (R.soTroca ? '<span class="dica" style="display:inline">(opcional)</span>' : '<span class="req">*</span>') + '</label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
       '<div id="sug-etq">' + sugestaoEtq() + '</div></div>';
     html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">Quantas vão sair na impressora</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><input class="v" id="etq-n" type="text" inputmode="numeric" aria-label="Quantidade de etiquetas" value="' + R.etiquetas + '" style="width:52px;min-width:0;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);color:inherit;font-family:inherit"><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
     html += '</div><div class="rodape-fixo"><button class="btn" data-a="conferir">Conferir e imprimir</button></div>';
@@ -2959,11 +2969,13 @@
         padrao: () => { R.dias = padrao; atualizar(); },
         agora: () => { const n = new Date(); R.manipulacao = n.toISOString(); atualizar(); },
         un: (b) => { R.unidade = b.dataset.v; delete e.qtdProd; atualizar(); },
-        change: (el) => { if (el.id === 'insumo') { R.insumoId = el.value; atualizarRendimento(); } },
+        usarOrig: () => { const o = loteOriginal(R); if (!o) return; R.manipulacao = o.manipulacao; R.cons = o.cons; R.dias = o.dias; delete e.manipulacao; atualizar(); },
+        tipoEtq: (b) => { R.soTroca = b.dataset.v === 'troca'; R.erros = {}; if (!R.soTroca) { R.manipulacao = new Date().toISOString(); R.lote = S.proximoLote(new Date()); } else R.lote = ''; atualizar(); },
+        change: (el) => { if (el.id === 'insumo') { R.insumoId = el.value; atualizarRendimento(); } if (el.id === 'manip' && el.value) { R.manipulacao = new Date(el.value).toISOString(); delete e.manipulacao; atualizar(); } },
         usarSug: (b) => { R.etiquetas = Number(b.dataset.n); delete R.erros.etiquetas; atualizar(); },
         etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
-          if (el.id === 'lote') { R.lote = el.value; delete e.lote; }
+          if (el.id === 'lote') { R.lote = el.value; delete e.lote; if (R.soTroca) { atualizar(); return; } }
           if (el.id === 'resp') { R.responsavel = el.value; delete e.responsavel; }
           if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; atualizarRendimento(); }
           if (el.id === 'pronto') { R.pesoPronto = el.value; const pe = $('#perda'); if (pe) pe.innerHTML = perdaHtml(); }
@@ -2988,7 +3000,7 @@
         conferir: () => {
           R.erros = S.validarRascunho(R);
           if (Object.keys(R.erros).length) { atualizar(); toast('Falta preencher: ' + Object.keys(R.erros).length + (Object.keys(R.erros).length === 1 ? ' campo.' : ' campos.')); const el = $('.erro'); if (el) el.focus(); return; }
-          trabalho = { origem: 'nova', qtd: R.etiquetas };
+          trabalho = { origem: R.soTroca ? 'troca' : 'nova', qtd: R.etiquetas };
           ir('#/imprimir');
         }
       }
@@ -3028,13 +3040,19 @@
     el.innerHTML = rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.';
   }
 
+  // Troca de etiqueta: produção original do mesmo produto e lote (para o QR e para usar a mesma manipulação)
+  function loteOriginal(R) {
+    const lt = S.norm((R && R.lote) || ''); if (!lt) return null;
+    return S.lancs().filter((l) => l.produtoId === R.produtoId && S.norm(l.lote) === lt && l.status !== 'cancelado').sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)))[0] || null;
+  }
   // ================= IMPRIMIR =================
   function dadosEtiqueta() {
     if (!trabalho) return null;
-    if (trabalho.origem === 'nova') {
+    if (trabalho.origem === 'nova' || trabalho.origem === 'troca') {
       const R = rascunho, p = R && S.produto(R.produtoId);
       if (!p) return null;
-      if (!R.id) R.id = S.uid(); // o QR da etiqueta já leva o código do lançamento
+      if (R.soTroca) { const o = loteOriginal(R); R.id = o ? o.id : null; } // troca: o QR aponta para a produção original, se o lote for dela
+      else if (!R.id) R.id = S.uid(); // o QR da etiqueta já leva o código do lançamento
       const manip = new Date(R.manipulacao);
       return { id: R.id, produtoNome: p.nome, cons: R.cons, manipulacao: manip, validade: S.calcValidade(manip, R.dias), lote: R.lote.trim(),
         responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade, porcoes: S.num(R.porcoes), porcoesPorEtq: S.num(R.porcoesPorEtq) };
@@ -3059,12 +3077,13 @@
     const q = trabalho.qtd;
     const reimp = trabalho.origem === 'reimp';
     const viaPdf = !!downloads;
-    let html = '<header class="hdr sub"><a class="voltar" href="' + (reimp ? '#/relatorio' : '#/nova?manter=1') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (reimp ? 'Reimprimir etiqueta' : 'Conferir e imprimir') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
+    let html = '<header class="hdr sub"><a class="voltar" href="' + (reimp ? '#/relatorio' : '#/nova?manter=1') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (reimp ? 'Reimprimir etiqueta' : trabalho.origem === 'troca' ? 'Troca de etiqueta' : 'Conferir e imprimir') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="previa"><canvas id="previa" role="img" aria-label="Prévia da etiqueta de ' + esc(dados.produtoNome) + '" style="box-shadow:0 2px 8px rgba(0,0,0,.15);border-radius:3px;background:#fff"></canvas><span class="dica">Prévia em escala · ' + t.w + '×' + t.h + ' mm</span></div>' +
       '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span>' + tamanhosHtml('tam', tam) + ((() => { const m = modeloImp(); return m && t.w > m.larg ? '<div class="aviso warn" style="margin-top:6px">A ' + esc(m.nome) + ' imprime até ' + m.larg + ' mm de largura: a etiqueta de ' + t.w + '×' + t.h + ' sai reduzida. Escolha um tamanho menor ou troque o modelo em Ajustes.</div>' : ''; })()) + '</div>' +
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
+        : trabalho.origem === 'troca' ? '<div class="aviso info">Troca de etiqueta: <b>não lança produção</b>. ' + esc(dados.produtoNome) + ' · lote ' + esc(dados.lote) + ' · validade ' + S.fmtData(dados.validade) + ' ' + S.fmtHora(dados.validade) + (dados.id ? ' · ligada à produção original (o QR funciona na transferência).' : '.') + '</div>'
         : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + (dados.porcoes ? ' → ' + plural(dados.porcoes, 'porção', 'porções') : '') + (dados.porcoesPorEtq ? ' · ' + dados.porcoesPorEtq + ' por etiqueta' : '') + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
       '<p class="dica" style="margin:0">' + (temBt() ? (BtPrinter.config().endereco ? 'Imprime direto na impressora Bluetooth <b>' + esc(BtPrinter.config().nome) + '</b>. <button class="lnk" style="min-height:0;padding:0 2px" data-a="trocarImp">Trocar</button>' : 'Na primeira vez, escolha a impressora Bluetooth (ela precisa estar pareada no celular).') + '</p>' + '<p class="dica" style="margin:0;display:none">' : '') + (viaPdf
         ? 'O app gera um PDF com uma etiqueta por página, já no tamanho ' + t.w + '×' + t.h + ' mm. Abra o PDF e imprima pelo app da sua impressora. <a href="#/ajustes">Como configurar</a>'
@@ -3556,7 +3575,17 @@
   }
   function confirmarImpressao(n, tam, viaPdf) {
     let saiu = n, decidiu = false;
-    const reimp = trabalho.origem === 'reimp';
+    const reimp = trabalho.origem === 'reimp', troca = trabalho.origem === 'troca';
+    if (troca) { // troca de etiqueta: nada a registrar
+      const fim = () => { rascunho = null; trabalho = null; ui.tamanho = null; toast('Troca de etiqueta feita. Nada foi lançado na produção.'); ir('#/inicio'); };
+      let feito = false;
+      modal('<h3>' + (viaPdf ? 'PDF salvo. Imprimiu?' : 'As etiquetas saíram certas?') + '</h3><p>Troca de etiqueta: nada vai para o relatório de produção.</p><button class="btn" data-m="ok">' + I.ok + 'Pronto</button><button class="btn sec2" data-m="denovo">' + (viaPdf ? 'Gerar o PDF de novo' : 'Não saiu, tentar de novo') + '</button>', {
+        _aoFechar: () => { if (!feito) { feito = true; fim(); } },
+        ok: () => { feito = true; fecharModal(); fim(); },
+        denovo: () => { feito = true; fecharModal(); imprimirEtiquetas(dadosEtiqueta(), tam, n); }
+      });
+      return;
+    }
     const corpo = '<h3>' + (viaPdf ? 'PDF salvo. Imprimiu?' : 'As etiquetas saíram certas?') + '</h3><p>' +
       (viaPdf ? 'Abra o PDF e imprima pelo app da impressora. Depois volte aqui e confirme quantas saíram. ' : '') +
       (reimp ? 'A reimpressão fica anotada no lançamento.' : 'A produção entra no relatório de hoje. Se só fechar esta janela, ela entra do mesmo jeito.') + '</p>' +

@@ -959,8 +959,13 @@ const Store = (() => {
     else if (!p.dias[r.cons]) erros.cons = 'Esta conservação não é permitida para o produto.';
     if (!(r.dias >= 1)) erros.dias = 'Mínimo de 1 dia.';
     if (!(r.lote || '').trim()) erros.lote = 'Informe o lote.';
-    else if (loteUsado(r.lote.trim(), new Date(r.manipulacao))) erros.lote = 'Esse lote já foi usado hoje.';
+    else if (!r.soTroca && loteUsado(r.lote.trim(), new Date(r.manipulacao))) erros.lote = 'Esse lote já foi usado hoje.';
     if (!(r.responsavel || '').trim()) erros.responsavel = 'Informe o responsável.';
+    if (r.soTroca) { // troca de etiqueta: não é produção, não pede peso nem porções
+      if (!(new Date(r.manipulacao) <= new Date(Date.now() + 6e4))) erros.manipulacao = 'A data de manipulação não pode ser no futuro.';
+      const pe0 = num(r.porcoesPorEtq); if (r.porcoesPorEtq && !(Number.isInteger(pe0) && pe0 >= 1)) erros.porcoesPorEtq = 'Use um número inteiro.';
+      return erros;
+    }
     const q = num(r.qtdProd);
     if (!(q > 0)) erros.qtdProd = 'Informe o peso transformado.';
     else if (q > 1000) erros.qtdProd = 'Confira o peso: mais de 1.000 ' + r.unidade + '?';
