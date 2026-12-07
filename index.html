@@ -2756,25 +2756,77 @@ const BtPrinter = (() => {
     S.salvarTransf(t2); atualizar();
     return { erro: (ex.produtoNome || 'Item') + ' não estava na transferência' };
   }
+  // Descobre o produto pelo código de barras em bases públicas (Open Food Facts / Open Products Facts)
+  const cacheCod = {};
+  async function consultarCodigo(codigo) {
+    const c = String(codigo || '').replace(/\D/g, ''); if (c.length < 8) return null;
+    if (cacheCod[c] !== undefined) return cacheCod[c];
+    const bases = ['https://world.openfoodfacts.org', 'https://world.openproductsfacts.org'];
+    for (const b of bases) {
+      try {
+        const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 5000);
+        const r = await fetch(b + '/api/v2/product/' + c + '.json?fields=product_name,product_name_pt,generic_name,brands,quantity', { signal: ctl.signal }); clearTimeout(tm);
+        if (!r.ok) continue;
+        const j = await r.json(), p = j && j.product;
+        const nome = p && (p.product_name_pt || p.product_name || p.generic_name);
+        if (j.status === 1 && nome) { cacheCod[c] = { nome: String(nome).trim(), marca: String(p.brands || '').split(',')[0].trim(), qtd: String(p.quantity || '').trim() }; return cacheCod[c]; }
+      } catch (e) { /* sem internet ou base fora do ar */ }
+    }
+    cacheCod[c] = null; return null;
+  }
+  // produto do sistema mais parecido com o nome encontrado
+  function produtoParecido(nome) {
+    const tk = (x) => S.norm(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter((w) => w.length > 1);
+    const alvo = tk(nome); if (!alvo.length) return null;
+    let melhor = null, nota = 0;
+    S.produtos().forEach((p) => { const t = tk(p.nome); const k = t.filter((w) => alvo.includes(w) || alvo.some((a) => a.startsWith(w) && w.length >= 4)).length / t.length; if (k > nota) { nota = k; melhor = p; } });
+    return nota >= 0.5 ? melhor : null;
+  }
   function codigoDesconhecido(t, codigo) {
     const prods = S.produtos().slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-    if (true) {
-      modal('<h3>Código novo</h3><p>O código <b>' + esc(codigo) + '</b> ainda não está em nenhum produto. A qual produto ele pertence?</p>' +
-        '<select id="cd-prod" class="inp"><option value="">Escolha o produto…</option>' + prods.map((p) => '<option value="' + p.id + '">' + esc(p.nome) + '</option>').join('') + '</select>' +
-        '<button class="btn" data-m="vincular">Guardar código e adicionar</button><button class="btn sec2" data-m="avulso">Adicionar sem cadastrar</button><button class="lnk" data-m="nao">Ignorar</button>', {
-        vincular: (b, m) => {
-          const p = S.produto($('#cd-prod', m).value); if (!p) { toast('Escolha o produto.'); return; }
-          const res = S.adicionarCodigo(p.id, codigo);
-          if (!res.ok) { toast(res.erro); return; }
-          fecharModal(); lerNaSeparacao(t, codigo).then(() => toast('Código guardado em ' + p.nome + '.'));
-        },
-        avulso: () => { fecharModal(); avulso(t, codigo); },
-        nao: fecharModal
-      });
-    } else {
-      modal('<h3>Código não cadastrado</h3><p>O código <b>' + esc(codigo) + '</b> não está em nenhum produto. Peça a um administrador para cadastrar, ou adicione como item avulso.</p>' +
-        '<button class="btn" data-m="avulso">Adicionar como item avulso</button><button class="lnk" data-m="nao">Ignorar</button>', { avulso: () => { fecharModal(); avulso(t, codigo); }, nao: fecharModal });
-    }
+    const tela = (achado, sugerido, buscando) => modal('<h3>Código novo</h3><p>O código <b>' + esc(codigo) + '</b> ainda não está em nenhum produto.</p>' +
+      (buscando ? '<div class="aviso info" style="margin:0">Procurando o produto pelo código de barras…</div>'
+        : achado ? '<div class="aviso ok" style="margin:0">Pelo código, é: <b>' + esc(achado.nome) + '</b>' + (achado.marca ? ' · ' + esc(achado.marca) : '') + (achado.qtd ? ' · ' + esc(achado.qtd) : '') + '</div>'
+        : '<div class="dica" style="margin:0">Não achei esse código nas bases públicas. Escolha o produto abaixo.</div>') +
+      '<label class="lbl" for="cd-prod" style="margin:0">A qual produto ele pertence?</label><select id="cd-prod" class="inp"><option value="">Escolha o produto…</option>' + prods.map((p) => '<option value="' + p.id + '"' + (sugerido && sugerido.id === p.id ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select>' +
+      (sugerido ? '<span class="dica" style="margin:0">Sugestão pelo nome: <b>' + esc(sugerido.nome) + '</b>. Confira antes de guardar.</span>' : '') +
+      '<button class="btn" data-m="vincular">Guardar código e adicionar</button>' +
+      (achado && S.ehAdmin ? '<button class="btn sec2" data-m="novo">Cadastrar como produto novo: ' + esc(achado.nome.slice(0, 40)) + '</button>' : '') +
+      (t ? '<button class="btn sec2" data-m="avulso">Adicionar sem cadastrar</button>' : '') + '<button class="lnk" data-m="nao">' + (t ? 'Ignorar' : 'Fechar') + '</button>', {
+      vincular: (b, m) => {
+        const p = S.produto($('#cd-prod', m).value); if (!p) { toast('Escolha o produto.'); return; }
+        const res = S.adicionarCodigo(p.id, codigo);
+        if (!res.ok) { toast(res.erro); return; }
+        fecharModal(); if (!t) { toast('Código guardado em ' + p.nome + '.'); atualizar(); return; } lerNaSeparacao(t, codigo).then(() => toast('Código guardado em ' + p.nome + '.'));
+      },
+      novo: () => {
+        const nome = achado.nome.slice(0, 40);
+        const cat = S.categorias().find((c) => S.norm(c) === S.norm('A classificar')) || S.categorias()[0];
+        const res = S.salvarProduto({ nome, categoria: cat, dias: { r: 0, c: 0, a: 1 }, alergenicos: [], maisUsados: false, codigos: [String(codigo)], semEtiqueta: true });
+        if (!res.ok) { toast(Object.values(res.erros)[0]); return; }
+        fecharModal(); if (!t) { toast('Produto ' + nome + ' cadastrado com o código.'); atualizar(); return; } lerNaSeparacao(t, codigo).then(() => toast('Produto ' + nome + ' cadastrado com o código.'));
+      },
+      avulso: () => { fecharModal(); avulso(t, codigo); },
+      nao: fecharModal
+    });
+    tela(null, null, true);
+    consultarCodigo(codigo).then((achado) => { if (!document.querySelector('.modal [data-m=vincular]')) return; tela(achado, achado ? produtoParecido(achado.nome) : null, false); });
+  }
+  // "Qual é este produto?": lê o código e mostra o produto (ou procura nas bases públicas)
+  async function identificarCodigo(codigo) {
+    const r = await S.interpretarCodigo(codigo);
+    if (r.tipo === 'desconhecido') { codigoDesconhecido(null, r.codigo); return { erro: 'Código novo' }; }
+    if (r.tipo === 'erro') return { erro: r.msg };
+    const p = r.item && r.item.produtoId ? S.produto(r.item.produtoId) : null;
+    if (!p) { toast(r.item ? r.item.produtoNome : 'Etiqueta lida'); return { ok: r.item ? r.item.produtoNome : '' }; }
+    const it = itemEstoqueDo(p.nome, S.estoqueRel(S.minhaLoja())), fz = p.fiscal || {};
+    fecharModal();
+    setTimeout(() => modal('<h3>' + esc(p.nome) + '</h3><p class="dica" style="margin:0">' + esc(p.categoria) + (p.semEtiqueta || !S.fazEtiqueta(p) ? ' · sem etiqueta' : '') + '</p>' +
+      '<div class="card linha"><span class="tx"><span class="t1">Estoque em ' + esc(S.minhaLoja()) + '</span></span><b>' + (it ? fmtQ(it.atual, it.unidade) : '—') + '</b></div>' +
+      (fz.custo ? '<div class="card linha"><span class="tx"><span class="t1">Custo</span></span><b>R$ ' + Number(fz.custo).toFixed(2).replace('.', ',') + '</b></div>' : '') +
+      '<p class="dica" style="margin:0">Códigos: ' + (p.codigos || []).map(esc).join(', ') + '</p>' +
+      (S.ehAdmin ? '<a class="btn sec2" href="#/produto/' + p.id + '">Abrir o produto</a>' : '') + '<button class="btn" data-m="ok">Fechar</button>', { ok: fecharModal }), 200);
+    return { ok: p.nome };
   }
   function avulso(t, codigo) {
     modal('<h3>Item avulso</h3><div class="campo"><label class="lbl" for="av-nome">Nome do item</label><input id="av-nome" class="inp" maxlength="40" placeholder="Ex.: Caixa de tomate"></div>' +
@@ -4744,6 +4796,7 @@ const BtPrinter = (() => {
     let html = '<header class="hdr"><h1>Produtos</h1>' + (S.ehAdmin ? '<a href="#/produto/novo" class="btn" style="width:auto;height:44px;padding:0 16px;font-size:15px">' + I.mais + 'Novo</a>' : '') + '</header><div class="sec">' +
       '<label class="card" style="display:flex;align-items:center;gap:10px;padding:0 14px;height:48px"><span style="color:var(--quiet)">' + I.busca + '</span><span class="sr">Buscar produto</span>' +
       '<input id="busca" type="search" placeholder="Buscar entre ' + plural(todos.length, 'produto', 'produtos') + '" value="' + esc(ui.prodBusca) + '" style="border:none;outline:none;flex:1;font-size:16px;background:transparent;min-width:0"></label>' +
+      '<button class="btn sec2 peq" data-a="qualProduto">' + I.camera + 'Qual é este produto? (ler código de barras)</button>' +
       '<div class="chips" role="group" aria-label="Categorias"><button class="chip" data-a="cat" data-v="" aria-pressed="' + (!ui.prodCat) + '">Todos</button>' +
       cats.map((c) => '<button class="chip" data-a="cat" data-v="' + esc(c) + '" aria-pressed="' + (ui.prodCat === c) + '">' + esc(c) + '</button>').join('') + '</div><div class="lst" id="lista-prod">';
     if (S.ehAdmin) {
@@ -4770,6 +4823,7 @@ const BtPrinter = (() => {
         importar: () => importarProdutos(),
         cadSaipos: (b) => { b.disabled = true; b.textContent = 'Cadastrando…'; const n = cadastrarSaipos(); toast(plural(n, 'produto cadastrado', 'produtos cadastrados') + '. Agora escolha a classificação.'); ir('#/classificar'); },
         input: (el) => { if (el.id === 'busca') { ui.prodBusca = el.value; atualizar(); } },
+        qualProduto: () => Leitor.abrir('Qual é este produto?', (txt) => identificarCodigo(txt)),
         cat: (b) => { ui.prodCat = b.dataset.v; atualizar(); }
       }
     };
