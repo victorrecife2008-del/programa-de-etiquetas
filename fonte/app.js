@@ -2252,7 +2252,7 @@
 
   // ===== Conferir produção: sai o insumo bruto (kg) e entram as porções =====
   const lojaDoLanc = (l) => l.loja || (S.matriz() || {}).nome;
-  const prodPendentes = () => S.lancs().filter((l) => l.status !== 'cancelado' && (!l.conferido || l.conferido.desfeito) && S.norm(lojaDoLanc(l)) === S.norm(S.minhaLoja()) && l.dia >= S.diaKey(S.addDias(new Date(), -7)))
+  const prodPendentes = () => S.lancs().filter((l) => l.status !== 'cancelado' && !l.troca && (!l.conferido || l.conferido.desfeito) && S.norm(lojaDoLanc(l)) === S.norm(S.minhaLoja()) && l.dia >= S.diaKey(S.addDias(new Date(), -7)))
     .sort((a, b) => String(b.manipulacao).localeCompare(String(a.manipulacao)));
   const PALAVRAS_PORCAO = /\b(porcao|porcoes|porc|grande|pequena|pequeno|media|medio|bisnaga|pote|fatiad[ao]|desfiad[ao]|cubos?|ralad[ao]|picad[ao]|congelad[ao]|cozid[ao]|peca|balde|lata|manta|kg)\b/g;
   function palpiteInsumo(l, itens) {
@@ -2298,7 +2298,7 @@
     if (ui.prodVer == null) ui.prodVer = 'pend';
     if (ui.prodData == null) ui.prodData = '7';
     const porData = filtroData(ui.prodData), desde30 = S.diaKey(S.addDias(new Date(), -30));
-    const daLoja = (l) => l.status !== 'cancelado' && S.norm(lojaDoLanc(l)) === S.norm(loja) && l.dia >= desde30;
+    const daLoja = (l) => l.status !== 'cancelado' && !l.troca && S.norm(lojaDoLanc(l)) === S.norm(loja) && l.dia >= desde30;
     const pend = S.lancs().filter((l) => daLoja(l) && (!l.conferido || l.conferido.desfeito)).filter(porData).sort((a, b) => String(b.manipulacao).localeCompare(String(a.manipulacao)));
     const feitas = S.lancs().filter((l) => daLoja(l) && l.conferido && !l.conferido.desfeito).filter(porData).sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.conferido.em).localeCompare(String(a.conferido.em)));
     const lista = ui.prodVer === 'pend' ? pend : feitas, hojeK = S.diaKey(new Date());
@@ -2912,7 +2912,7 @@
     const padrao = p ? p.dias[R.cons] : 0;
     let html = '<header class="hdr sub"><a class="voltar" href="#/inicio" aria-label="Voltar">' + I.voltar + '</a><h1>' + (R.soTroca ? 'Troca de etiqueta' : 'Nova etiqueta') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Tipo"><button data-a="tipoEtq" data-v="prod" aria-pressed="' + !R.soTroca + '">Produção nova</button><button data-a="tipoEtq" data-v="troca" aria-pressed="' + !!R.soTroca + '">Só troca de etiqueta</button></div>' +
-      (R.soTroca ? '<div class="aviso info">Troca de etiqueta: <b>só substitui</b> a etiqueta de uma produção já lançada. Não lança produção no relatório, no estoque nem no custo. A etiqueta nova sai com a mesma manipulação e validade da original. As porções por etiqueta vêm da original e você pode mudar; ao bipar, vale a quantidade que estiver na etiqueta nova.</div>' : '') +
+      (R.soTroca ? '<div class="aviso info">Troca de etiqueta: sai com um <b>lote novo</b> e fica registrada (o QR funciona ao bipar), mas <b>não entra na produção, no estoque nem no custo</b>.</div>' : '') +
       '<div class="campo"><span class="lbl">Produto</span><button class="inp' + (e.produto ? ' erro' : '') + '" data-a="escolher" style="display:flex;align-items:center;justify-content:space-between;text-align:left;font-weight:600;height:52px">' +
       (p ? esc(p.nome) : '<span style="color:var(--quiet);font-weight:400">Escolher produto</span>') + I.baixo + '</button>' + err('produto') + '</div>';
     if (p) {
@@ -2930,8 +2930,11 @@
     if (R.soTroca && p) {
       const o = loteOriginal(R);
       if (o) aplicarOrig(R, o);
-      html += '<div id="lote-orig" style="margin-top:-6px">' + (o ? '<div class="aviso ok" style="background:var(--soft2);border-left:4px solid var(--green)">✓ Produção original encontrada: <b>' + esc(o.produtoNome) + '</b> · lote ' + esc(o.lote) + '<br>Manipulação ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + ' · validade ' + S.fmtData(new Date(o.validade)) + ' · ' + (o.porcoesPorEtq ? plural(o.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta na original' : 'a original não tinha porções por etiqueta: preencha abaixo') + '</div>'
-        : '<span class="dica">' + (R._buscando ? 'Procurando o lote…' : R.lote ? 'Lote não encontrado para ' + esc(p.nome) + '. Confira o lote da etiqueta antiga.' : 'Escreva o lote da etiqueta antiga.') + '</span>') + '</div>';
+      const lo = new Date(new Date(R.manipulacao).getTime() - new Date(R.manipulacao).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+      html += '<div class="campo"><label class="lbl" for="lote-ant">Lote da etiqueta antiga (opcional)</label><input id="lote-ant" class="inp" value="' + esc(R.loteAnt || '') + '" autocomplete="off" maxlength="20" placeholder="Para puxar a manipulação e a validade">' +
+        '<div class="dica" id="lote-orig" style="margin-top:4px">' + (o ? '✓ Produção original encontrada: manipulação ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + ' · validade ' + S.fmtData(new Date(o.validade)) + (o.porcoesPorEtq ? ' · ' + plural(o.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta' : '')
+          : R._buscando ? 'Procurando o lote…' : R.loteAnt ? 'Lote antigo não encontrado: informe a manipulação abaixo.' : 'Sem lote antigo: informe a manipulação abaixo (lote fictício).') + '</div></div>';
+      if (!o) html += '<div class="campo"><label class="lbl" for="manip">Manipulação (da etiqueta antiga)</label><input id="manip" type="datetime-local" class="inp' + (e.manipulacao ? ' erro' : '') + '" value="' + lo + '">' + err('manipulacao') + '</div>';
     }
     const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
     if (!R.soTroca) html += '<div class="grid2"><div class="campo"><label class="lbl" for="qtd">Peso transformado <span class="req">*</span></label>' +
@@ -2976,13 +2979,13 @@
         padrao: () => { R.dias = padrao; atualizar(); },
         agora: () => { const n = new Date(); R.manipulacao = n.toISOString(); atualizar(); },
         un: (b) => { R.unidade = b.dataset.v; delete e.qtdProd; atualizar(); },
-        usarOrig: () => { const o = loteOriginal(R); if (!o) return; R.manipulacao = o.manipulacao; R.cons = o.cons; R.dias = o.dias; delete e.manipulacao; atualizar(); },
-        tipoEtq: (b) => { R.soTroca = b.dataset.v === 'troca'; R.erros = {}; if (!R.soTroca) { R.manipulacao = new Date().toISOString(); R.lote = S.proximoLote(new Date()); } else R.lote = ''; atualizar(); },
+        tipoEtq: (b) => { R.soTroca = b.dataset.v === 'troca'; R.erros = {}; R.loteAnt = ''; R._origId = null; R.manipulacao = new Date().toISOString(); R.lote = S.proximoLote(new Date()); atualizar(); },
         change: (el) => { if (el.id === 'insumo') { R.insumoId = el.value; atualizarRendimento(); } if (el.id === 'manip' && el.value) { R.manipulacao = new Date(el.value).toISOString(); delete e.manipulacao; atualizar(); } },
         usarSug: (b) => { R.etiquetas = Number(b.dataset.n); delete R.erros.etiquetas; atualizar(); },
         etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
-          if (el.id === 'lote') { R.lote = el.value; delete e.lote; if (R.soTroca) { procurarLote(R); atualizar(); return; } }
+          if (el.id === 'lote') { R.lote = el.value; delete e.lote; }
+          if (el.id === 'lote-ant') { R.loteAnt = el.value; procurarLote(R); atualizar(); return; }
           if (el.id === 'resp') { R.responsavel = el.value; delete e.responsavel; }
           if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; atualizarRendimento(); }
           if (el.id === 'pronto') { R.pesoPronto = el.value; const pe = $('#perda'); if (pe) pe.innerHTML = perdaHtml(); }
@@ -3007,7 +3010,7 @@
         },
         conferir: () => {
           R.erros = S.validarRascunho(R);
-          if (R.soTroca) { const o = loteOriginal(R); if (o) aplicarOrig(R, o); else R.erros.lote = 'Lote não encontrado: a troca só substitui etiquetas de uma produção lançada no app.'; }
+          if (R.soTroca) { const o = loteOriginal(R); if (o) aplicarOrig(R, o); }
           if (Object.keys(R.erros).length) { atualizar(); toast('Falta preencher: ' + Object.keys(R.erros).length + (Object.keys(R.erros).length === 1 ? ' campo.' : ' campos.')); const el = $('.erro'); if (el) el.focus(); return; }
           trabalho = { origem: R.soTroca ? 'troca' : 'nova', qtd: R.etiquetas };
           ir('#/imprimir');
@@ -3059,12 +3062,12 @@
   let buscaLoteT = null;
   function procurarLote(R) {
     clearTimeout(buscaLoteT);
-    if (loteOriginal(R) || !R.lote) return;
+    if (loteOriginal(R) || !R.loteAnt) { R._buscando = false; return; }
     R._buscando = true;
-    buscaLoteT = setTimeout(async () => { const lt = R.lote; await S.buscarLote(lt, R.produtoId); if (R.lote === lt) { R._buscando = false; atualizar(); } }, 500);
+    buscaLoteT = setTimeout(async () => { const lt = R.loteAnt; await S.buscarLote(lt, R.produtoId); if (R.loteAnt === lt) { R._buscando = false; atualizar(); } }, 500);
   }
   function loteOriginal(R) {
-    const lt = S.norm((R && R.lote) || ''); if (!lt) return null;
+    const lt = S.norm((R && R.loteAnt) || ''); if (!lt) return null;
     return S.lancs().filter((l) => l.produtoId === R.produtoId && S.norm(l.lote) === lt && l.status !== 'cancelado').sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)))[0] || null;
   }
   // ================= IMPRIMIR =================
@@ -3073,9 +3076,8 @@
     if (trabalho.origem === 'nova' || trabalho.origem === 'troca') {
       const R = rascunho, p = R && S.produto(R.produtoId);
       if (!p) return null;
-      let porcoesQr = 0;
-      if (R.soTroca) { const o = loteOriginal(R); R.id = o ? o.id : null; const pe = S.num(R.porcoesPorEtq); if (o && pe > 0 && pe !== (o.porcoesPorEtq || 0)) porcoesQr = pe; } // troca: o QR aponta para a produção original; se mudou as porções, o QR leva a quantidade nova
-      else if (!R.id) R.id = S.uid(); // o QR da etiqueta já leva o código do lançamento
+      const porcoesQr = 0;
+      if (!R.id) R.id = S.uid(); // o QR da etiqueta já leva o código do lançamento (na troca também: ela vira um registro próprio)
       const manip = new Date(R.manipulacao);
       return { id: R.id, produtoNome: p.nome, cons: R.cons, manipulacao: manip, validade: S.calcValidade(manip, R.dias), lote: R.lote.trim(),
         responsavel: R.responsavel.trim(), alergenicos: p.alergenicos, qtdProd: S.num(R.qtdProd), unidade: R.unidade, porcoes: S.num(R.porcoes), porcoesPorEtq: S.num(R.porcoesPorEtq), porcoesQr };
@@ -3106,7 +3108,7 @@
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
       '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
-        : trabalho.origem === 'troca' ? '<div class="aviso info">Troca de etiqueta: <b>não lança produção</b>. ' + esc(dados.produtoNome) + ' · lote ' + esc(dados.lote) + ' · validade ' + S.fmtData(dados.validade) + ' ' + S.fmtHora(dados.validade) + (dados.porcoesPorEtq ? ' · <b>' + plural(dados.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta</b>' : '') + (dados.id ? ' · ligada à produção original (ao bipar, vale ' + (dados.porcoesPorEtq ? plural(dados.porcoesPorEtq, 'porção', 'porções') : 'o mesmo que a original') + ').' : '.') + '</div>'
+        : trabalho.origem === 'troca' ? '<div class="aviso info">Troca de etiqueta · <b>lote novo ' + esc(dados.lote) + '</b> · validade ' + S.fmtData(dados.validade) + ' ' + S.fmtHora(dados.validade) + (dados.porcoesPorEtq ? ' · ' + plural(dados.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta' : '') + '. Fica registrada para o QR funcionar ao bipar, mas não entra na produção nem no estoque.</div>'
         : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + (dados.porcoes ? ' → ' + plural(dados.porcoes, 'porção', 'porções') : '') + (dados.porcoesPorEtq ? ' · ' + dados.porcoesPorEtq + ' por etiqueta' : '') + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
       '<p class="dica" style="margin:0">' + (temBt() ? (BtPrinter.config().endereco ? 'Imprime direto na impressora Bluetooth <b>' + esc(BtPrinter.config().nome) + '</b>. <button class="lnk" style="min-height:0;padding:0 2px" data-a="trocarImp">Trocar</button>' : 'Na primeira vez, escolha a impressora Bluetooth (ela precisa estar pareada no celular).') + '</p>' + '<p class="dica" style="margin:0;display:none">' : '') + (viaPdf
         ? 'O app gera um PDF com uma etiqueta por página, já no tamanho ' + t.w + '×' + t.h + ' mm. Abra o PDF e imprima pelo app da sua impressora. <a href="#/ajustes">Como configurar</a>'
@@ -3599,19 +3601,9 @@
   function confirmarImpressao(n, tam, viaPdf) {
     let saiu = n, decidiu = false;
     const reimp = trabalho.origem === 'reimp', troca = trabalho.origem === 'troca';
-    if (troca) { // troca de etiqueta: nada a registrar
-      const fim = () => { rascunho = null; trabalho = null; ui.tamanho = null; toast('Troca de etiqueta feita. Nada foi lançado na produção.'); ir('#/inicio'); };
-      let feito = false;
-      modal('<h3>' + (viaPdf ? 'PDF salvo. Imprimiu?' : 'As etiquetas saíram certas?') + '</h3><p>Troca de etiqueta: nada vai para o relatório de produção.</p><button class="btn" data-m="ok">' + I.ok + 'Pronto</button><button class="btn sec2" data-m="denovo">' + (viaPdf ? 'Gerar o PDF de novo' : 'Não saiu, tentar de novo') + '</button>', {
-        _aoFechar: () => { if (!feito) { feito = true; fim(); } },
-        ok: () => { feito = true; fecharModal(); fim(); },
-        denovo: () => { feito = true; fecharModal(); imprimirEtiquetas(dadosEtiqueta(), tam, n); }
-      });
-      return;
-    }
     const corpo = '<h3>' + (viaPdf ? 'PDF salvo. Imprimiu?' : 'As etiquetas saíram certas?') + '</h3><p>' +
       (viaPdf ? 'Abra o PDF e imprima pelo app da impressora. Depois volte aqui e confirme quantas saíram. ' : '') +
-      (reimp ? 'A reimpressão fica anotada no lançamento.' : 'A produção entra no relatório de hoje. Se só fechar esta janela, ela entra do mesmo jeito.') + '</p>' +
+      (reimp ? 'A reimpressão fica anotada no lançamento.' : troca ? 'A troca fica registrada com o lote novo (não entra na produção nem no estoque).' : 'A produção entra no relatório de hoje. Se só fechar esta janela, ela entra do mesmo jeito.') + '</p>' +
       '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Etiquetas que saíram</span></span><div class="step"><button data-m="menos" aria-label="Menos uma">−</button><span class="v" id="m-saiu" style="min-width:36px">' + saiu + '</span><button data-m="mais" aria-label="Mais uma">+</button></div></div>' +
       '<button class="btn" data-m="sim">' + I.ok + 'Confirmar</button><button class="btn sec2" data-m="denovo">' + (viaPdf ? 'Gerar o PDF de novo' : 'Não saiu, tentar de novo') + '</button><button class="lnk" data-m="nao">Não imprimi, voltar</button>';
     const m = modal(corpo, {
@@ -3637,6 +3629,7 @@
         const l = S.registrar(rascunho, saiu, tam);
         if (S.modo === 'local' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
         rascunho = null; trabalho = null; ui.tamanho = null;
+        if (troca) { toast('Troca de etiqueta registrada: ' + l.produtoNome + ' · lote ' + l.lote + '. Nada mudou na produção nem no estoque.'); ir('#/inicio'); return; }
         toast(S.fmtNum(l.qtdProd) + ' ' + l.unidade + (l.porcoes ? ' (' + plural(l.porcoes, 'porção', 'porções') + ')' : '') + ' de ' + l.produtoNome + ' registrados no relatório.');
         ir('#/inicio');
     }
@@ -3697,6 +3690,9 @@
       });
       html += '<p class="dica" style="text-align:center;margin:0">Barras comparam produtos da mesma unidade. Cancelados ficam fora.</p>';
     }
+    const trocas = S.trocasDoDia(dia);
+    if (trocas.length) html += '</div><div class="sec-t" style="padding:10px 0 0"><h2>Trocas de etiqueta</h2><span class="dica">fora da produção e do estoque</span></div><div class="lst">' +
+      trocas.map((l) => '<div class="card linha" style="padding:8px 12px"><span style="font-size:13px;font-weight:600;color:var(--quiet);min-width:40px">' + S.fmtHora(new Date(l.criadoEm)) + '</span><span class="tx"><span class="t1">' + esc(l.produtoNome) + '</span><span class="t2">Lote novo ' + esc(l.lote) + (l.troca.loteAntigo ? ' (antigo ' + esc(l.troca.loteAntigo) + ')' : '') + ' · val. ' + S.fmtData(new Date(l.validade), true) + (l.porcoesPorEtq ? ' · ' + plural(l.porcoesPorEtq, 'porção', 'porções') + '/etiq.' : '') + ' · ' + esc(l.responsavel) + '</span></span><b>' + l.etiquetas + ' etiq.</b></div>').join('');
     html += '</div>' + (lista.length ? '<button class="btn wpp" data-a="wpp" style="margin-top:4px">' + I.wpp + 'Enviar pelo WhatsApp</button>' : '') +
       '<div class="grid2" style="margin-top:4px"><button class="btn peq" data-a="pdf"' + (lista.length ? '' : ' disabled') + '>' + I.pdf + 'Exportar PDF</button><button class="btn sec2 peq" data-a="share"' + (lista.length ? '' : ' disabled') + '>' + I.share + 'Copiar resumo</button></div>' +
       (lista.length ? '<button class="lnk" data-a="csv" style="align-self:center">Baixar planilha (CSV)</button>' : '') + '</div>';
@@ -3807,6 +3803,9 @@
       coz.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, l.lote, S.fmtNum(l.qtdProd) + ' ' + l.unidade, S.fmtNum(l.pesoPronto) + ' ' + l.unidade, S.fmtNum(l.perda.qtd) + ' ' + l.unidade, String(l.perda.pct).replace('.', ',') + '%']));
     tabela('Total por produto', [['Produto', 66], ['Produções', 22, true], ['Peso', 28, true], ['Porções', 24, true], ['Por porção', 24, true], ['Etiquetas', 22, true]],
       grupos.map((g) => [g.produto, g.producoes, S.fmtNum(g.qtd) + ' ' + g.unidade, g.porcoes || '—', gPor(g.qtdPorcionada, g.unidade, g.porcoes), g.etiquetas]));
+    const trocasPdf = S.trocasDoDia(dia);
+    if (trocasPdf.length) tabela('Trocas de etiqueta (fora da produção e do estoque)', [['Hora', 12], ['Produto', 50], ['Lote novo', 26], ['Lote antigo', 26], ['Validade', 22], ['Porções/etiq.', 22, true], ['Etiquetas', 28, true]],
+      trocasPdf.map((l) => [S.fmtHora(new Date(l.criadoEm)), l.produtoNome, l.lote, l.troca.loteAntigo || '—', S.fmtData(new Date(l.validade), true), l.porcoesPorEtq || '—', l.etiquetas]));
     const canc = lista.filter((l) => l.status === 'cancelado');
     if (canc.length) tabela('Cancelados (fora dos totais)', [['Hora', 12], ['Produto', 40], ['Lote', 24], ['Produzido', 22, true], ['Motivo', 58], ['Por', 30]],
       canc.map((l) => [S.fmtHora(new Date(l.manipulacao)), l.produtoNome, l.lote, S.fmtNum(l.qtdProd) + ' ' + l.unidade, l.motivo, l.canceladoPor || '']));

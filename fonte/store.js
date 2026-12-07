@@ -975,7 +975,7 @@ const Store = (() => {
     else if (!p.dias[r.cons]) erros.cons = 'Esta conservação não é permitida para o produto.';
     if (!(r.dias >= 1)) erros.dias = 'Mínimo de 1 dia.';
     if (!(r.lote || '').trim()) erros.lote = 'Informe o lote.';
-    else if (!r.soTroca && loteUsado(r.lote.trim(), new Date(r.manipulacao))) erros.lote = 'Esse lote já foi usado hoje.';
+    else if (loteUsado(r.lote.trim(), r.soTroca ? new Date() : new Date(r.manipulacao))) erros.lote = 'Esse lote já foi usado hoje.';
     if (!(r.responsavel || '').trim()) erros.responsavel = 'Informe o responsável.';
     if (r.soTroca) { // troca de etiqueta: não é produção, não pede peso nem porções
       if (!(new Date(r.manipulacao) <= new Date(Date.now() + 6e4))) erros.manipulacao = 'A data de manipulação não pode ser no futuro.';
@@ -1008,6 +1008,13 @@ const Store = (() => {
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
       registradoPor: perfil ? perfil.nome : '', loja: minhaLoja()
     });
+    if (r.soTroca) { // troca de etiqueta: registro só para o QR (não é produção: fica fora do relatório, estoque e custo)
+      l.troca = { loteAntigo: (r.loteAnt || '').trim(), origemId: r._origId || '' };
+      l.dia = diaKey(new Date()); l.qtdProd = 0; l.porcoes = 0;
+      mem.lanc.set(l.id, l); gravarLanc(l);
+      pref.ultimoResp = l.responsavel; salvarPref();
+      return l;
+    }
     const pronto = num(r.pesoPronto);
     if (pronto > 0 && num(r.qtdProd) > 0) { l.pesoPronto = pronto; l.perda = perdaDe(num(r.qtdProd), pronto); }
     const c = custoDaProducao(r.insumoId, num(r.qtdProd), num(r.porcoes));
@@ -1104,7 +1111,8 @@ const Store = (() => {
     gravarLanc(l);
     return true;
   }
-  const doDia = (k) => lancs().filter((l) => l.dia === k).sort((a, b) => b.manipulacao.localeCompare(a.manipulacao));
+  const trocasDoDia = (k) => lancs().filter((l) => l.troca && l.dia === k).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const doDia = (k) => lancs().filter((l) => l.dia === k && !l.troca).sort((a, b) => b.manipulacao.localeCompare(a.manipulacao));
   const diaCarregado = (k) => modo !== 'nuvem' || mem.diasCarregados.has(k);
   // Cozimento: peso cru (transformado) → peso pronto. Perda positiva = encolheu; negativa = rendeu mais (ex.: arroz)
   const ehCozimento = (p) => !!p && (p.cozimento === true || (p.cozimento === undefined && !ehInsumoBruto(p) && /cozid|refogad|assad|desfiad|frit|grelhad|cozinh|ensopad|braseado|caramelizad/i.test(norm(p.nome))));
@@ -1143,7 +1151,7 @@ const Store = (() => {
   function maisUsados() {
     const desde = diaKey(addDias(new Date(), -30));
     const cont = {};
-    lancs().filter((l) => l.status !== 'cancelado' && l.dia >= desde).forEach((l) => { cont[l.produtoId] = (cont[l.produtoId] || 0) + 1; });
+    lancs().filter((l) => l.status !== 'cancelado' && !l.troca && l.dia >= desde).forEach((l) => { cont[l.produtoId] = (cont[l.produtoId] || 0) + 1; });
     const ativos = produtosEtiqueta();
     const out = [];
     ativos.filter((p) => p.maisUsados).concat(ativos.filter((p) => cont[p.id]).sort((a, b) => cont[b.id] - cont[a.id]))
@@ -1229,7 +1237,7 @@ const Store = (() => {
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, syncTamanhos, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
     config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
-    calcValidade, proximoLote, validarRascunho, registrar, lancamento, lancs, reimpressao, cancelar,
+    calcValidade, proximoLote, validarRascunho, registrar, lancamento, lancs, trocasDoDia, reimpressao, cancelar,
     doDia, totais, porProduto, vencemHoje, maisUsados, exportar, importar, limparExemplo,
     carregarExemplos, dadosLocaisAntigos, marcarMigrado,
     definirPerfil(p) { perfil = p ? Object.assign({}, p) : null; },
