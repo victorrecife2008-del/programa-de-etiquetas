@@ -2997,10 +2997,19 @@
     }
   }
   // Manda as etiquetas para a janela de impressão do navegador, que entrega ao spooler do sistema.
+  // Etiqueta "em pé" na impressora (o lado menor passa pela cabeça de impressão): gira o desenho 90° ou 270°
+  function girarCanvas(cv, graus) {
+    if (!graus) return cv;
+    const o = document.createElement('canvas'); o.width = cv.height; o.height = cv.width;
+    const x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height);
+    x.translate(o.width / 2, o.height / 2); x.rotate(graus * Math.PI / 180); x.drawImage(cv, -cv.width / 2, -cv.height / 2);
+    return o;
+  }
   function imprimirSpooler(dados, tam, n) {
-    const t = S.TAMANHOS.find((x) => x.k === tam);
-    const url = etiquetaCanvas(dados, tam).toDataURL('image/png');
-    prepararImpressao(new Array(n).fill('<img alt="" src="' + url + '" style="width:' + t.w + 'mm;height:' + t.h + 'mm">').join(''), 'size:' + t.w + 'mm ' + t.h + 'mm;margin:0');
+    const t0 = S.TAMANHOS.find((x) => x.k === tam), g = Number(pcConfig().girar) || 0;
+    const t = g ? { w: t0.h, h: t0.w } : t0;
+    const url = girarCanvas(etiquetaCanvas(dados, tam), g).toDataURL('image/png');
+    prepararImpressao(new Array(n).fill('<img alt="" src="' + url + '" style="width:' + t.w + 'mm;height:' + t.h + 'mm;display:block">').join(''), 'size:' + t.w + 'mm ' + t.h + 'mm;margin:0');
     let confirmou = false;
     const depois = () => { if (confirmou) return; confirmou = true; window.removeEventListener('afterprint', depois); confirmarImpressao(n, tam, false); };
     window.addEventListener('afterprint', depois);
@@ -3251,7 +3260,12 @@
     const usar = (m) => '<label class="card linha"><span class="tx"><span class="t1">Imprimir sempre por aqui</span><span class="t2">' +
       (c.sempre && c.modo === m ? 'Ligado: Imprimir já usa este jeito, sem perguntar' : 'Desligado') + '</span></span><input type="checkbox" data-a="pcSempre" data-v="' + m + '" style="width:24px;height:24px;accent-color:var(--green)"' + (c.sempre && c.modo === m ? ' checked' : '') + '></label>';
     if (aba === 'spooler') {
+      const tp = S.TAMANHOS.find((x) => x.k === S.config().ajustes.tamanhoPadrao) || { w: 60, h: 40 }, g = Number(c.girar) || 0;
       h += usar('spooler') +
+        '<div class="campo"><label class="lbl" for="pc-girar">Como a etiqueta sai da impressora</label><select id="pc-girar" class="inp">' +
+        [[0, 'Deitada (o lado de ' + Math.max(tp.w, tp.h) + ' mm passa na impressora)'], [90, 'Em pé (o lado de ' + Math.min(tp.w, tp.h) + ' mm passa na impressora) · girar 90°'], [270, 'Em pé · girar para o outro lado (270°)']].map(([v, tx]) => '<option value="' + v + '"' + (g === v ? ' selected' : '') + '>' + tx + '</option>').join('') + '</select>' +
+        '<span class="dica" style="margin-top:4px">Em pé: no Windows, o papel fica <b>' + (g ? tp.h + ' × ' + tp.w : tp.w + ' × ' + tp.h) + ' mm</b> (largura × altura).</span></div>' +
+        '<button class="btn sec2" data-a="pcTeste">' + I.impressora + 'Imprimir etiqueta de teste</button>' +
         '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Passo a passo (' + esc((modeloImp() || {}).nome || 'impressora térmica') + ')</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.55;font-size:14px">' +
         '<li>Instale o <b>driver da impressora</b> no computador (' + esc(((modeloImp() || {}).marca || ((modeloImp() || {}).ling === 'niimbot' ? 'NIIMBOT' : 'site do fabricante'))) + ' › Download › driver do Windows) e ligue a impressora pelo <b>cabo USB</b> ou pareie pelo Bluetooth do computador.</li>' +
         '<li>Em <b>Impressoras e scanners</b> do Windows, abra a impressora › <b>Preferências de impressão</b> e escolha o papel <b>' + esc(S.config().ajustes.tamanhoPadrao.replace('x', ' × ')) + ' mm</b> (o mesmo tamanho escolhido no app). Se puder, deixe ela como <b>impressora padrão</b>.</li>' +
@@ -3319,6 +3333,7 @@
     densN: (b) => { const c = BtPrinter.config(); BtPrinter.salvar({ densNiim: Math.max(1, Math.min(5, c.densNiim + Number(b.dataset.d))) }); atualizar(); },
     inverter: (el) => { BtPrinter.salvar({ inverter: !BtPrinter.config().inverter }); atualizar(); },
     testeImp: (b) => imprimirTeste(b),
+    pcTeste: () => { const agora = new Date(); imprimirSpooler({ produtoNome: 'Teste de impressão', cons: 'r', manipulacao: agora, validade: S.addDias(agora, 3), lote: 'TESTE-01', responsavel: (S.perfil && S.perfil.nome) || 'Teste', alergenicos: ['Leite'], qtdProd: 1, unidade: 'kg', id: 'teste' }, S.config().ajustes.tamanhoPadrao, 1); },
     pcSempre: (el) => { const c = pcConfig(), m = el.dataset.v; pcSalvar(c.sempre && c.modo === m ? { sempre: false } : { sempre: true, modo: m }); atualizar(); },
     abaPc: (b) => { abaPc = b.dataset.v; atualizar(); },
     webConectar: async () => {
@@ -3900,6 +3915,7 @@
       depois: () => { if (S.modo === 'local') mostrarCopias(); },
       acoes: {
         change: (el) => {
+          if (el.id === 'pc-girar') { pcSalvar({ girar: Number(el.value) || 0 }); toast(Number(el.value) ? 'A etiqueta vai sair girada para a impressora em pé.' : 'A etiqueta sai deitada.'); atualizar(); return; }
           if (el.dataset.avp) { S.config().avisoPedidos[el.dataset.avp] = Number(el.value); S.salvarConfig(); toast('Aviso de pedidos: ajuste salvo.'); return; }
           if (el.dataset.nfc) { const c = S.config().nfe; c[el.dataset.nfc] = el.value.trim(); S.salvarConfig(); toast('Nota fiscal: ajuste salvo.'); return; }
           if (el.id === 'a-rest' && el.files && el.files[0]) {
