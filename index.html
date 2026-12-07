@@ -178,7 +178,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'f833623a0c'; window.__VERSAO_EM = '2026-12-07T13:23:01Z';
+window.__VERSAO = '7e3f32ae99'; window.__VERSAO_EM = '2026-12-07T13:25:35Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -2038,6 +2038,11 @@ const BtPrinter = (() => {
     try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { c = {}; }
     return Object.assign({ endereco: '', nome: '', linguagem: 'tspl', gap: 2, inverter: false, densidade: 8, densNiim: 3 }, c);
   }
+  // girar: 0 | 90 | 270; se nunca foi escolhido, a Oasis (OIA-8380) puxa a etiqueta em pé
+  function girarDe(c) {
+    if (c.girar === undefined || c.girar === null || c.girar === '') return /OIA|8380|8381|OASIS/i.test(c.nome || '') ? 90 : 0;
+    return Number(c.girar) || 0;
+  }
   function salvar(parcial) {
     const c = Object.assign(config(), parcial);
     try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { /* ok */ }
@@ -2385,15 +2390,24 @@ const BtPrinter = (() => {
     const canvas = document.createElement('canvas');
     desenhar(canvas, PONTOS_MM);
     if (c.linguagem === 'niimbot') return imprimirNiim(canvas, n, c);
-    const img = rasterizar(canvas);
-    const bytes = c.linguagem === 'escpos' ? escpos(img, n, c) : tspl(img, t.w, t.h, n, c);
+    // Etiqueta "em pé" (o lado menor passa pela cabeça): gira o desenho e inverte o tamanho
+    const g = girarDe(c);
+    let cv = canvas, w = t.w, h = t.h;
+    if (g) {
+      cv = document.createElement('canvas'); cv.width = canvas.height; cv.height = canvas.width;
+      const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+      x.translate(cv.width / 2, cv.height / 2); x.rotate(g * Math.PI / 180); x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+      w = t.h; h = t.w;
+    }
+    const img = rasterizar(cv);
+    const bytes = c.linguagem === 'escpos' ? escpos(img, n, c) : tspl(img, w, h, n, c);
     await chamar('imprimir', { endereco: c.endereco, dados: base64(bytes) });
   }
   async function compartilhar(nome, dados, mime) {
     const bytes = typeof dados === 'string' ? new TextEncoder().encode(dados) : (dados instanceof Uint8Array ? dados : new Uint8Array(dados));
     await chamar('compartilhar', { nome, mime, dados: base64(bytes) });
   }
-  return { disponivel: nativo, Web, config, salvar, diagnostico, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
+  return { disponivel: nativo, Web, config, salvar, girarDe, diagnostico, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
 })();
 
 // Interface: roteador, telas e ações.
@@ -5703,6 +5717,13 @@ const BtPrinter = (() => {
         ? '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Intensidade</span><span class="t2">1 mais clara · 5 mais escura</span></span><div class="step"><button data-a="densN" data-d="-1" aria-label="Mais clara">−</button><span class="v">' + c.densNiim + '</span><button data-a="densN" data-d="1" aria-label="Mais escura">+</button></div></div>' +
           (larga ? '<div class="aviso warn">A ' + esc(mod ? mod.nome : 'B1') + ' imprime até ' + (mod ? mod.larg : 50) + ' mm de largura. Etiquetas de ' + esc(tamPad.replace('x', '×')) + ' mm saem reduzidas: em Impressão, escolha um tamanho menor.</div>' : '')
         : '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Espaço entre etiquetas</span><span class="t2">medida do vão no rolo (TSPL)</span></span><div class="step"><button data-a="gap" data-d="-1" aria-label="Diminuir espaço">−</button><span class="v">' + c.gap + ' mm</span><button data-a="gap" data-d="1" aria-label="Aumentar espaço">+</button></div></div>' +
+          (function () {
+            if (c.girar === undefined && mod && /oasis/.test(mod.id)) BtPrinter.salvar({ girar: 90 });
+            const tp = S.TAMANHOS.find((x) => x.k === tamPad) || { w: 60, h: 40 }, g = BtPrinter.girarDe(BtPrinter.config());
+            return '<div class="campo"><label class="lbl" for="bt-girar">Como a etiqueta sai da impressora</label><select id="bt-girar" class="inp">' +
+              [[0, 'Deitada (o lado de ' + Math.max(tp.w, tp.h) + ' mm passa na impressora)'], [90, 'Em pé (o lado de ' + Math.min(tp.w, tp.h) + ' mm passa na impressora) · girar 90°'], [270, 'Em pé · girar para o outro lado (270°)']].map(([v, tx]) => '<option value="' + v + '"' + (g === v ? ' selected' : '') + '>' + tx + '</option>').join('') + '</select>' +
+              '<span class="dica" style="margin-top:4px">Se sair cortada ou começando no meio, troque e imprima o teste de novo.</span></div>';
+          })() +
           '<label class="card linha"><span class="tx"><span class="t1">Inverter preto e branco</span><span class="t2">Use se o teste sair com o fundo preto</span></span><input type="checkbox" data-a="inverter" style="width:24px;height:24px;accent-color:var(--green)"' + (c.inverter ? ' checked' : '') + '></label>') +
       (niim ? '<button class="lnk" data-a="diagImp" style="align-self:center">Copiar diagnóstico da impressora</button>' : '') +
       '<button class="btn peq" data-a="testeImp">' + I.impressora + 'Imprimir teste (' + esc(S.config().ajustes.tamanhoPadrao.replace('x', '×')) + ' mm)</button>';
@@ -6313,6 +6334,7 @@ const BtPrinter = (() => {
       depois: () => { if (S.modo === 'local') mostrarCopias(); },
       acoes: {
         change: (el) => {
+          if (el.id === 'bt-girar') { BtPrinter.salvar({ girar: Number(el.value) || 0 }); toast('Impressora Bluetooth: ajuste salvo.'); atualizar(); return; }
           if (el.id === 'pc-girar') { pcSalvar({ girar: Number(el.value) || 0 }); toast(Number(el.value) ? 'A etiqueta vai sair girada para a impressora em pé.' : 'A etiqueta sai deitada.'); atualizar(); return; }
           if (el.dataset.avp) { S.config().avisoPedidos[el.dataset.avp] = Number(el.value); S.salvarConfig(); toast('Aviso de pedidos: ajuste salvo.'); return; }
           if (el.dataset.nfc) { const c = S.config().nfe; c[el.dataset.nfc] = el.value.trim(); S.salvarConfig(); toast('Nota fiscal: ajuste salvo.'); return; }

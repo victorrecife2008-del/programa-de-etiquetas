@@ -3305,6 +3305,13 @@
         ? '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Intensidade</span><span class="t2">1 mais clara · 5 mais escura</span></span><div class="step"><button data-a="densN" data-d="-1" aria-label="Mais clara">−</button><span class="v">' + c.densNiim + '</span><button data-a="densN" data-d="1" aria-label="Mais escura">+</button></div></div>' +
           (larga ? '<div class="aviso warn">A ' + esc(mod ? mod.nome : 'B1') + ' imprime até ' + (mod ? mod.larg : 50) + ' mm de largura. Etiquetas de ' + esc(tamPad.replace('x', '×')) + ' mm saem reduzidas: em Impressão, escolha um tamanho menor.</div>' : '')
         : '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Espaço entre etiquetas</span><span class="t2">medida do vão no rolo (TSPL)</span></span><div class="step"><button data-a="gap" data-d="-1" aria-label="Diminuir espaço">−</button><span class="v">' + c.gap + ' mm</span><button data-a="gap" data-d="1" aria-label="Aumentar espaço">+</button></div></div>' +
+          (function () {
+            if (c.girar === undefined && mod && /oasis/.test(mod.id)) BtPrinter.salvar({ girar: 90 });
+            const tp = S.TAMANHOS.find((x) => x.k === tamPad) || { w: 60, h: 40 }, g = BtPrinter.girarDe(BtPrinter.config());
+            return '<div class="campo"><label class="lbl" for="bt-girar">Como a etiqueta sai da impressora</label><select id="bt-girar" class="inp">' +
+              [[0, 'Deitada (o lado de ' + Math.max(tp.w, tp.h) + ' mm passa na impressora)'], [90, 'Em pé (o lado de ' + Math.min(tp.w, tp.h) + ' mm passa na impressora) · girar 90°'], [270, 'Em pé · girar para o outro lado (270°)']].map(([v, tx]) => '<option value="' + v + '"' + (g === v ? ' selected' : '') + '>' + tx + '</option>').join('') + '</select>' +
+              '<span class="dica" style="margin-top:4px">Se sair cortada ou começando no meio, troque e imprima o teste de novo.</span></div>';
+          })() +
           '<label class="card linha"><span class="tx"><span class="t1">Inverter preto e branco</span><span class="t2">Use se o teste sair com o fundo preto</span></span><input type="checkbox" data-a="inverter" style="width:24px;height:24px;accent-color:var(--green)"' + (c.inverter ? ' checked' : '') + '></label>') +
       (niim ? '<button class="lnk" data-a="diagImp" style="align-self:center">Copiar diagnóstico da impressora</button>' : '') +
       '<button class="btn peq" data-a="testeImp">' + I.impressora + 'Imprimir teste (' + esc(S.config().ajustes.tamanhoPadrao.replace('x', '×')) + ' mm)</button>';
@@ -3915,6 +3922,7 @@
       depois: () => { if (S.modo === 'local') mostrarCopias(); },
       acoes: {
         change: (el) => {
+          if (el.id === 'bt-girar') { BtPrinter.salvar({ girar: Number(el.value) || 0 }); toast('Impressora Bluetooth: ajuste salvo.'); atualizar(); return; }
           if (el.id === 'pc-girar') { pcSalvar({ girar: Number(el.value) || 0 }); toast(Number(el.value) ? 'A etiqueta vai sair girada para a impressora em pé.' : 'A etiqueta sai deitada.'); atualizar(); return; }
           if (el.dataset.avp) { S.config().avisoPedidos[el.dataset.avp] = Number(el.value); S.salvarConfig(); toast('Aviso de pedidos: ajuste salvo.'); return; }
           if (el.dataset.nfc) { const c = S.config().nfe; c[el.dataset.nfc] = el.value.trim(); S.salvarConfig(); toast('Nota fiscal: ajuste salvo.'); return; }

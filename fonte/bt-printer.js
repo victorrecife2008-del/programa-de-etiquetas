@@ -21,6 +21,11 @@ const BtPrinter = (() => {
     try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { c = {}; }
     return Object.assign({ endereco: '', nome: '', linguagem: 'tspl', gap: 2, inverter: false, densidade: 8, densNiim: 3 }, c);
   }
+  // girar: 0 | 90 | 270; se nunca foi escolhido, a Oasis (OIA-8380) puxa a etiqueta em pé
+  function girarDe(c) {
+    if (c.girar === undefined || c.girar === null || c.girar === '') return /OIA|8380|8381|OASIS/i.test(c.nome || '') ? 90 : 0;
+    return Number(c.girar) || 0;
+  }
   function salvar(parcial) {
     const c = Object.assign(config(), parcial);
     try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { /* ok */ }
@@ -368,13 +373,22 @@ const BtPrinter = (() => {
     const canvas = document.createElement('canvas');
     desenhar(canvas, PONTOS_MM);
     if (c.linguagem === 'niimbot') return imprimirNiim(canvas, n, c);
-    const img = rasterizar(canvas);
-    const bytes = c.linguagem === 'escpos' ? escpos(img, n, c) : tspl(img, t.w, t.h, n, c);
+    // Etiqueta "em pé" (o lado menor passa pela cabeça): gira o desenho e inverte o tamanho
+    const g = girarDe(c);
+    let cv = canvas, w = t.w, h = t.h;
+    if (g) {
+      cv = document.createElement('canvas'); cv.width = canvas.height; cv.height = canvas.width;
+      const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+      x.translate(cv.width / 2, cv.height / 2); x.rotate(g * Math.PI / 180); x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+      w = t.h; h = t.w;
+    }
+    const img = rasterizar(cv);
+    const bytes = c.linguagem === 'escpos' ? escpos(img, n, c) : tspl(img, w, h, n, c);
     await chamar('imprimir', { endereco: c.endereco, dados: base64(bytes) });
   }
   async function compartilhar(nome, dados, mime) {
     const bytes = typeof dados === 'string' ? new TextEncoder().encode(dados) : (dados instanceof Uint8Array ? dados : new Uint8Array(dados));
     await chamar('compartilhar', { nome, mime, dados: base64(bytes) });
   }
-  return { disponivel: nativo, Web, config, salvar, diagnostico, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
+  return { disponivel: nativo, Web, config, salvar, girarDe, diagnostico, listar, ligar, procurar, parear, pareceImpressora, imprimir, compartilhar, erroAmigavel, ehNiimbot, _pacoteNiim: pacoteNiim, _linhasNiim: linhasNiim, _canalNiim: canalNiim, _trabalhoNiim: trabalhoNiim, _rasterizar: rasterizar, _tspl: tspl, _escpos: escpos };
 })();
