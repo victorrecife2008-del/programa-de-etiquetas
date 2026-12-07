@@ -448,6 +448,32 @@
     });
   }
 
+  // ===== Estoque na transferência: sai da origem ao enviar e entra no destino ao concluir a conferência =====
+  const linhaEstq = (i, q) => i.tipo === 'etiqueta' ? { nome: i.produtoNome, qtd: q * (i.porcoesPorEtq || 1), unidade: 'UN' } : i.tipo === 'lista' ? { nome: i.produtoNome, qtd: q, unidade: i.unidade || '' } : { nome: i.produtoNome, qtd: q, unidade: 'UN' };
+  function estqSaida(t) {
+    t.estq = t.estq || {};
+    if (t.estq.origem && t.estq.origem.movs && t.estq.origem.movs.length && !t.estq.origem.desfeita) return;
+    const r = S.baixaEstoque(t.origem, t.itens.map((i) => linhaEstq(i, qtdItem(i))), 'Transferência ' + t.numero, 'para ' + t.destino);
+    t.estq.origem = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram, semEstoque: !!r.semEstoque };
+  }
+  function estqEntrada(t) {
+    t.estq = t.estq || {};
+    if (t.estq.destino && t.estq.destino.movs && t.estq.destino.movs.length && !t.estq.destino.desfeita) return;
+    const rc = t.recebidos || {};
+    const linhas = t.itens.map((i) => linhaEstq(i, rc[i.chave] || 0)).concat((t.extras || []).map((i) => linhaEstq(i, i.qtd || 0))).filter((l) => l.qtd > 0);
+    const r = S.entradaEstoque(t.destino, linhas, 'Transferência ' + t.numero, 'de ' + t.origem);
+    t.estq.destino = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram };
+  }
+  function estqDesfazer(t, lado, mot) {
+    const e = t.estq && t.estq[lado]; if (!e || !e.movs || !e.movs.length || e.desfeita) return;
+    S.estornarLote(lado === 'origem' ? t.origem : t.destino, e.movs, mot + ' ' + t.numero); e.desfeita = true;
+  }
+  function estqHtml(t) {
+    const e = t.estq || {}, o = e.origem, d = e.destino; if (!o && !d) return '';
+    const parte = (x, loja, verbo) => !x ? '' : x.semEstoque ? '<br>' + esc(loja) + ': sem estoque no sistema (não baixou)' : '<br><b>' + verbo + ' ' + esc(loja) + ':</b> ' + plural(x.feitos || 0, 'item', 'itens') + (x.desfeita ? ' (desfeito)' : '') + (x.faltaram && x.faltaram.length ? ' · não achou: ' + x.faltaram.map(esc).join(', ') : '');
+    const alerta = (o && (o.semEstoque || (o.faltaram || []).length)) || (d && (d.faltaram || []).length);
+    return '<div class="aviso ' + (alerta ? 'warn' : 'ok') + '" style="font-size:14px"><b>Estoque</b>' + parte(o, t.origem, 'Saiu de') + parte(d, t.destino, 'Entrou em') + '</div>';
+  }
   function reqAtendida(t) { const r = t.requisicaoId && S.requisicao(t.requisicaoId); if (r && r.status !== 'atendida') { r.status = 'atendida'; S.salvarReq(r); } }
 
   // ---------- montar transferência por lista colada ou nota fiscal (XML) ----------
@@ -1321,7 +1347,7 @@
       html += '<div class="sec-t" style="padding:8px 0 0"><h2>Chegou sem estar na lista</h2></div><div class="lst">' + t.extras.map((i) =>
         '<div class="card linha" style="border-left:4px solid var(--a)"><span class="tx"><span class="t1">' + esc(i.produtoNome) + '</span><span class="t2">' + esc(descrItem(i)) + '</span></span><b>' + i.qtd + '</b></div>').join('') + '</div>';
     }
-    if (t.status !== 'separando') html += nfeBlocoHtml(t);
+    if (t.status !== 'separando') html += estqHtml(t) + nfeBlocoHtml(t);
     // ações por situação
     if (t.status === 'separando') {
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="enviar"' + (t.itens.length ? '' : ' disabled') + '>Finalizar separação e enviar</button>' +
@@ -1354,9 +1380,9 @@
       },
       enviar: () => modal('<h3>Finalizar e enviar?</h3><p>' + plural(t.itens.length, 'item', 'itens') + ', ' + total + ' volumes para <b>' + esc(t.destino) + '</b>. Depois disso, a lista só muda pela conferência no destino.</p>' +
         '<button class="btn" data-m="sim">Enviar</button><button class="btn wpp" data-m="wpp">' + I.wpp + 'Enviar e avisar no WhatsApp</button><button class="btn sec2" data-m="plan">Enviar e baixar planilha</button><button class="lnk" data-m="nao">Voltar</button>', {
-        wpp: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); atualizar(); enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)); },
-        sim: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); toast('Transferência enviada para ' + t.destino + '.'); atualizar(); },
-        plan: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); reqAtendida(t); fecharModal(); baixarPlanilhaTransf(t); atualizar(); },
+        wpp: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; estqSaida(t); S.salvarTransf(t); reqAtendida(t); fecharModal(); atualizar(); enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)); },
+        sim: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; estqSaida(t); S.salvarTransf(t); reqAtendida(t); fecharModal(); toast('Transferência enviada para ' + t.destino + '.'); atualizar(); },
+        plan: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; estqSaida(t); S.salvarTransf(t); reqAtendida(t); fecharModal(); baixarPlanilhaTransf(t); atualizar(); },
         nao: fecharModal }),
       planilha: () => baixarPlanilhaTransf(t),
       romaneio: (b) => romaneioPdf(t, b),
@@ -1372,8 +1398,8 @@
         }, nao: fecharModal }),
       wpp: () => enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)),
       excluir: () => modal('<h3>Excluir ' + esc(t.numero) + '?</h3><p>A lista de itens desta transferência será apagada.</p><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
-        sim: () => { S.excluirTransf(t.id); fecharModal(); toast('Transferência excluída.'); ir('#/transf'); }, nao: fecharModal }),
-      reabrir: () => { t.status = 'separando'; delete t.enviadaEm; S.salvarTransf(t); atualizar(); },
+        sim: () => { estqDesfazer(t, 'destino', 'Excluída: transferência'); estqDesfazer(t, 'origem', 'Excluída: transferência'); S.excluirTransf(t.id); fecharModal(); toast('Transferência excluída.'); ir('#/transf'); }, nao: fecharModal }),
+      reabrir: () => { estqDesfazer(t, 'origem', 'Reaberta: transferência'); t.status = 'separando'; delete t.enviadaEm; S.salvarTransf(t); atualizar(); },
       conferir: () => { conferindo = t.id; atualizar(); },
       marca: (b) => {
         const k = b.dataset.k, it = t.itens.find((x) => x.chave === k); if (!it) return;
@@ -1412,7 +1438,7 @@
         });
         tela();
       },
-      editarConf: () => { t.status = 'enviada'; delete t.recebidaEm; S.salvarTransf(t); conferindo = t.id; atualizar(); toast('Conferência aberta para editar.'); },
+      editarConf: () => { estqDesfazer(t, 'destino', 'Conferência reaberta: transferência'); t.status = 'enviada'; delete t.recebidaEm; S.salvarTransf(t); conferindo = t.id; atualizar(); toast('Conferência aberta para editar.'); },
       pausar: () => { conferindo = null; atualizar(); },
       concluir: () => {
         const rc = t.recebidos || {}, mcs = t.marcas || {};
@@ -1433,7 +1459,7 @@
             (sobram.length ? '<p><b>A mais:</b><br>' + sobram.map((i) => esc(i.produtoNome) + ' (' + rc[i.chave] + ' de ' + qtdItem(i) + ')').join('<br>') + '</p>' : '') +
             (extras.length ? '<p><b>Fora da lista:</b><br>' + extras.map((i) => esc(i.produtoNome) + ' (' + i.qtd + ')').join('<br>') + '</p>' : '')) +
           '<button class="btn" data-m="sim">Concluir recebimento</button><button class="lnk" data-m="nao">Continuar conferindo</button>', {
-          sim: () => { t.status = ok ? 'recebida' : 'divergente'; t.recebidaEm = new Date().toISOString(); t.recebidoPor = S.perfil ? S.perfil.nome : ''; S.salvarTransf(t); conferindo = null; fecharModal(); toast(ok ? 'Recebimento conferido.' : 'Recebimento registrado com diferença.'); atualizar(); },
+          sim: () => { t.status = ok ? 'recebida' : 'divergente'; t.recebidaEm = new Date().toISOString(); t.recebidoPor = S.perfil ? S.perfil.nome : ''; estqEntrada(t); S.salvarTransf(t); conferindo = null; fecharModal(); toast(ok ? 'Recebimento conferido.' : 'Recebimento registrado com diferença.'); atualizar(); },
           nao: fecharModal });
       }
     }, depois: () => { const el = $('#t-cod'); if (el && !ehCelular()) el.focus(); } };

@@ -527,6 +527,25 @@ const Store = (() => {
     if (movs.length) salvarEstoqueRel(loja, doc);
     return { movs, feitos, faltaram };
   }
+  // linhas: [{ nome, qtd, unidade }] → entradas no estoque da loja (cria o item se a loja ainda não tem)
+  function entradaEstoque(loja, linhas, motivo, obs) {
+    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [];
+    linhas.forEach((l) => {
+      if (!(Number(l.qtd) > 0) || !l.nome) return;
+      let it = acharItemEstoque(doc, l.nome, l.unidade);
+      if (!it) {
+        const id = idItemEst(l.nome);
+        if (doc.itens.some((i) => i.id === id)) { faltaram.push(l.nome); return; } // existe com outra unidade
+        it = { id, nome: String(l.nome).trim().toUpperCase(), grupo: l.grupo || '', unidade: unEst(l.unidade) || 'UN', atual: 0, minimo: 0, custo: 0, controla: true, contadoEm: new Date().toISOString() };
+        doc.itens.push(it);
+      }
+      it.atual = r4((Number(it.atual) || 0) + Number(l.qtd));
+      movs.push(registrarMov(doc, it, 'entrada', Number(l.qtd), motivo, obs)); feitos.push(it.nome);
+    });
+    doc.itens.sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    if (movs.length) salvarEstoqueRel(loja, doc);
+    return { movs, feitos, faltaram };
+  }
   // desfaz várias movimentações de uma vez (ex.: requisição reaberta ou excluída)
   function estornarLote(loja, ids, motivo) {
     if (!estoqueRel(loja) || !ids || !ids.length) return 0;
@@ -946,7 +965,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, estornarLote, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

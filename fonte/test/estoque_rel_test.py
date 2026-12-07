@@ -114,6 +114,22 @@ async def main():
         check(await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual") == antes, 'reabrir desfaz a baixa')
         await pg.click('[data-a=finalizar]'); await pg.click('.modal [data-m=so]'); await pg.wait_for_timeout(400)
         check(await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual") == antes - 4, 'finalizar de novo refaz a baixa uma vez só')
+        # transferência: sai da origem ao enviar, entra no destino ao concluir a conferência
+        g0 = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual")
+        await pg.evaluate("""firebase.firestore().doc('transferencias/te').set({ numero: 'T-E', dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Casa Forte', status: 'separando', recebidos: {}, extras: [],
+          itens: [{ chave: 'g', tipo: 'lista', produtoNome: 'Guaraná 1L', unidade: 'un', qtd: 6 }, { chave: 'm', tipo: 'lista', produtoNome: 'Mussarela peça', unidade: 'kg', qtd: 2.5 }] })"""); await pg.wait_for_timeout(400)
+        await ir(pg, '#/transf/te'); await pg.click('[data-a=enviar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
+        check(await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual") == g0 - 6, 'ao enviar sai do estoque da origem')
+        check('Saiu de Boa Viagem: 2 itens' in await pg.inner_text('body'), 'transferência mostra a saída do estoque')
+        await pg.click('[data-a=conferir]'); await pg.wait_for_timeout(200); await pg.click('[data-a=todosOk]'); await pg.wait_for_timeout(200)
+        await pg.click('[data-a=concluir]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(500)
+        cf = await pg.evaluate("(() => { const d = Store.estoqueLojas().find(x => x.lojaNome === 'Casa Forte'); return d ? Object.fromEntries(d.itens.map(i => [i.id, [i.atual, i.unidade]])) : null; })()")
+        check(cf and cf.get('guarana-1l') == [6, 'UN'] and cf.get('mussarela-peca') == [2.5, 'KG'], f'ao concluir entra no estoque do destino: {cf}')
+        body = await pg.inner_text('body')
+        check('Entrou em Casa Forte: 2 itens' in body, 'transferência mostra a entrada no destino')
+        await pg.screenshot(path='test/shots/transf-estoque.png', full_page=True)
+        await pg.click('[data-a=editarConf]'); await pg.wait_for_timeout(400)
+        check(await pg.evaluate("Store.estoqueLojas().find(x => x.lojaNome === 'Casa Forte').itens.find(i => i.id === 'guarana-1l').atual") == 0, 'reabrir a conferência desfaz a entrada')
         # relatório de outra loja → aviso
         await ir(pg, '#/estoque'); await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(300)
         await pg.set_input_files('#est-arq', 'test/fix/saipos_mov.xlsx'); await pg.wait_for_selector('.modal')
