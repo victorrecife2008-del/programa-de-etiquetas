@@ -131,7 +131,7 @@
     acoes = out.acoes || {};
     const comNav = !out.semNav;
     root().className = 'app' + (comNav ? '' : ' sem-nav');
-    root().innerHTML = avisoHtml() + out.html;
+    root().innerHTML = avisoHtml() + (comNav ? lojaBarHtml() : '') + out.html;
     $('#nav').innerHTML = comNav ? navHtml(out.aba || r.nome) : '';
     if (out.depois) out.depois();
     window.scrollTo(0, 0);
@@ -143,10 +143,18 @@
     const r = rota();
     const out = (VIEWS[r.nome] || VIEWS.inicio)(r);
     acoes = out.acoes || {};
-    root().innerHTML = avisoHtml() + out.html;
+    root().innerHTML = avisoHtml() + (out.semNav ? '' : lojaBarHtml()) + out.html;
     if (out.depois) out.depois();
     window.scrollTo(0, y);
     if (ativo) { const el = document.getElementById(ativo); if (el) { el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (e) {} } }
+  }
+  // Multiloja: faixa no topo com a loja em uso. Dono/administrador troca de loja; responsável só vê a dele.
+  function lojaBarHtml() {
+    const ls = S.lojas(); if (ls.length < 2) return '';
+    const atual = S.minhaLoja();
+    return '<div class="lojabar">' + I.nav.inicio + (S.ehAdmin
+      ? '<label for="loja-ativa">Loja</label><select id="loja-ativa" class="inp" aria-label="Loja que você está vendo">' + ls.map((l) => '<option' + (S.norm(l.nome) === S.norm(atual) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select>'
+      : '<span>Loja <b>' + esc(atual) + '</b></span>') + '</div>';
   }
   function avisoHtml() {
     return S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '';
@@ -174,6 +182,7 @@
   });
   document.addEventListener('change', (e) => {
     if (e.target.closest('.modal-fundo')) { if (modalAcoes.change) modalAcoes.change(e.target, e); return; }
+    if (e.target.id === 'loja-ativa') { if (S.escolherLoja(e.target.value)) { ui.transfLoja = null; ui.reqFiltro = ''; ui.nfLoja = ''; ui.pedLoja = ''; ui.reqLoja = null; toast('Vendo a loja ' + e.target.value + '.'); render(); } return; }
     if (e.target.dataset.tam && acoes[e.target.dataset.tam]) { acoes[e.target.dataset.tam]({ dataset: { v: e.target.value } }); return; }
     if (acoes.change) acoes.change(e.target, e);
   });
@@ -650,13 +659,13 @@
   }
   function viewListaPedidos() {
     if (ui.pedSem == null) ui.pedSem = 0;
-    if (ui.pedLoja == null) ui.pedLoja = '';
+    if (ui.pedLoja == null || S.lojas().length > 1) ui.pedLoja = ''; // multiloja: só os pedidos da loja em uso
     const ini = S.addDias(inicioSemana(new Date()), 7 * ui.pedSem), dias = Array.from({ length: 7 }, (_, i) => S.diaKey(S.addDias(ini, i)));
     const daLoja = (p) => !ui.pedLoja || S.norm(p.loja) === S.norm(ui.pedLoja);
     const daSemana = S.pedidos().filter((p) => p.dia >= dias[0] && p.dia <= dias[6]);
     const lista = daSemana.filter(daLoja), rec = lista.filter(pedRecebido).length;
     const fim = S.addDias(ini, 6), hoje = S.diaKey(new Date());
-    const abas = '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
+    const abas = S.lojas().length > 1 ? '' : '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
       [['', 'Todas']].concat(S.lojas().map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = daSemana.filter((p) => (!v || S.norm(p.loja) === S.norm(v)) && !pedRecebido(p)).length;
         return '<button class="chip" role="tab" data-a="lojaP" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.pedLoja) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
     let html = '<header class="hdr"><h1><span class="sup">Entregas de fornecedores</span>Pedidos da semana</h1></header><div class="sec">' +
@@ -702,7 +711,7 @@
   function viewFormPedido(id) {
     const existente = id ? S.pedido(id) : null;
     if (!ui.pedRasc || ui.pedRasc.ref !== (id || 'novo')) {
-      const base = existente ? JSON.parse(JSON.stringify(existente)) : S.novoPedido({ dia: ui.pedSem ? S.diaKey(S.addDias(inicioSemana(new Date()), 7 * ui.pedSem)) : S.diaKey(new Date()), loja: ui.pedLoja || (S.minhaLoja() ? S.minhaLoja().nome : '') });
+      const base = existente ? JSON.parse(JSON.stringify(existente)) : S.novoPedido({ dia: ui.pedSem ? S.diaKey(S.addDias(inicioSemana(new Date()), 7 * ui.pedSem)) : S.diaKey(new Date()), loja: S.minhaLoja() });
       ui.pedRasc = { ref: id || 'novo', p: base, novos: [], tirar: [] };
     }
     const R = ui.pedRasc, p = R.p;
@@ -710,7 +719,7 @@
     const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
     let html = '<header class="hdr sub"><a class="voltar" href="' + (id ? '#/pedidos/' + id : '#/pedidos') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (id ? 'Editar pedido' : 'Novo pedido') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="campo"><label class="lbl" for="pd-forn">Empresa que vai entregar</label><input id="pd-forn" class="inp" list="pd-forns" value="' + esc(p.fornecedor) + '" placeholder="Ex.: Ceasa, Atacadão, Laticínios X" autocomplete="off"><datalist id="pd-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
-      '<div class="campo"><label class="lbl" for="pd-loja">Loja que recebe</label><select id="pd-loja" class="inp">' + S.lojas().map((l) => '<option' + (S.norm(l.nome) === S.norm(p.loja) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
+      '<div class="campo"><label class="lbl" for="pd-loja">Loja que recebe</label><select id="pd-loja" class="inp">' + S.lojas().filter((l) => S.lojas().length < 2 || S.norm(l.nome) === S.norm(p.loja || S.minhaLoja())).map((l) => '<option' + (S.norm(l.nome) === S.norm(p.loja) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="pd-dia">Dia da entrega</label><input id="pd-dia" type="date" class="inp" value="' + esc(p.dia) + '"></div>' +
       '<div class="campo"><label class="lbl" for="pd-num">Nº do pedido ou da nota (opcional)</label><input id="pd-num" class="inp" value="' + esc(p.numero) + '"></div>' +
       '<div class="campo"><label class="lbl" for="pd-obs">O que vem / observação (opcional)</label><input id="pd-obs" class="inp" value="' + esc(p.obs) + '" placeholder="Ex.: hortifrúti da semana"></div>' +
@@ -859,8 +868,8 @@
   }
   function viewListaTransf() {
     const todas = S.transferencias();
-    const ls = S.lojas(), minha = S.minhaLoja();
-    if (ui.transfLoja == null) ui.transfLoja = (S.matriz() && S.norm(minha) === S.norm(S.matriz().nome)) ? '' : minha;
+    const minha = S.minhaLoja(), ls = S.lojas().filter((l) => S.norm(l.nome) !== S.norm(minha));
+    if (ui.transfLoja == null || S.norm(ui.transfLoja) === S.norm(minha)) ui.transfLoja = '';
     const daLoja = (t, n) => S.norm(t.destino) === S.norm(n) || S.norm(t.origem) === S.norm(n);
     const porData = filtroData(ui.transfData);
     const lista = (ui.transfLoja ? todas.filter((t) => daLoja(t, ui.transfLoja)) : todas).filter(porData);
@@ -1415,8 +1424,9 @@
     if (ui.reqFiltro == null) ui.reqFiltro = '';
     const lista = (ui.reqFiltro ? todas.filter((r) => S.norm(r.lojaNome) === S.norm(ui.reqFiltro)) : todas).filter(filtroData(ui.reqData));
     const abertas = (n) => todas.filter((r) => (r.status === 'aberta' || r.status === 'separando') && (!n || S.norm(r.lojaNome) === S.norm(n))).length;
-    const abas = '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
-      [['', 'Todas']].concat(S.lojas().map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = abertas(v);
+    if (!S.vendoMatriz()) ui.reqFiltro = '';
+    const abas = !S.vendoMatriz() ? '' : '<div class="chips" role="tablist" aria-label="Loja" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' +
+      [['', 'Todas']].concat(S.lojas().filter((l) => S.norm(l.nome) !== S.norm(S.minhaLoja())).map((l) => [l.nome, l.nome])).map(([v, t]) => { const n = abertas(v);
         return '<button class="chip" role="tab" data-a="filtro" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.reqFiltro) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
     const item = (r) => {
       const d = new Date(r.criadoEm), leit = r.modo === 'leitura';

@@ -22,6 +22,7 @@ async def main():
         check('Nenhum pedido' in await pg.inner_text('body'), 'semana vazia')
         check(await pg.locator('.nav a[aria-current=page]:has-text("Pedidos")').count()==1, 'aba Pedidos no menu')
         await pg.screenshot(path='test/shots/pedidos-aba.png')
+        await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(200)  # multiloja: o pedido é da loja em uso
         await pg.click('a[href="#/pedidos/novo"]'); await pg.wait_for_timeout(200)
         await pg.fill('#pd-forn', 'Ceasa Hortifrúti'); await pg.select_option('#pd-loja', 'Casa Forte'); await pg.fill('#pd-num', '4521'); await pg.fill('#pd-obs', 'Verduras')
         await pg.set_input_files('#pd-arq', ['test/fix/romaneio.pdf', 'test/fix/foto.jpg']); await pg.wait_for_timeout(1500)
