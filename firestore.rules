@@ -24,6 +24,9 @@ service cloud.firestore {
       allow write: if admin();
       // qualquer pessoa da equipe pode guardar um código de barras novo no produto (só o campo códigos muda)
       allow update: if ativo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['codigos']);
+      // ao registrar uma produção, quem produziu atualiza o custo da porção (custo, rendimento e histórico)
+      allow update: if ativo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fiscal', 'rendimento', 'custoHist'])
+        && request.resource.data.fiscal.diff(resource.data.get('fiscal', {})).affectedKeys().hasOnly(['custo', 'custoFonte', 'custoEm']);
     }
     match /config/{id} {
       allow read: if ativo();

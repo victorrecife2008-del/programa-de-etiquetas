@@ -792,11 +792,55 @@ const Store = (() => {
     salvarConfig();
   }
   // dados fiscais do produto (NCM, unidade, custo) aprendidos na conferência da nota
-  function salvarFiscalProduto(id, f) {
+  function salvarFiscalProduto(id, f, motivo) {
     const p = mem.produtos.find((x) => x.id === id); if (!p) return;
+    const antes = Number((p.fiscal || {}).custo) || 0;
     p.fiscal = Object.assign({}, p.fiscal || {}, f);
+    const mudou = f.custo != null && Math.abs((Number(f.custo) || 0) - antes) > 0.00005;
+    if (mudou) anotarCusto(p, Number(f.custo) || 0, antes, motivo || f.custoFonte || 'Ajuste manual');
     const { id: _i, ...corpo } = p;
     escrever('produtos/' + id, corpo);
+    if (mudou) recalcularPorcoes(p);
+  }
+  // ===== Custo da porção pela produção =====
+  // Cada produção guarda o custo daquele dia (histórico no lançamento). O produto guarda o rendimento da última
+  // produção (kg do insumo por porção) e o custo dele acompanha o custo atual do insumo; cada troca entra em custoHist.
+  const ehInsumoBruto = (p) => /insumo|bruto|mat[eé]ria/i.test(String(p.categoria || ''));
+  function anotarCusto(p, novo, antes, motivo) {
+    p.custoHist = [{ em: new Date().toISOString(), custo: r4(novo), antes: r4(antes || 0), motivo: String(motivo || '').slice(0, 120), por: perfil ? perfil.nome : '' }].concat(p.custoHist || []).slice(0, 120);
+  }
+  function insumoSugerido(p) {
+    if (!p || ehInsumoBruto(p)) return null;
+    const ign = new Set(['porcao', 'porcoes', 'de', 'da', 'do', 'em', 'com', 'e', 'a', 'o', 'pct', 'kg', 'un']);
+    const pal = norm(p.nome).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !ign.has(w));
+    let melhor = null, nota = 0;
+    produtos().filter(ehInsumoBruto).forEach((i) => {
+      const n = norm(i.nome); const k = pal.filter((w) => n.includes(w)).length;
+      if (k > nota || (k === nota && k > 0 && melhor && i.nome.length < melhor.nome.length)) { melhor = i; nota = k; }
+    });
+    return nota > 0 ? melhor : null;
+  }
+  function insumoDoProduto(p) { const id = p && p.rendimento && p.rendimento.insumoId; return id ? produto(id) : insumoSugerido(p); }
+  // custo de uma produção: qtd (kg ou L do insumo) × custo atual do insumo ÷ porções
+  function custoDaProducao(insumoId, qtd, porcoes) {
+    const ins = insumoId ? produto(insumoId) : null, ck = ins ? Number((ins.fiscal || {}).custo) || 0 : 0;
+    if (!ins || !(ck > 0) || !(qtd > 0) || !(porcoes > 0)) return null;
+    return { insumoId: ins.id, insumoNome: ins.nome, custoKg: r4(ck), qtd, total: Math.round(qtd * ck * 100) / 100, porcao: r4(qtd * ck / porcoes) };
+  }
+  function definirCustoPorcao(p, valor, motivo, extra) {
+    const antes = Number((p.fiscal || {}).custo) || 0;
+    p.fiscal = Object.assign({}, p.fiscal || {}, { custo: valor, custoFonte: 'Produção', custoEm: new Date().toISOString() }, extra || {});
+    if (Math.abs(valor - antes) > 0.00005) anotarCusto(p, valor, antes, motivo);
+    const { id: _i, ...corpo } = p;
+    escrever('produtos/' + p.id, corpo);
+  }
+  // insumo mudou de custo: as porções feitas dele acompanham (rendimento da última produção)
+  function recalcularPorcoes(ins) {
+    const ck = Number((ins.fiscal || {}).custo) || 0; if (!(ck > 0)) return;
+    produtos().filter((p) => p.rendimento && p.rendimento.insumoId === ins.id && p.rendimento.qtdPorPorcao > 0).forEach((p) => {
+      const novo = r4(ck * p.rendimento.qtdPorPorcao);
+      if (Math.abs(novo - (Number((p.fiscal || {}).custo) || 0)) > 0.00005) definirCustoPorcao(p, novo, 'Custo do insumo ' + ins.nome + ' mudou para R$ ' + ck.toFixed(2).replace('.', ','));
+    });
   }
   function tornarMatriz(i) { mem.config.lojas.forEach((l, j) => { l.matriz = j === i; }); salvarConfig(); }
   function excluirLoja(i) { mem.config.lojas.splice(i, 1); if (mem.config.lojas.length && !mem.config.lojas.some((l) => l.matriz)) mem.config.lojas[0].matriz = true; mem.config.unidades = mem.config.lojas.map((x) => x.nome); salvarConfig(); }
@@ -907,6 +951,12 @@ const Store = (() => {
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
       registradoPor: perfil ? perfil.nome : '', loja: minhaLoja()
     });
+    const c = custoDaProducao(r.insumoId, num(r.qtdProd), num(r.porcoes));
+    if (c) {
+      l.custo = Object.assign({ em: l.criadoEm }, c);
+      p.rendimento = { insumoId: c.insumoId, qtdPorPorcao: c.qtd / num(r.porcoes), unidade: r.unidade, lote: l.lote, lancId: l.id, em: l.criadoEm };
+      definirCustoPorcao(p, c.porcao, 'Produção lote ' + l.lote + ': ' + fmtNum(c.qtd) + ' ' + r.unidade + ' de ' + c.insumoNome + ' → ' + num(r.porcoes) + ' porções');
+    }
     mem.lanc.set(l.id, l);
     gravarLanc(l);
     pref.ultimoResp = l.responsavel; salvarPref();
@@ -1106,7 +1156,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, ehInsumoBruto, insumoSugerido, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,

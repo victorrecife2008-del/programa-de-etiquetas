@@ -100,7 +100,7 @@
   }
   function escolherProduto(r, id) {
     const p = S.produto(id); if (!p) return;
-    r.produtoId = id;
+    r.produtoId = id; r.insumoId = undefined;
     r.cons = ['r', 'c', 'a'].find((k) => p.dias[k] > 0) || 'r';
     r.dias = p.dias[r.cons];
     delete r.erros.produto; delete r.erros.cons;
@@ -1944,6 +1944,16 @@
     const doc = S.estoqueRel(l.conferido.loja), ins = doc && doc.itens.find((i) => S.norm(i.nome) === S.norm(l.conferido.insumo));
     return ins && Number(ins.custo) > 0 ? Math.round(Number(ins.custo) * l.conferido.kg / l.conferido.qtdEntra * 100) / 100 : 0;
   }
+  function mostrarHistCusto(p) {
+    if (!p) return;
+    const R2 = (v) => 'R$ ' + Number(v).toFixed(Number(v) < 1 ? 4 : 2).replace('.', ',');
+    const prods = S.lancs().filter((l) => l.produtoId === p.id && l.custo && l.status !== 'cancelado').sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))).slice(0, 30);
+    modal('<h3>Custo de ' + esc(p.nome) + '</h3><p>Atual: <b>' + R2((p.fiscal || {}).custo || 0) + '</b>' + (p.rendimento ? '<br><span class="dica">Rendimento da última produção: ' + S.fmtNum(Math.round(p.rendimento.qtdPorPorcao * 1000)) + (p.rendimento.unidade === 'L' ? ' ml' : ' g') + ' de ' + esc((S.produto(p.rendimento.insumoId) || {}).nome || 'insumo') + ' por porção. O custo acompanha o custo atual do insumo.</span>' : '') + '</p>' +
+      '<div class="lst" style="max-height:55vh;overflow:auto">' +
+      (p.custoHist || []).map((h) => '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1" style="font-size:14px">' + esc(h.motivo || '—') + '</span><span class="t2">' + S.fmtData(new Date(h.em), true) + ' ' + S.fmtHora(new Date(h.em)) + (h.por ? ' · ' + esc(h.por) : '') + '</span></span><span style="white-space:nowrap;text-align:right"><span class="dica">' + (h.antes ? R2(h.antes) : '—') + ' →</span><br><b style="color:' + (h.custo > h.antes ? '#B3261E' : 'var(--green)') + '">' + R2(h.custo) + '</b></span></div>').join('') +
+      (prods.length ? '<div class="dica" style="font-weight:700;margin-top:6px">Custo em cada produção</div>' + prods.map((l) => '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1" style="font-size:14px">Lote ' + esc(l.lote) + ' · ' + S.fmtData(new Date(l.criadoEm), true) + '</span><span class="t2">' + S.fmtNum(l.custo.qtd) + ' ' + esc(l.unidade) + ' de ' + esc(l.custo.insumoNome) + ' a ' + R2(l.custo.custoKg) + ' → ' + l.porcoes + ' porções · total ' + R2(l.custo.total) + '</span></span><b>' + R2(l.custo.porcao) + '</b></div>').join('') : '') +
+      '</div><button class="btn" data-m="ok">Fechar</button>', { ok: fecharModal });
+  }
   VIEWS.custos = () => {
     if (!S.ehAdmin) { setTimeout(() => ir('#/produtos'), 0); return { html: '', semNav: true }; }
     const doc = S.estoqueRel(S.minhaLoja()) || S.estoqueRel((S.matriz() || {}).nome);
@@ -1968,13 +1978,14 @@
       if (l.p.categoria !== cat) { cat = l.p.categoria; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(cat) + '</div>'; }
       const sug = [l.saipos > 0 && Math.abs(l.saipos - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.saipos + '" style="min-height:0;padding:0;font-size:13px">Saipos: ' + R2(l.saipos) + '</button>' : '',
         l.prod > 0 && Math.abs(l.prod - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.prod + '" style="min-height:0;padding:0;font-size:13px">Produção: ' + R2(l.prod) + '</button>' : ''].filter(Boolean).join(' · ');
-      html += '<div class="card linha" style="padding:8px 10px 8px 14px' + (l.custo > 0 ? '' : ';border-left:4px solid var(--warn)') + '"><span class="tx"><span class="t1">' + esc(l.p.nome) + '</span><span class="t2">por ' + esc(l.un) + (sug ? ' · usar ' + sug : '') + '</span></span>' +
+      html += '<div class="card linha" style="padding:8px 10px 8px 14px' + (l.custo > 0 ? '' : ';border-left:4px solid var(--warn)') + '"><span class="tx"><span class="t1">' + esc(l.p.nome) + '</span><span class="t2">por ' + esc(l.un) + (l.p.rendimento && l.p.fiscal && l.p.fiscal.custoFonte === 'Produção' ? ' · pela produção (' + esc((S.produto(l.p.rendimento.insumoId) || {}).nome || 'insumo') + ')' : '') + (sug ? ' · usar ' + sug : '') + ((l.p.custoHist || []).length ? ' · <button class="lnk" data-a="custoHist" data-id="' + l.p.id + '" style="min-height:0;padding:0;font-size:13px">histórico (' + l.p.custoHist.length + ')</button>' : '') + '</span></span>' +
         '<span class="dica" style="margin:0">R$</span><input class="inp" data-custo="' + l.p.id + '" inputmode="decimal" value="' + (l.custo > 0 ? String(l.custo).replace('.', ',') : '') + '" aria-label="Custo de ' + esc(l.p.nome) + '" style="width:96px;text-align:right;font-weight:700"></div>';
     });
     if (!vis.length) html += '<div class="vazio">Nada nesse filtro.</div>';
     html += '</div></div>';
     return { html, semNav: true, acoes: {
       custoSo: (bt) => { ui.custoSo = bt.dataset.v; atualizar(); },
+      custoHist: (bt) => mostrarHistCusto(S.produto(bt.dataset.id)),
       input: (el) => { if (el.id === 'custo-busca') { ui.custoBusca = el.value; atualizar(); } },
       change: (el) => { if (el.dataset.custo) { S.salvarFiscalProduto(el.dataset.custo, { custo: S.num(el.value) || 0 }); const c = el.closest('.card'); if (c) c.style.borderLeft = S.num(el.value) > 0 ? '' : '4px solid var(--warn)'; } },
       custoUsar: (bt) => { S.salvarFiscalProduto(bt.dataset.id, { custo: Number(bt.dataset.v) }); toast('Custo atualizado.'); atualizar(); },
@@ -2835,6 +2846,13 @@
       '<div class="seg" style="grid-template-columns:1fr 1fr;flex:none;width:92px" role="group" aria-label="Unidade">' + S.UNIDADES_PESO.map((u) => '<button data-a="un" data-v="' + u + '" aria-pressed="' + (R.unidade === u) + '" style="height:40px">' + u + '</button>').join('') + '</div></div>' + err('qtdProd') + '</div>' +
       '<div class="campo"><label class="lbl" for="porcoes">Porções produzidas <span class="req">*</span></label><input id="porcoes" class="inp' + (e.porcoes ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoes) + '" placeholder="Ex.: 20" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoes') + '</div></div>' +
       '<div class="dica" id="rend" style="margin-top:-4px">' + (rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.') + '</div>';
+    if (p && !S.ehInsumoBruto(p)) {
+      if (R.insumoId === undefined) { const i0 = S.insumoDoProduto(p); R.insumoId = i0 ? i0.id : ''; }
+      const ins = S.produtos().filter(S.ehInsumoBruto).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      html += '<div class="campo"><label class="lbl" for="insumo">Insumo bruto usado (para o custo da porção)</label><select id="insumo" class="inp"><option value="">— Não calcular o custo —</option>' +
+        ins.map((i) => '<option value="' + i.id + '"' + (R.insumoId === i.id ? ' selected' : '') + '>' + esc(i.nome) + (Number((i.fiscal || {}).custo) > 0 ? ' · R$ ' + Number(i.fiscal.custo).toFixed(2).replace('.', ',') + '/' + esc(R.unidade) : ' · sem custo') + '</option>').join('') + '</select>' +
+        '<div class="dica" id="custo-porc" style="margin-top:4px">' + custoPorcHtml() + '</div></div>';
+    }
     html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta <span class="req">*</span></label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric" value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
       '<div id="sug-etq">' + sugestaoEtq() + '</div></div>';
     html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">Quantas vão sair na impressora</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><input class="v" id="etq-n" type="text" inputmode="numeric" aria-label="Quantidade de etiquetas" value="' + R.etiquetas + '" style="width:52px;min-width:0;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);color:inherit;font-family:inherit"><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
@@ -2861,6 +2879,7 @@
         padrao: () => { R.dias = padrao; atualizar(); },
         agora: () => { const n = new Date(); R.manipulacao = n.toISOString(); atualizar(); },
         un: (b) => { R.unidade = b.dataset.v; delete e.qtdProd; atualizar(); },
+        change: (el) => { if (el.id === 'insumo') { R.insumoId = el.value; atualizarRendimento(); } },
         usarSug: (b) => { R.etiquetas = Number(b.dataset.n); delete R.erros.etiquetas; atualizar(); },
         etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
@@ -2904,7 +2923,16 @@
     if (n === R.etiquetas) return '<span class="dica">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' ✓</span>';
     return '<button class="lnk" data-a="usarSug" data-n="' + n + '" style="padding:4px 0;min-height:0">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' · usar ' + n + '</button>';
   }
+  function custoPorcHtml() {
+    const R = rascunho; if (!R || !R.insumoId) return 'Sem insumo escolhido, o custo da porção não é calculado.';
+    const c = S.custoDaProducao(R.insumoId, S.num(R.qtdProd), S.num(R.porcoes)), i = S.produto(R.insumoId);
+    if (!i || !(Number((i.fiscal || {}).custo) > 0)) return 'Este insumo está sem custo. Cadastre em Produtos › Custo dos produtos.';
+    if (!c) return 'Preencha o peso e as porções para ver o custo da porção.';
+    const R2 = (v) => 'R$ ' + v.toFixed(2).replace('.', ',');
+    return S.fmtNum(c.qtd) + ' ' + esc(R.unidade) + ' × ' + R2(c.custoKg) + ' = ' + R2(c.total) + ' ÷ ' + S.num(R.porcoes) + ' → <b>' + R2(c.porcao) + ' por porção</b>';
+  }
   function atualizarRendimento() {
+    { const cp = $('#custo-porc'); if (cp) cp.innerHTML = custoPorcHtml(); }
     const R = rascunho, el = $('#rend'); if (!R || !el) return;
     const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
     el.innerHTML = rend ? 'Rendimento: <b>' + esc(rend) + '</b> · vai para o relatório do dia' : 'O peso e as porções vão para o relatório do dia.';
@@ -3499,7 +3527,7 @@
         const reimp = l.reimpressoes.reduce((s, x) => s + x.n, 0);
         html += '<button class="lst-item' + (c ? ' cancelado' : '') + '" data-a="lanc" data-id="' + l.id + '"><span style="font-size:13px;font-weight:600;color:var(--quiet);min-width:40px">' + S.fmtHora(new Date(l.manipulacao)) + '</span>' +
           '<span class="tx" style="flex:1;display:flex;flex-direction:column;min-width:0"><span class="t1" style="font-size:15px;font-weight:600">' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</span>' +
-          '<span class="dica">' + S.CONS[l.cons].nome + ' · ' + esc(l.lote) + ' · ' + esc(l.responsavel) + (l.padrao ? '' : ' · prazo personalizado') + '</span></span>' +
+          '<span class="dica">' + S.CONS[l.cons].nome + ' · ' + esc(l.lote) + ' · ' + esc(l.responsavel) + (l.padrao ? '' : ' · prazo personalizado') + (l.custo && l.custo.porcao ? ' · R$ ' + Number(l.custo.porcao).toFixed(2).replace('.', ',') + '/porção' : '') + '</span></span>' +
           '<span style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:16px">' + S.fmtNum(l.qtdProd) + ' ' + esc(l.unidade) + '</b><span class="dica">' + (l.porcoes ? plural(l.porcoes, 'porção', 'porções') + ' · ' : '') + l.etiquetas + ' etiq.' + (reimp ? ' +' + reimp + ' reimp.' : '') + '</span></span></button>';
       });
     } else {
