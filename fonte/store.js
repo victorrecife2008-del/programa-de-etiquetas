@@ -531,6 +531,49 @@ const Store = (() => {
     salvarEstoqueRel(loja, doc);
     return true;
   }
+  // ----- Inventário: rascunho compartilhado (vários aparelhos contam juntos) e, ao finalizar, ajuste automático -----
+  function iniciarInventario(loja) {
+    const doc = docEstoque(loja);
+    if (doc.inventario) return doc.inventario;
+    doc.inventario = { id: uid(), iniciadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', contas: {} };
+    salvarEstoqueRel(loja, doc);
+    return doc.inventario;
+  }
+  // valor: número ou null (apaga a contagem do item)
+  function contarInventario(loja, itemId, valor) {
+    const doc = docEstoque(loja); if (!doc.inventario) return false;
+    if (valor == null || valor === '') delete doc.inventario.contas[itemId];
+    else doc.inventario.contas[itemId] = { q: r4(valor), por: perfil ? perfil.nome : '', em: new Date().toISOString() };
+    doc.inventario.atualizadoEm = new Date().toISOString();
+    salvarEstoqueRel(loja, doc);
+    return true;
+  }
+  function cancelarInventario(loja) { const doc = docEstoque(loja); delete doc.inventario; salvarEstoqueRel(loja, doc); }
+  // Diferenças do inventário (sem gravar): [{ item, sistema, contado, dif, valor }]
+  function diferencasInventario(loja, zerarNaoContados) {
+    const doc = estoqueRel(loja); if (!doc || !doc.inventario) return [];
+    const c = doc.inventario.contas || {};
+    return doc.itens.filter((it) => c[it.id] != null || (zerarNaoContados && it.controla !== false)).map((it) => {
+      const sistema = Number(it.atual) || 0, contado = c[it.id] != null ? Number(c[it.id].q) : 0, dif = r4(contado - sistema);
+      return { item: it, sistema, contado, dif, valor: Math.round(dif * (Number(it.custo) || 0) * 100) / 100, naoContado: c[it.id] == null };
+    });
+  }
+  function finalizarInventario(loja, zerarNaoContados) {
+    const difs = diferencasInventario(loja, zerarNaoContados); const doc = docEstoque(loja); if (!doc.inventario) return null;
+    const agora = new Date().toISOString(), inv = doc.inventario;
+    difs.forEach((d) => {
+      const it = doc.itens.find((x) => x.id === d.item.id); if (!it) return;
+      it.atual = d.contado; it.contadoEm = agora; it.contadoPor = perfil ? perfil.nome : '';
+      if (d.dif) registrarMov(doc, it, 'ajuste', d.dif, 'Inventário', d.naoContado ? 'não contado (zerado)' : '');
+    });
+    const resumo = { id: inv.id, iniciadoEm: inv.iniciadoEm, iniciadoPor: inv.por, finalizadoEm: agora, por: perfil ? perfil.nome : '', contados: difs.filter((d) => !d.naoContado).length, zerados: difs.filter((d) => d.naoContado).length,
+      comDiferenca: difs.filter((d) => d.dif).length, valorDif: Math.round(difs.reduce((a, d) => a + d.valor, 0) * 100) / 100,
+      itens: difs.map((d) => ({ id: d.item.id, nome: d.item.nome, grupo: d.item.grupo || '', unidade: d.item.unidade || '', sistema: d.sistema, contado: d.contado, dif: d.dif, custo: Number(d.item.custo) || 0, valor: d.valor })) };
+    doc.inventarios = [resumo].concat(doc.inventarios || []).slice(0, 12);
+    delete doc.inventario;
+    salvarEstoqueRel(loja, doc);
+    return resumo;
+  }
   // Contagem geral: { itemId: quantidade contada }
   function contagemEstoque(nome, contas) {
     const atual = estoqueRel(nome); if (!atual) return 0;
@@ -867,7 +910,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

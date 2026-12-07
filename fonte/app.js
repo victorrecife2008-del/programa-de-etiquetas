@@ -1445,6 +1445,7 @@
   // ===== Estoque da loja (relatório de movimentações da Saipos + contagem) =====
   VIEWS.estoque = (rt) => {
     if (rt && rt.arg === 'contagem') return viewContagem();
+    if (rt && rt.arg === 'inventario') return viewInventario(rt.q.get('etapa'), rt.q.get('ver'));
     if (rt && rt.arg === 'movs') return viewMovsEstoque();
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
     if (ui.estBusca == null) ui.estBusca = '';
@@ -1465,7 +1466,7 @@
     if (doc) {
       const semCont = itens.filter((i) => !i.contadoEm).length, neg = itens.filter((i) => Number(i.atual) < 0).length, abx = itens.filter(abaixo).length;
       if (semCont) html += '<div class="aviso warn"><b>' + plural(semCont, 'item ainda sem contagem', 'itens ainda sem contagem') + '.</b> O relatório só traz entradas e saídas; para o saldo ficar certo, conte o item uma vez (toque nele) e daí em diante o app soma as movimentações.</div>';
-      html += '<a class="btn sec2" href="#/estoque/contagem">Fazer contagem (vários itens de uma vez)</a>';
+      html += '<a class="btn sec2" href="#/estoque/inventario">' + (doc.inventario ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + itens.length + ' contados' : 'Inventário (contar e ajustar tudo)') + '</a>';
       const chip = (v, t) => '<button class="chip" data-a="estF" data-v="' + v + '" aria-pressed="' + (ui.estFiltro === v) + '" style="white-space:nowrap">' + t + '</button>';
       html += '<input class="inp" id="est-busca" placeholder="Buscar ingrediente ou grupo" value="' + esc(ui.estBusca) + '">' +
         '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todos · ' + itens.length) + chip('abaixo', 'Abaixo do mínimo · ' + abx) + chip('semcont', 'Sem contagem · ' + semCont) + (neg ? chip('neg', 'Negativos · ' + neg) : '') + '</div></div>';
@@ -1590,6 +1591,99 @@
         if (r === 'ok') toast('Planilha salva.');
       }
     } };
+  }
+
+  // ===== Inventário: contar (vários aparelhos juntos), revisar as diferenças e ajustar o estoque =====
+  const reaisInv = (v) => (v < 0 ? '−' : '') + 'R$ ' + Math.abs(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  function viewInventario(etapa, ver) {
+    const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
+    const voltar = (h) => '<header class="hdr sub"><a class="voltar" href="' + h + '" aria-label="Voltar">' + I.voltar + '</a><h1>Inventário · ' + esc(loja) + '</h1></header>';
+    if (!doc) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
+    const inv = doc.inventario;
+    // relatório de um inventário já finalizado
+    if (ver) {
+      const r = (doc.inventarios || []).find((x) => x.id === ver);
+      if (!r) { setTimeout(() => ir('#/estoque/inventario'), 0); return { html: '', semNav: true }; }
+      const d = new Date(r.finalizadoEm), dif = r.itens.filter((i) => i.dif).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor) || Math.abs(b.dif) - Math.abs(a.dif));
+      let html = voltar('#/estoque/inventario') + '<div class="sec"><div class="card linha"><span class="tx"><span class="t1">Finalizado em ' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="t2">' + esc(r.por || '') + ' · ' + plural(r.contados, 'item contado', 'itens contados') + (r.zerados ? ' · ' + r.zerados + ' zerados' : '') + ' · ' + plural(r.comDiferenca, 'com diferença', 'com diferença') + '</span></span><b style="color:' + (r.valorDif < 0 ? '#B3261E' : 'inherit') + '">' + reaisInv(r.valorDif) + '</b></div>' +
+        '<button class="btn sec2 peq" data-a="invPlan">' + I.pdf + 'Baixar planilha do inventário</button></div><div class="sec" style="padding-top:0"><div class="lst">' +
+        (dif.length ? dif.map((i) => '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">sistema ' + fmtQ(i.sistema, i.unidade) + ' → contado ' + fmtQ(i.contado, i.unidade) + (i.valor ? ' · ' + reaisInv(i.valor) : '') + '</span></span><b style="color:' + (i.dif < 0 ? '#B3261E' : 'var(--green)') + ';white-space:nowrap">' + (i.dif > 0 ? '+' : '−') + fmtQ(Math.abs(i.dif), i.unidade) + '</b></div>').join('') : '<div class="vazio">Nenhuma diferença: o estoque bateu.</div>') + '</div></div>';
+      return { html, semNav: true, acoes: { invPlan: () => planilhaInventario(loja, r) } };
+    }
+    // sem inventário aberto: começar + histórico
+    if (!inv) {
+      let html = voltar('#/estoque') + '<div class="sec"><p class="dica" style="margin:0">Conte o que tem de cada item. Vários celulares podem contar ao mesmo tempo. No fim você revisa as diferenças e o app <b>ajusta o estoque sozinho</b>.</p>' +
+        '<button class="btn" data-a="invIniciar">Iniciar inventário</button></div>';
+      const hist = doc.inventarios || [];
+      if (hist.length) html += '<div class="sec-t"><h2>Inventários anteriores</h2></div><div class="sec"><div class="lst">' + hist.map((r) => { const d = new Date(r.finalizadoEm);
+        return '<a class="lst-item" href="#/estoque/inventario?ver=' + esc(r.id) + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="dica" style="margin:0">' + esc(r.por || '') + ' · ' + plural(r.contados, 'item', 'itens') + ' · ' + r.comDiferenca + ' com diferença</span></span><b style="color:' + (r.valorDif < 0 ? '#B3261E' : 'inherit') + '">' + reaisInv(r.valorDif) + '</b>' + I.seta + '</a>'; }).join('') + '</div></div>';
+      return { html, semNav: true, acoes: { invIniciar: () => { S.iniciarInventario(loja); atualizar(); } } };
+    }
+    const contas = inv.contas || {};
+    // revisão das diferenças antes de ajustar
+    if (etapa === 'revisar') {
+      if (ui.invZerar == null) ui.invZerar = false;
+      const difs = S.diferencasInventario(loja, ui.invZerar), com = difs.filter((d) => d.dif).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor) || Math.abs(b.dif) - Math.abs(a.dif));
+      const naoCont = doc.itens.filter((i) => contas[i.id] == null && i.controla !== false).length, total = difs.reduce((a, d) => a + d.valor, 0);
+      let html = voltar('#/estoque/inventario') + '<div class="sec">' +
+        '<div class="grid3"><div class="stat"><b>' + Object.keys(contas).length + '</b><span>contados</span></div><div class="stat"><b>' + com.length + '</b><span>com diferença</span></div><div class="stat"><b style="font-size:16px;color:' + (total < 0 ? '#B3261E' : 'inherit') + '">' + reaisInv(total) + '</b><span>valor da diferença</span></div></div>' +
+        (naoCont ? '<label class="card linha" style="cursor:pointer"><input type="checkbox" data-a="invZerar"' + (ui.invZerar ? ' checked' : '') + ' style="width:22px;height:22px;accent-color:var(--green)"><span class="tx"><span class="t1">Zerar os ' + naoCont + ' itens não contados</span><span class="t2">Marque se o que não foi contado acabou. Deixando desmarcado, eles não mudam.</span></span></label>' : '') +
+        '</div><div class="sec" style="padding-top:0"><div class="lst">' +
+        (com.length ? com.map((d) => '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1">' + esc(d.item.nome) + (d.naoContado ? ' <span class="tag">zerar</span>' : '') + '</span><span class="t2">sistema ' + fmtQ(d.sistema, d.item.unidade) + ' → contado ' + fmtQ(d.contado, d.item.unidade) + (d.valor ? ' · ' + reaisInv(d.valor) : '') + '</span></span><b style="color:' + (d.dif < 0 ? '#B3261E' : 'var(--green)') + ';white-space:nowrap">' + (d.dif > 0 ? '+' : '−') + fmtQ(Math.abs(d.dif), d.item.unidade) + '</b></div>').join('') : '<div class="vazio">Nenhuma diferença: o estoque bateu com a contagem.</div>') +
+        '</div></div><div class="rodape-fixo"><button class="btn" data-a="invFinalizar"' + (difs.length ? '' : ' disabled') + '>Finalizar e ajustar o estoque</button></div>';
+      return { html, semNav: true, acoes: {
+        change: (el) => { if (el.dataset.a === 'invZerar') { ui.invZerar = el.checked; atualizar(); } },
+        invFinalizar: () => modal('<h3>Finalizar o inventário?</h3><p>' + plural(com.length, 'item vai ser ajustado', 'itens vão ser ajustados') + ' para a quantidade contada' + (ui.invZerar && naoCont ? ' e ' + naoCont + ' não contados vão ficar zerados' : '') + '. Fica registrado como ajuste "Inventário" e dá para ver depois.</p><button class="btn" data-m="sim">Ajustar o estoque</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+          nao: fecharModal,
+          sim: () => { const r = S.finalizarInventario(loja, ui.invZerar); ui.invZerar = false; ui.invBusca = ''; fecharModal(); toast('Inventário finalizado: ' + plural(r.comDiferenca, 'ajuste', 'ajustes') + '.'); ir('#/estoque/inventario?ver=' + r.id); }
+        })
+      } };
+    }
+    // contando
+    if (ui.invBusca == null) ui.invBusca = '';
+    if (ui.invVer == null) ui.invVer = false;
+    if (ui.invSo == null) ui.invSo = '';
+    const b = S.norm(ui.invBusca);
+    const itens = doc.itens.filter((i) => (!b || S.norm(i.nome).includes(b) || S.norm(i.grupo).includes(b)) && (ui.invSo === 'falta' ? contas[i.id] == null : ui.invSo === 'feitos' ? contas[i.id] != null : true));
+    const n = Object.keys(contas).length, d0 = new Date(inv.iniciadoEm);
+    const chip = (v, t) => '<button class="chip" data-a="invSo" data-v="' + v + '" aria-pressed="' + (ui.invSo === v) + '" style="white-space:nowrap">' + t + '</button>';
+    let html = voltar('#/estoque') + '<div class="sec">' +
+      '<div class="card linha"><span class="tx"><span class="t1" id="inv-prog">' + n + ' de ' + doc.itens.length + ' itens contados</span><span class="t2">Começou ' + S.fmtData(d0, true) + ' ' + S.fmtHora(d0) + (inv.por ? ' · ' + esc(inv.por) : '') + ' · salva sozinho</span></span></div>' +
+      '<div style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div id="inv-bar" style="height:100%;width:' + Math.round(n / Math.max(1, doc.itens.length) * 100) + '%;background:var(--green)"></div></div>' +
+      '<input class="inp" id="inv-busca" placeholder="Buscar ingrediente ou grupo" value="' + esc(ui.invBusca) + '">' +
+      '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todos') + chip('falta', 'Faltam · ' + (doc.itens.length - n)) + chip('feitos', 'Contados · ' + n) + '</div>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--quiet)"><input type="checkbox" data-a="invVer"' + (ui.invVer ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--green)">Mostrar o saldo do sistema (melhor contar sem olhar)</label></div><div class="sec" style="padding-top:0"><div class="lst">';
+    let grupo = null;
+    itens.forEach((i) => {
+      if (i.grupo !== grupo) { grupo = i.grupo; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(grupo || 'Sem grupo') + '</div>'; }
+      const c = contas[i.id];
+      html += '<div class="card linha" style="padding:8px 10px 8px 14px' + (c ? ';border-color:var(--green)' : '') + '"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + (ui.invVer ? 'sistema: ' + fmtQ(i.atual, i.unidade) : esc(String(i.unidade || '').toLowerCase())) + (c && c.por ? ' · ✓ ' + esc(c.por) : '') + '</span></span>' +
+        '<input class="inp" data-inv="' + esc(i.id) + '" inputmode="decimal" value="' + (c ? esc(String(c.q).replace('.', ',')) : '') + '" aria-label="Contado de ' + esc(i.nome) + '" style="width:88px;text-align:right;font-weight:700"><span class="dica" style="min-width:24px">' + esc(String(i.unidade || '').toLowerCase()) + '</span></div>';
+    });
+    if (!itens.length) html += '<div class="vazio">Nada nesse filtro.</div>';
+    html += '<button class="lnk perigo" data-a="invCancelar" style="margin-top:12px">Cancelar este inventário</button></div></div>' +
+      '<div class="rodape-fixo"><a class="btn" href="#/estoque/inventario?etapa=revisar"' + (n ? '' : ' aria-disabled="true" style="opacity:.5;pointer-events:none"') + '>Revisar diferenças e finalizar</a></div>';
+    return { html, semNav: true, acoes: {
+      invSo: (bt) => { ui.invSo = bt.dataset.v; atualizar(); },
+      input: (el) => { if (el.id === 'inv-busca') { ui.invBusca = el.value; atualizar(); } },
+      change: (el) => {
+        if (el.dataset.a === 'invVer') { ui.invVer = el.checked; atualizar(); return; }
+        if (el.dataset.inv) { // grava sem redesenhar a tela, para não perder o campo que a pessoa já tocou
+          const v = el.value.trim(); S.contarInventario(loja, el.dataset.inv, v === '' ? null : S.num(v));
+          const card = el.closest('.card'); if (card) card.style.borderColor = v === '' ? '' : 'var(--green)';
+          const d2 = S.estoqueRel(loja), k = Object.keys((d2.inventario || {}).contas || {}).length;
+          const pr = $('#inv-prog'), br = $('#inv-bar'); if (pr) pr.textContent = k + ' de ' + d2.itens.length + ' itens contados'; if (br) br.style.width = Math.round(k / Math.max(1, d2.itens.length) * 100) + '%';
+          const fim = $('.rodape-fixo .btn'); if (fim) { fim.style.opacity = k ? '' : '.5'; fim.style.pointerEvents = k ? '' : 'none'; }
+        }
+      },
+      invCancelar: () => modal('<h3>Cancelar o inventário?</h3><p>As contagens feitas até agora são descartadas e o estoque não muda.</p><button class="btn perigo" data-m="sim">Cancelar inventário</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.cancelarInventario(loja); fecharModal(); ui.invBusca = ''; toast('Inventário cancelado.'); ir('#/estoque'); } })
+    } };
+  }
+  async function planilhaInventario(loja, r) {
+    const q = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"', n = (x) => String(Number(x) || 0).replace('.', ',');
+    const rows = [['Loja', 'Item', 'Grupo', 'Unidade', 'Sistema', 'Contado', 'Diferença', 'Custo unit. (R$)', 'Valor da diferença (R$)']].concat(r.itens.map((i) => [loja, i.nome, i.grupo, i.unidade, n(i.sistema), n(i.contado), n(i.dif), n(i.custo), n(i.valor)]));
+    const res = await salvarArquivo('inventario-' + nomeArquivo(loja) + '-' + S.diaKey(new Date(r.finalizadoEm)) + '.csv', '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n'));
+    if (res === 'ok') toast('Planilha salva.');
   }
 
   // Contagem geral: digita o que contou em cada item e salva tudo de uma vez
@@ -3334,6 +3428,8 @@
     if (!carregado) return;
     const v = rota().nome;
     if (['inicio', 'produtos', 'relatorio', 'ajustes'].includes(v) || motivo === 'erro') { atualizar(); return; }
+    // estoque/inventário: mostra o que outros aparelhos lançaram, mas não enquanto a pessoa digita
+    if (v === 'estoque' && !document.querySelector('.modal-fundo') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) { atualizar(); return; }
     // tela da transferência: atualiza sozinha quando o robô responde sobre a nota fiscal
     if (v === 'transf' && rota().arg) {
       const t = S.transferencia(rota().arg), sig = t && t.nfe ? t.nfe.status + '|' + (t.nfe.atualizadoEm || '') + '|' + (t.nfe.mensagem || '') : '';
