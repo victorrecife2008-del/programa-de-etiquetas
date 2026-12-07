@@ -236,6 +236,7 @@ const Store = (() => {
       if (cnpjCompletado) { cnpjCompletado = false; if (!s.metadata.fromCache && (!perfil || perfil.papel === 'admin' || perfil.dono)) { try { salvarConfig(); } catch (e) { /* sem permissão: fica só na tela */ } } }
       if (!s.metadata.fromCache || aceitaCache) { chegou.config = true; if (avisoNuvem.startsWith('Os dados')) avisoNuvem = ''; }
       if (!assinado) { assinado = true; assinarDados(); }
+      if (ehAdm() && perfil && modo === 'nuvem') setTimeout(aplicarLoteCodigos, 4000);
       if (ehAdm() && perfil && !mapeando) {
         const falta = mem.config.lojas.filter((l) => ((mem.config.saipos || {}).lojas || {})[idEstoqueRel(l.nome)] !== l.nome);
         if (falta.length) { mapeando = true; const up = {}; falta.forEach((l) => { up['saipos.lojas.' + idEstoqueRel(l.nome)] = l.nome; }); rdb.doc('config/app').update(up).catch(() => {}).then(() => { mapeando = false; }); }
@@ -933,6 +934,41 @@ const Store = (() => {
     l.conferido = Object.assign({}, l.conferido, { desfeito: true, desfeitoEm: new Date().toISOString() });
     gravarLanc(l);
     return true;
+  }
+  // ----- Lote de códigos de barras enviado pelo dono (07/12/2026): produtos só com código de barras, sem etiqueta -----
+  const LOTE_COD_ID = 'codigos-2026-12-07';
+  const LOTE_COD = [['pote descartavel 140ml','7898505142201'],['bobina p','7898415551636'],['bobina m','7898505725626'],['bobina g','7898505725633'],
+    ['saco de porcionamento','7898789440239'],['luva','7898941898083'],['touca','7898530921086'],['ovos','7898904935060'],['gordura vegetal','0619205634646'],['margarina','7898914796347'],
+    ['azeite','5601855106074'],['fermento saf','3267793000007'],['manteiga de garrafa','7898925731030'],['caldo de galinha','7891000120163'],['caldo de camarao','7891150087262'],['fondor','7891000085431'],
+    ['chocolate granulado','7898926235551'],['milho','7898902299058'],['acucar','7896725200916'],['sal','7896110100043'],['oleo','7898994861768'],['forneavel','7897077836952'],
+    ['gergelim','7898665810163'],['oregano','93326'],['caixa de leite','7898945133203'],['ketchup','67891150102561'],['maionese','67891150057588'],['fuba','7896035950310'],
+    ['guarana 1l','7891991015868'],['coca cola lata','7894900010015'],['guarana lata','7891991000826'],['guarana lata zero','7891991000727'],['coca cola lata zero','7894900700015'],
+    ['h2o','7892840823986'],['agua sem gas','7896445490086'],['heineken','78936683'],['suco','7898942775307'],['corona','7891149108718'],['coca cola 1l zero','7894900701715'],
+    ['coca cola 1l','7894900027044'],['catupiry','0618341570726'],['cream cheese','7898943148353'],['ervilha','7899055823602'],['detergente','7898031170327'],
+    ['agua sanitaria','7896013100461'],['sabao em po','7898031174660'],['alcool','7896454300031'],['bombril','7896090100101'],['esponja','7896013107361']];
+  const tokNome = (x) => norm(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ');
+  function produtoPorTermo(termo) {
+    const tk = tokNome(termo);
+    const c = produtos().map((p) => ({ p, t: tokNome(p.nome) })).filter((x) => tk.every((w) => x.t.includes(w) || x.t.some((y) => y.startsWith(w) && w.length >= 4)));
+    c.sort((a, b) => a.t.length - b.t.length);
+    return c.length ? c[0].p : null;
+  }
+  let loteRodando = false;
+  function aplicarLoteCodigos() {
+    if (loteRodando || (mem.config.lotes || []).includes(LOTE_COD_ID) || !mem.produtos.length) return;
+    loteRodando = true;
+    const feitos = [], faltou = [];
+    LOTE_COD.forEach(([termo, cod]) => {
+      const p = produtoPorTermo(termo); if (!p) { faltou.push(termo + ' ' + cod); return; }
+      const outro = mem.produtos.find((x) => x.id !== p.id && (x.codigos || []).includes(cod));
+      if (outro) { outro.codigos = outro.codigos.filter((c) => c !== cod); const { id: i2, ...c2 } = outro; escrever('produtos/' + outro.id, c2); } // o código era de outro produto por engano
+      if (!(p.codigos || []).includes(cod)) p.codigos = (p.codigos || []).concat(cod);
+      p.semEtiqueta = true;
+      const { id: _i, ...corpo } = p; escrever('produtos/' + p.id, corpo);
+      feitos.push(p.nome + ' ' + cod);
+    });
+    rdb.doc('config/app').update({ lotes: (mem.config.lotes || []).concat(LOTE_COD_ID), loteCodigos: { em: new Date().toISOString(), feitos: feitos.length, faltou } }).catch(() => {}).then(() => { loteRodando = false; });
+    mem.config.lotes = (mem.config.lotes || []).concat(LOTE_COD_ID);
   }
   // guarda mais um código de barras no produto (muda só o campo códigos; qualquer pessoa da equipe pode)
   function adicionarCodigo(id, codigo) {
