@@ -810,13 +810,9 @@
       }
     } };
   }
-  function botaoNotasEntrada() {
-    const ns = S.notasEntrada(), novas = ns.filter((n) => (n.status || 'nova') === 'nova' && n.situacao !== 'cancelada').length;
-    return '<a class="btn sec2" href="#/notas">' + I.pdf + 'Notas fiscais de entrada' + (novas ? ' · <b style="color:var(--warn)">' + novas + ' para lançar</b>' : '') + '</a>';
-  }
   function abasPedidos(at) {
     const nConf = S.pedidos().filter(pedRecebido).length, nRec = S.pedidos().filter((p) => !pedRecebido(p)).length;
-    return botaoNotasEntrada() + '<div class="seg" style="grid-template-columns:1fr 1fr" role="tablist" aria-label="Pedidos">' +
+    return '<div class="seg" style="grid-template-columns:1fr 1fr" role="tablist" aria-label="Pedidos">' +
       '<button role="tab" data-a="pedAba" data-v="rec" aria-pressed="' + (at === 'rec') + '">A receber' + (nRec ? ' · ' + nRec : '') + '</button>' +
       '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button></div>';
   }
@@ -930,90 +926,6 @@
       wpp: () => window.open('https://wa.me/?text=' + encodeURIComponent('Entrega ' + p.fornecedor + ' · ' + p.loja + ' · ' + fmtDia(p.dia) + (p.numero ? ' · nº ' + p.numero : '') + '\n' + (ok ? (p.status === 'problema' ? 'Recebido com problema' : 'Recebido') + ' por ' + p.recebidoPor + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '') : 'Aguardando entrega')), '_blank', 'noopener'),
       apagar: () => modal('<h3>Apagar o pedido de ' + esc(p.fornecedor) + '?</h3><p>O romaneio anexado também será apagado.</p><button class="btn" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>',
         { sim: () => { S.excluirPedido(p.id); fecharModal(); toast('Pedido apagado.'); ir('#/pedidos'); }, nao: fecharModal })
-    } };
-  }
-  // ===== Notas fiscais de entrada (DDA de notas): chegam sozinhas pela Focus NFe; confere e lança no estoque =====
-  const R$ = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  const ST_NE = { nova: ['Para lançar', 'var(--warn)'], lancada: ['Lançada no estoque', 'var(--green)'], ignorada: ['Ignorada', 'var(--quiet)'] };
-  VIEWS.notas = (r) => (r.arg ? viewNotaEntrada(r.arg) : viewNotasEntrada());
-  function viewNotasEntrada() {
-    if (!ui.neAba) ui.neAba = 'nova';
-    const todas = S.notasEntrada(), st = S.statusNfeEntrada() || {}, hoje = S.diaKey(new Date());
-    const de = (k) => todas.filter((n) => (n.status || 'nova') === k);
-    const lista = de(ui.neAba);
-    const vencs = [].concat(...todas.filter((n) => n.situacao !== 'cancelada').map((n) => (n.duplicatas || []).map((d) => Object.assign({ n }, d)))).filter((d) => d.vencimento >= hoje).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-    const prox7 = vencs.filter((d) => d.vencimento <= S.diaKey(S.addDias(new Date(), 7)));
-    const erros = Object.values(st.porCnpj || {}).filter((x) => !x.ok);
-    let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" aria-label="Voltar">' + I.voltar + '</a><h1>Notas de entrada</h1></header><div class="sec">' +
-      '<p class="dica" style="margin:0">As NF-e emitidas contra o CNPJ das lojas chegam sozinhas (Focus NFe). Confira e toque em <b>Lançar</b>: os itens entram no estoque e o custo dos produtos é atualizado.</p>' +
-      '<div class="card linha"><span class="tx"><span class="t1">' + (st.ultimaBusca ? 'Última busca: ' + S.fmtData(new Date(st.ultimaBusca), true) + ' ' + S.fmtHora(new Date(st.ultimaBusca)) : 'Ainda não buscou') + '</span><span class="t2">' + (st.pedidoEm && (!st.ultimaBusca || st.pedidoEm > st.ultimaBusca) ? 'Busca pedida: o robô procura em até 1 minuto…' : 'Busca automática a cada 30 minutos') + '</span></span>' +
-      (S.ehAdmin ? '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="neBuscar">Buscar agora</button>' : '') + '</div>' +
-      (erros.length ? '<div class="aviso warn">' + erros.map((x) => '<b>' + esc(x.loja) + '</b>: ' + esc(x.msg)).join('<br>') + '</div>' : '') +
-      (S.ehAdmin ? '<label class="card linha"><span class="tx"><span class="t1">Registrar a ciência na SEFAZ</span><span class="t2">' + (((S.config().nfeEntrada || {}).ciencia) ? 'Ligado: o robô registra a "Ciência da operação" em cada nota nova para a SEFAZ liberar os itens e os vencimentos.' : 'Desligado: só chega o resumo (fornecedor, valor, data). Para vir os itens, ligue.') + '</span></span><input type="checkbox" data-a="neCiencia" style="width:24px;height:24px;accent-color:var(--green)"' + (((S.config().nfeEntrada || {}).ciencia) ? ' checked' : '') + '></label>' : '') +
-      (prox7.length ? '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:4px"><b>Vencimentos dos próximos 7 dias · ' + R$(prox7.reduce((a, d) => a + d.valor, 0)) + '</b>' + prox7.slice(0, 8).map((d) => '<span class="dica" style="margin:0">' + (d.vencimento === hoje ? '<b style="color:#B3261E">hoje</b>' : S.fmtData(S.deKey(d.vencimento), true).slice(0, 5)) + ' · ' + esc(d.n.emitente) + ' · ' + R$(d.valor) + '</span>').join('') + '</div>' : '') +
-      '<div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="tablist"><button data-a="neAba" data-v="nova" aria-pressed="' + (ui.neAba === 'nova') + '">Para lançar · ' + de('nova').length + '</button><button data-a="neAba" data-v="lancada" aria-pressed="' + (ui.neAba === 'lancada') + '">Lançadas · ' + de('lancada').length + '</button><button data-a="neAba" data-v="ignorada" aria-pressed="' + (ui.neAba === 'ignorada') + '">Ignoradas</button></div></div><div class="sec" style="padding-top:0"><div class="lst">';
-    html += lista.length ? lista.map((n) => {
-      const d = n.emissao ? new Date(n.emissao) : null, venc = (n.duplicatas || []).filter((x) => x.vencimento).map((x) => S.fmtData(S.deKey(x.vencimento), true).slice(0, 5));
-      return '<a class="card" href="#/notas/' + n.id + '" style="display:flex;flex-direction:column;gap:3px;padding:10px 14px;color:inherit;text-decoration:none' + (n.situacao === 'cancelada' ? ';opacity:.6' : '') + '"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(n.emitente || 'Fornecedor') + '</b><b style="white-space:nowrap">' + R$(n.valor) + '</b></span>' +
-        '<span class="dica" style="margin:0">NF ' + esc(n.numero || '') + ' · ' + esc(n.loja || '') + (d ? ' · emitida ' + S.fmtData(d, true) : '') + (n.itens ? ' · ' + plural(n.itens.length, 'item', 'itens') : '') + '</span>' +
-        (venc.length ? '<span class="dica" style="margin:0">Vence ' + venc.join(', ') + '</span>' : '') +
-        '<span style="font-size:13px;font-weight:600;color:' + (n.situacao === 'cancelada' ? '#B3261E' : !n.completa && (n.status || 'nova') === 'nova' ? 'var(--quiet)' : ST_NE[n.status || 'nova'][1]) + '">' + (n.situacao === 'cancelada' ? 'Cancelada pelo fornecedor' : !n.completa && (n.status || 'nova') === 'nova' ? 'Aguardando os itens da SEFAZ…' : ST_NE[n.status || 'nova'][0]) + '</span></a>';
-    }).join('') : '<div class="vazio">' + (ui.neAba === 'nova' ? (todas.length ? 'Nenhuma nota para lançar.' : 'Nenhuma nota recebida ainda. O robô busca a cada 30 minutos.') : 'Nada aqui.') + '</div>';
-    html += '</div></div>';
-    return { html, aba: 'pedidos', acoes: {
-      neAba: (b) => { ui.neAba = b.dataset.v; atualizar(); },
-      neCiencia: () => { const c = S.config(), on = !((c.nfeEntrada || {}).ciencia); c.nfeEntrada = Object.assign({}, c.nfeEntrada || {}, { ciencia: on }); S.salvarConfig(); toast(on ? 'Ciência ligada: na próxima busca os itens começam a chegar.' : 'Ciência desligada.'); atualizar(); },
-      neBuscar: async () => { try { await S.pedirBuscaNotas(); toast('Busca pedida. As notas aparecem aqui em até 1 minuto.'); } catch (e) { toast('Não consegui pedir a busca agora.'); } atualizar(); }
-    } };
-  }
-  function viewNotaEntrada(chave) {
-    const n = S.notaEntrada(chave);
-    if (!n) { setTimeout(() => ir('#/notas'), 0); return { html: '', semNav: true }; }
-    const st = n.status || 'nova', doc = S.estoqueRel(n.loja), itensEst = ((doc && doc.itens) || []).map((i) => i.nome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    if (!ui.neRasc || ui.neRasc.chave !== chave) ui.neRasc = { chave, linhas: {} };
-    const RL = ui.neRasc.linhas;
-    (n.itens || []).forEach((it) => { if (!RL[it.n]) { const sg = S.sugestaoItemNota(n, it); RL[it.n] = { item: sg.item, fator: sg.fator, de: sg.de }; } });
-    const d = n.emissao ? new Date(n.emissao) : null, lancou = st === 'lancada' && n.lancada;
-    let html = '<header class="hdr sub"><a class="voltar" href="#/notas" aria-label="Voltar">' + I.voltar + '</a><h1>NF ' + esc(n.numero || '') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
-      '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><b style="font-size:17px">' + esc(n.emitente || '') + '</b><span class="dica" style="margin:0">CNPJ ' + esc(n.cnpjEmitente || '') + '</span>' +
-      '<span>Valor: <b>' + R$(n.valor) + '</b> · Loja: <b>' + esc(n.loja || '') + '</b></span><span class="dica" style="margin:0">' + (d ? 'Emitida em ' + S.fmtData(d) + ' ' + S.fmtHora(d) : '') + ' · série ' + esc(n.serie || '') + '</span>' +
-      '<span class="dica" style="margin:0;word-break:break-all">Chave ' + esc(n.chave || n.id) + '</span>' +
-      '<span style="font-weight:600;color:' + (ST_NE[st] || ST_NE.nova)[1] + '">' + (n.situacao === 'cancelada' ? 'Cancelada pelo fornecedor' + (n.cancelamento && n.cancelamento.motivo ? ': ' + esc(n.cancelamento.motivo) : '') : (ST_NE[st] || ST_NE.nova)[0] + (lancou ? ' por ' + esc(n.lancada.por || '') + ' em ' + S.fmtData(new Date(n.lancada.em), true) : '') + (st === 'ignorada' && n.ignorada && n.ignorada.motivo ? ': ' + esc(n.ignorada.motivo) : '')) + '</span></div>';
-    if ((n.duplicatas || []).length) html += '<div class="sec-t" style="padding:6px 0 0"><h2>Vencimentos</h2></div>' + n.duplicatas.map((x) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + (x.vencimento ? fmtDia(x.vencimento) + '/' + x.vencimento.slice(0, 4) : '—') + '</span><span class="t2">Parcela ' + esc(x.numero || '') + '</span></span><b>' + R$(x.valor) + '</b></div>').join('');
-    if (!n.completa) html += '<div class="aviso info">' + (n.manifestacao === 'ciencia' ? 'A SEFAZ ainda não liberou os itens desta nota. A ciência já foi registrada e o robô busca de novo sozinho; normalmente chega em alguns minutos.' : 'Só chegou o resumo desta nota. Para vir os itens e os vencimentos, ligue <b>Registrar a ciência na SEFAZ</b> na tela de notas.') + '</div>';
-    else {
-      html += '<div class="sec-t" style="padding:6px 0 0"><h2>Itens · ' + n.itens.length + '</h2><span class="dica">item do estoque e conversão</span></div>' +
-        '<datalist id="ne-itens">' + itensEst.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>';
-      n.itens.forEach((it) => {
-        const L = RL[it.n], usado = lancou ? (n.lancada.linhas || []).find((u) => u.n === it.n) : null, ie = doc && L.item ? (doc.itens || []).find((i) => S.norm(i.nome) === S.norm(L.item)) : null;
-        html += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(it.descricao) + '</b><b style="white-space:nowrap">' + R$(it.valor) + '</b></span>' +
-          '<span class="dica" style="margin:0">' + S.fmtNum(it.qtd) + ' ' + esc(String(it.unidade).toLowerCase()) + ' × ' + R$(it.valorUnit) + (it.codigo ? ' · cód. ' + esc(it.codigo) : '') + (it.ean ? ' · ' + esc(it.ean) : '') + '</span>' +
-          (lancou ? '<span style="font-size:14px;color:var(--green)">' + (usado ? '+' + fmtQ(usado.qtd, usado.unidade) + ' em ' + esc(usado.item) + (usado.custo ? ' · custo ' + R$(usado.custo) + '/' + esc(String(usado.unidade || '').toLowerCase()) : '') : '<span class="dica">não entrou no estoque</span>') + '</span>'
-            : '<div style="display:flex;gap:6px;align-items:center"><input class="inp" data-ne-item="' + it.n + '" list="ne-itens" value="' + esc(L.item) + '" placeholder="Item do estoque (vazio = não entra)" style="flex:1;height:42px;font-size:14px"><span class="dica" style="margin:0">×</span><input class="inp" data-ne-fator="' + it.n + '" inputmode="decimal" value="' + String(L.fator).replace('.', ',') + '" title="Quantas unidades do estoque vêm em 1 ' + esc(it.unidade) + '" style="width:62px;height:42px;text-align:center"></div>' +
-              '<span class="dica" style="margin:0">' + (L.item ? 'Entra ' + fmtQ(it.qtd * (Number(L.fator) || 1), ie ? ie.unidade : it.unidade) + (ie ? '' : ' · item novo no estoque') + (L.de === 'memoria' ? ' · como da última vez' : '') : 'Não entra no estoque') + '</span>') + '</div>';
-      });
-    }
-    html += '</div><div class="rodape-fixo" style="display:flex;flex-direction:column;gap:8px">' +
-      (st === 'nova' && n.completa && n.situacao !== 'cancelada' ? '<button class="btn" data-a="neLancar">Lançar no estoque de ' + esc(n.loja || '') + '</button><button class="lnk" data-a="neIgnorar" style="align-self:center">Ignorar esta nota (não é de estoque)</button>' : '') +
-      (st === 'lancada' && S.ehAdmin ? '<button class="btn sec2" data-a="neDesfazer">Desfazer o lançamento</button>' : '') +
-      (st === 'ignorada' ? '<button class="btn sec2" data-a="neVoltar">Voltar para "Para lançar"</button>' : '') + '</div>';
-    const ler = () => { document.querySelectorAll('[data-ne-item]').forEach((el) => { RL[el.dataset.neItem].item = el.value.trim(); }); document.querySelectorAll('[data-ne-fator]').forEach((el) => { RL[el.dataset.neFator].fator = S.num(el.value) || 1; }); };
-    return { html, semNav: true, acoes: {
-      change: (el) => { if (el.dataset.neItem || el.dataset.neFator) { ler(); Object.values(RL).forEach((x) => { x.de = x.de === 'memoria' ? 'memoria' : ''; }); atualizar(); } },
-      neLancar: () => {
-        ler();
-        const linhas = n.itens.map((it) => ({ n: it.n, item: RL[it.n].item, fator: RL[it.n].fator }));
-        const nEnt = linhas.filter((l) => l.item).length;
-        modal('<h3>Lançar a NF ' + esc(n.numero || '') + '?</h3><p>' + plural(nEnt, 'item entra', 'itens entram') + ' no estoque de <b>' + esc(n.loja) + '</b> e o custo dos produtos passa a ser o desta nota.' + (linhas.length - nEnt ? ' ' + plural(linhas.length - nEnt, 'item fica', 'itens ficam') + ' de fora.' : '') + '</p><p class="dica">Se esta nota também for lançada na Saipos, o estoque entra duas vezes: lance em um lugar só.</p><button class="btn" data-m="sim">Lançar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
-          nao: fecharModal,
-          sim: () => { const r = S.lancarNotaEntrada(chave, linhas); fecharModal(); if (!r.ok) { toast(r.erro); return; } ui.neRasc = null; toast('NF lançada: ' + plural(r.itens, 'item entrou', 'itens entraram') + ' no estoque' + (r.custos ? ' · ' + plural(r.custos, 'custo atualizado', 'custos atualizados') : '') + '.'); atualizar(); }
-        });
-      },
-      neIgnorar: () => modal('<h3>Ignorar a NF ' + esc(n.numero || '') + '?</h3><p>Use para notas que não são de estoque (serviço, energia, equipamento…). Dá para voltar depois.</p><div class="campo"><label class="lbl" for="m-mot">Motivo (opcional)</label><input id="m-mot" class="inp" maxlength="80" placeholder="Ex.: conserto do freezer"></div><button class="btn" data-m="sim">Ignorar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
-        nao: fecharModal, sim: (b, m) => { S.ignorarNotaEntrada(chave, $('#m-mot', m).value.trim()); fecharModal(); toast('Nota ignorada.'); ir('#/notas'); } }),
-      neVoltar: () => { S.ignorarNotaEntrada(chave, '', true); toast('A nota voltou para "Para lançar".'); atualizar(); },
-      neDesfazer: () => modal('<h3>Desfazer o lançamento?</h3><p>Os itens saem do estoque de ' + esc(n.loja) + ' (fica registrado o estorno). O custo dos produtos não volta sozinho.</p><button class="btn perigo" data-m="sim">Desfazer</button><button class="btn sec2" data-m="nao">Voltar</button>', {
-        nao: fecharModal, sim: () => { S.desfazerNotaEntrada(chave); fecharModal(); toast('Lançamento desfeito.'); atualizar(); } })
     } };
   }
   VIEWS.pedidos = (r) => (!r.arg ? viewListaPedidos() : r.arg === 'novo' ? viewFormPedido(null) : r.q.get('editar') ? viewFormPedido(r.arg) : viewPedido(r.arg));

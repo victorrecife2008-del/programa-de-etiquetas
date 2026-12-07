@@ -28,12 +28,6 @@ service cloud.firestore {
       allow update: if ativo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fiscal', 'rendimento', 'custoHist'])
         && request.resource.data.fiscal.diff(resource.data.get('fiscal', {})).affectedKeys().hasOnly(['custo', 'custoFonte', 'custoEm']);
     }
-    // Notas fiscais de entrada: o robô (Focus NFe) grava; a loja confere, lança no estoque ou ignora
-    match /nfesRecebidas/{id} {
-      allow read: if admin() || daLoja(resource.data.loja);
-      allow update: if admin() || (daLoja(resource.data.loja) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lancada', 'ignorada']));
-      allow create, delete: if admin();
-    }
     match /config/{id} {
       allow read: if ativo();
       allow write: if admin();

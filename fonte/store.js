@@ -116,7 +116,7 @@ const Store = (() => {
   }
 
   // ---------- estado em memória ----------
-  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), pedidos: new Map(), anexos: new Map(), diasCarregados: new Set(), usuarios: [], nfeEnt: new Map(), nfeEntStatus: null };
+  const mem = { config: configPadrao(), produtos: [], lanc: new Map(), transf: new Map(), estoque: new Map(), req: new Map(), pedidos: new Map(), anexos: new Map(), diasCarregados: new Set(), usuarios: [] };
   let perfil = null; // usuário logado (versão sincronizada): { uid, nome, papel, dono }
   let modo = 'carregando';         // 'carregando' | 'nuvem' | 'local'
   let podeSalvarLocal = true;
@@ -316,11 +316,6 @@ const Store = (() => {
       else rdb.collection('pedidos').where('dia', '>=', diaKey(addDias(new Date(), -120))).onSnapshot(pedOk, () => {});
       // Requisições: a matriz separa as de todas as lojas
       const reqOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.req.delete(ch.doc.id); else mem.req.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); }); if (mem.pronto) emitir('dados'); };
-      // Notas fiscais de entrada (compras), buscadas pelo robô na Focus NFe
-      const nfeOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.nfeEnt.delete(ch.doc.id); else mem.nfeEnt.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); }); if (mem.pronto) emitir('dados'); };
-      if (restrito) ouvirLoja('nfesRecebidas', 'loja', -120, 1, nfeOk);
-      else rdb.collection('nfesRecebidas').where('dia', '>=', diaKey(addDias(new Date(), -120))).onSnapshot(nfeOk, () => {});
-      rdb.doc('config/nfeEntrada').onSnapshot((d) => { mem.nfeEntStatus = d.exists ? clone(d.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
       if (!naMatriz) ouvirLoja('requisicoes', 'lojaNome', -60, 3, reqOk);
       else rdb.collection('requisicoes').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot(reqOk, () => {});
     }
@@ -544,69 +539,6 @@ const Store = (() => {
     doc.importacoes = [{ em: new Date().toISOString(), por: perfil ? perfil.nome : '', de: info.de || '', ate: info.ate || '', arquivo: info.arquivo || '', linhas: movs.length, novas, puladas }].concat(doc.importacoes || []).slice(0, 20);
     salvarEstoqueRel(nome, doc);
     return { novas, puladas, itens: doc.itens.length };
-  }
-  // ===== Notas fiscais de entrada (compras), como um DDA: chegam sozinhas, a pessoa confere e lança =====
-  const notasEntrada = () => Array.from(mem.nfeEnt.values()).filter((n) => ehDaLoja(n.loja)).sort((a, b) => String(b.emissao).localeCompare(String(a.emissao)));
-  const notaEntrada = (chave) => mem.nfeEnt.get(chave) || null;
-  const statusNfeEntrada = () => mem.nfeEntStatus;
-  function pedirBuscaNotas() { const em = new Date().toISOString(); mem.nfeEntStatus = Object.assign({}, mem.nfeEntStatus || {}, { pedidoEm: em }); emitir('dados'); return rdb ? rdb.doc('config/nfeEntrada').set({ pedidoEm: em }, { merge: true }) : Promise.resolve(); }
-  const chaveMapa = (n, it) => (n.cnpjEmitente || '') + '|' + (it.codigo || it.ean || norm(it.descricao));
-  // sugestão do item do estoque para cada item da nota: o que já foi usado antes com esse fornecedor, o código de barras ou o nome
-  function sugestaoItemNota(n, it) {
-    const m = (mem.config.nfeMapa || {})[chaveMapa(n, it)];
-    if (m) return { item: m.item, fator: Number(m.fator) || 1, de: 'memoria' };
-    const doc = estoqueRel(n.loja);
-    if (it.ean) { const p = mem.produtos.find((x) => !x.arquivado && (x.codigos || []).includes(String(it.ean))); if (p) { const ie = doc && acharItemEstoque(doc, p.nome); return { item: ie ? ie.nome : p.nome.toUpperCase(), fator: 1, de: 'codigo' }; } }
-    let ie = doc && acharItemEstoque(doc, it.descricao);
-    if (!ie && doc) { // palavras do item do estoque que aparecem na descrição da nota (ex.: "QUEIJO MUSSARELA PECA" → MUSSARELA PEÇA)
-      const pal = (t) => norm(t).split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !/^(de|da|do|com|em|kg|un|und|cx|fd|pct|pc|lt|ml|gr|g)$/.test(w));
-      const desc = new Set(pal(it.descricao)); let melhor = null, nota = 0;
-      (doc.itens || []).forEach((i) => { const ws = pal(i.nome); if (!ws.length) return; const k = ws.filter((w) => desc.has(w)).length / ws.length; if (k > nota || (k === nota && melhor && i.nome.length > melhor.nome.length)) { melhor = i; nota = k; } });
-      if (nota >= 0.99) ie = melhor;
-    }
-    return ie ? { item: ie.nome, fator: 1, de: 'nome' } : { item: '', fator: 1, de: '' };
-  }
-  // linhas: [{ n, item (nome no estoque, vazio = não entra), fator }]
-  function lancarNotaEntrada(chave, linhas) {
-    const n = notaEntrada(chave); if (!n || n.status === 'lancada') return { ok: false, erro: 'Nota não encontrada ou já lançada.' };
-    const mapa = mem.config.nfeMapa = mem.config.nfeMapa || {}, ent = [], usados = [];
-    linhas.forEach((l) => {
-      const it = (n.itens || []).find((x) => x.n === l.n); if (!it) return;
-      const fator = Number(l.fator) > 0 ? Number(l.fator) : 1, nome = String(l.item || '').trim();
-      mapa[chaveMapa(n, it)] = { item: nome, fator };
-      if (!nome || !(it.qtd > 0)) return;
-      const doc = estoqueRel(n.loja), ie = doc && acharItemEstoque(doc, nome);
-      ent.push({ nome: ie ? ie.nome : nome, qtd: r4(it.qtd * fator), unidade: ie ? ie.unidade : (it.unidade || 'UN') });
-      usados.push({ n: it.n, item: ie ? ie.nome : nome, qtd: r4(it.qtd * fator), unidade: ie ? ie.unidade : it.unidade, custo: it.qtd * fator > 0 ? r4(it.valor / (it.qtd * fator)) : 0 });
-    });
-    if (!ent.length) return { ok: false, erro: 'Escolha o item do estoque de pelo menos um produto da nota.' };
-    const r = entradaEstoque(n.loja, ent, 'Entrada por NF', 'NF ' + (n.numero || '') + ' · ' + (n.emitente || ''));
-    // custo: o da nota passa a ser o custo do produto (as porções feitas dele acompanham)
-    let custos = 0;
-    usados.forEach((u) => {
-      const p = mem.produtos.find((x) => !x.arquivado && idItemEst(x.nome) === idItemEst(u.item)); if (!p || !(u.custo > 0)) return;
-      const fz = p.fiscal || {}; if (fz.custoNfEm && fz.custoNfEm > n.emissao) return; // já tem custo de uma nota mais nova
-      salvarFiscalProduto(p.id, { custo: u.custo, custoFonte: 'NF de entrada', custoEm: new Date().toISOString(), custoNfEm: n.emissao, custoNfObs: 'NF ' + (n.numero || '') + ' · ' + (n.emitente || '') }, 'NF ' + (n.numero || '') + ' de ' + (n.emitente || 'fornecedor')); custos++;
-    });
-    salvarConfig();
-    const upd = { status: 'lancada', lancada: { em: new Date().toISOString(), por: perfil ? perfil.nome : '', movs: r.movs, linhas: usados } };
-    Object.assign(n, upd); emitir('dados');
-    if (rdb) rdb.doc('nfesRecebidas/' + chave).update(upd).catch(() => {});
-    return { ok: true, itens: r.movs.length, faltaram: r.faltaram, custos };
-  }
-  function desfazerNotaEntrada(chave) {
-    const n = notaEntrada(chave); if (!n || n.status !== 'lancada') return false;
-    estornarLote(n.loja, (n.lancada && n.lancada.movs) || [], 'Estorno da NF ' + (n.numero || ''));
-    const upd = { status: 'nova', lancada: null };
-    Object.assign(n, upd); emitir('dados');
-    if (rdb) rdb.doc('nfesRecebidas/' + chave).update(upd).catch(() => {});
-    return true;
-  }
-  function ignorarNotaEntrada(chave, motivo, voltar) {
-    const n = notaEntrada(chave); if (!n) return;
-    const upd = voltar ? { status: 'nova', ignorada: null } : { status: 'ignorada', ignorada: { em: new Date().toISOString(), por: perfil ? perfil.nome : '', motivo: motivo || '' } };
-    Object.assign(n, upd); emitir('dados');
-    if (rdb) rdb.doc('nfesRecebidas/' + chave).update(upd).catch(() => {});
   }
   // Estoque de um dia que já passou: saldo atual "voltando" tudo o que entrou e saiu depois daquele momento.
   // momento 'abertura' = início do dia (antes de abastecer e vender); 'fechamento' = fim do dia.
@@ -1297,7 +1229,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, estoqueNoDia, buscarLote, notasEntrada, notaEntrada, statusNfeEntrada, pedirBuscaNotas, sugestaoItemNota, lancarNotaEntrada, desfazerNotaEntrada, ignorarNotaEntrada, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, estoqueNoDia, buscarLote, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
