@@ -945,6 +945,19 @@
     });
   }
   // Itens da transferência agrupados por produto, com o que a nota precisa (NCM, unidade, valor, CFOP)
+  // Valor unitário automático: custo do produto (Emitte) → custo da Saipos no estoque da loja que envia → de qualquer loja
+  const nomeCusto = (x) => S.norm(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const unNorm = (u) => { u = String(u || '').toUpperCase().replace(/[^A-Z]/g, ''); return /^(UN|UND|UNID|UNIDADE|PC|PCA|PECA)$/.test(u) ? 'UN' : /^(KG|KILO|QUILO)$/.test(u) ? 'KG' : /^(L|LT|LITRO)$/.test(u) ? 'L' : u; };
+  // só usa o custo se a unidade da Saipos for a mesma da nota (custo por kg não serve para quantidade em unidades)
+  function custoSaipos(nome, loja, unidade) {
+    const alvo = nomeCusto(nome); if (!alvo) return 0;
+    const okUn = (i) => !unidade || !i.unidade || unNorm(i.unidade) === unNorm(unidade);
+    const docs = S.estoqueLojas().filter((d) => Array.isArray(d.itens));
+    docs.sort((a, b) => (S.norm(a.lojaNome) === S.norm(loja) ? -1 : 0) - (S.norm(b.lojaNome) === S.norm(loja) ? -1 : 0));
+    for (const d of docs) { const it = d.itens.find((i) => Number(i.custo) > 0 && okUn(i) && nomeCusto(i.nome) === alvo); if (it) return Number(it.custo); }
+    for (const d of docs) { const it = d.itens.find((i) => Number(i.custo) > 0 && okUn(i) && (nomeCusto(i.nome).startsWith(alvo) || alvo.startsWith(nomeCusto(i.nome)))); if (it) return Number(it.custo); }
+    return 0;
+  }
   function linhasNota(t) {
     const cfg = S.config().nfe, mapa = new Map();
     t.itens.forEach((i) => {
@@ -954,8 +967,9 @@
       let l = mapa.get(k);
       if (!l) {
         l = { produtoId: i.produtoId || '', codigo: (p && (p.codigos || [])[0]) || i.codigo || (i.produtoId ? i.produtoId.slice(0, 10) : ''), descricao: i.produtoNome, qtd: 0,
-          ncm: fz.ncm || '', unidade: fz.unidade || (i.tipo === 'lista' ? String(i.unidade || 'UN').toUpperCase() : 'UN'), valor: fz.custo || 0,
+          ncm: fz.ncm || '', unidade: fz.unidade || (i.tipo === 'lista' ? String(i.unidade || 'UN').toUpperCase() : 'UN'), valor: fz.custo || 0, fonteValor: fz.custo ? '' : '',
           cfop: fz.cfop || (i.tipo === 'etiqueta' ? cfg.cfopProducao : cfg.cfopInsumo) };
+        if (!(l.valor > 0)) { const c = custoSaipos(i.produtoNome, t.origem, l.unidade); if (c > 0) { l.valor = Math.round(c * 10000) / 10000; l.fonteValor = 'saipos'; } }
         mapa.set(k, l);
       }
       l.qtd += q;
@@ -1091,7 +1105,8 @@
       const inp = (c, v, rot, w, modo) => '<label style="display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--quiet);flex:' + w + ';min-width:0">' + rot + '<input class="inp" data-nf="' + c + '" data-i="' + i + '" value="' + esc(v) + '"' + (modo ? ' inputmode="' + modo + '"' : '') + ' style="height:40px;font-size:15px;padding:0 8px"></label>';
       html += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><b style="font-size:15px">' + esc(l.descricao) + '</b>' +
         '<div style="display:flex;gap:6px">' + inp('ncm', l.ncm, 'NCM', 3, 'numeric') + inp('cfop', l.cfop, 'CFOP', 2, 'numeric') + inp('unidade', l.unidade, 'Unid.', 2) + '</div>' +
-        '<div style="display:flex;gap:6px">' + inp('qtd', S.fmtNum(l.qtd), 'Quantidade', 3, 'decimal') + inp('valor', l.valor ? String(l.valor).replace('.', ',') : '', 'Valor unit. (R$)', 3, 'decimal') + '<span style="flex:3;display:flex;flex-direction:column;justify-content:flex-end;font-size:14px;padding-bottom:10px">= R$ ' + esc(r2(S.num(l.qtd) * S.num(l.valor)).toFixed(2).replace('.', ',')) + '</span></div></div>';
+        '<div style="display:flex;gap:6px">' + inp('qtd', S.fmtNum(l.qtd), 'Quantidade', 3, 'decimal') + inp('valor', l.valor ? String(l.valor).replace('.', ',') : '', 'Valor unit. (R$)', 3, 'decimal') + '<span style="flex:3;display:flex;flex-direction:column;justify-content:flex-end;font-size:14px;padding-bottom:10px">= R$ ' + esc(r2(S.num(l.qtd) * S.num(l.valor)).toFixed(2).replace('.', ',')) + '</span></div>' +
+          (l.fonteValor === 'saipos' ? '<span class="dica" style="margin:0">Valor puxado do custo da Saipos (estoque).</span>' : !(S.num(l.valor) > 0) ? '<span class="dica" style="margin:0;color:var(--warn)">Sem custo cadastrado: digite o valor uma vez e ele fica guardado.</span>' : '') + '</div>';
     });
     html += '<div class="card linha"><span class="tx"><span class="t1">Total da nota</span></span><b>R$ ' + total.toFixed(2).replace('.', ',') + '</b></div>' +
       (faltas.length ? '<div class="aviso warn"><b>Falta para emitir:</b><ul style="margin:6px 0 0;padding-left:18px">' + faltas.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') +

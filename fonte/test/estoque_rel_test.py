@@ -90,6 +90,13 @@ async def main():
         check(it['guarana-1l']['atual']==20 and it['mussarela-peca']['atual']==1000.5 and it['guardanapo']['atual']==7 and not d.get('inventario'), 'finalizar ajusta o estoque sozinho')
         check(d['inventarios'][0]['comDiferenca']==2 and d['manuais'][0]['motivo']=='Inventário', 'inventário registrado no histórico e nas movimentações')
         check('Finalizado em' in await pg.inner_text('body'), 'abre o relatório do inventário')
+        # valor da nota puxado do custo da Saipos
+        await pg.evaluate("""(() => { const base = { dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Casa Forte', status: 'enviada', recebidos: {}, extras: [] };
+          firebase.firestore().doc('transferencias/tv').set(Object.assign({}, base, { numero: 'T-V', itens: [{ id: 'a1', tipo: 'lista', produtoNome: 'Mussarela peça', unidade: 'kg', qtd: 2 }, { id: 'a2', tipo: 'lista', produtoNome: 'Calabresa fatiada', unidade: 'un', qtd: 3 }] })); })()"""); await pg.wait_for_timeout(400)
+        await ir(pg, '#/nfe/tv')
+        body = await pg.inner_text('body'); custo = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'mussarela-peca').custo")
+        check(body.count('Valor puxado do custo da Saipos') == 1 and custo > 0 and ('R$ ' + f'{2*custo:.2f}'.replace('.', ',')) in body, f'valor unitário gerado pela Saipos (mussarela {custo}/kg)')
+        check('Sem custo cadastrado' in body, 'unidade diferente (un x kg) não usa o custo da Saipos')
         # relatório de outra loja → aviso
         await ir(pg, '#/estoque'); await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(300)
         await pg.set_input_files('#est-arq', 'test/fix/saipos_mov.xlsx'); await pg.wait_for_selector('.modal')
