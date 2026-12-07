@@ -387,6 +387,7 @@ const Store = (() => {
     if (p.grupoSaipos) novo.grupoSaipos = p.grupoSaipos;
     if (p.aClassificar) novo.aClassificar = true;
     if (p.fiscal) novo.fiscal = Object.assign({}, p.fiscal);
+    if (p.estoque) novo.estoque = Object.assign({}, p.estoque);
     const i = mem.produtos.findIndex((x) => x.id === novo.id);
     if (i >= 0) mem.produtos[i] = novo; else mem.produtos.push(novo);
     const { id, ...corpo } = novo;
@@ -847,6 +848,33 @@ const Store = (() => {
   }
   const lancamento = (id) => mem.lanc.get(id) || null;
   function reimpressao(id, n) { const l = lancamento(id); if (!l) return; l.reimpressoes = l.reimpressoes.concat({ em: new Date().toISOString(), n }); gravarLanc(l); }
+  // ----- Conferência da produção: sai o insumo bruto (kg) e entram as porções no estoque da loja que produziu -----
+  // c: { insumo (nome do item do estoque), unidadeInsumo, kg, entraComo, qtdEntra, unidadeEntra }
+  function conferirProducao(id, c) {
+    const l = lancamento(id); if (!l || l.status === 'cancelado') return { ok: false, erro: 'Lançamento não encontrado.' };
+    if (l.conferido && !l.conferido.desfeito) return { ok: false, erro: 'Esta produção já foi conferida.' };
+    const loja = l.loja || (matriz() || {}).nome || minhaLoja(), obs = 'Lote ' + l.lote + ' · ' + l.produtoNome;
+    const sai = c.insumo && Number(c.kg) > 0 ? baixaEstoque(loja, [{ nome: c.insumo, qtd: Number(c.kg), unidade: c.unidadeInsumo || '' }], 'Produção', obs) : { movs: [], feitos: [], faltaram: [] };
+    if (c.insumo && Number(c.kg) > 0 && !sai.movs.length) return { ok: false, erro: 'Não achei o insumo "' + c.insumo + '" no estoque de ' + loja + '.' };
+    const ent = Number(c.qtdEntra) > 0 ? entradaEstoque(loja, [{ nome: c.entraComo || l.produtoNome, qtd: Number(c.qtdEntra), unidade: c.unidadeEntra || 'UN' }], 'Produção', 'Lote ' + l.lote) : { movs: [], faltaram: [] };
+    l.conferido = { em: new Date().toISOString(), por: perfil ? perfil.nome : '', loja, insumo: c.insumo || '', kg: Number(c.kg) || 0, unidadeInsumo: c.unidadeInsumo || '', entraComo: c.entraComo || l.produtoNome, qtdEntra: Number(c.qtdEntra) || 0, unidadeEntra: c.unidadeEntra || 'UN', movs: sai.movs.concat(ent.movs) };
+    gravarLanc(l);
+    return { ok: true, saiu: sai.movs.length, entrou: ent.movs.length };
+  }
+  function desfazerConferencia(id) {
+    const l = lancamento(id); if (!l || !l.conferido || l.conferido.desfeito) return false;
+    estornarLote(l.conferido.loja, l.conferido.movs, 'Conferência desfeita: lote ' + l.lote);
+    l.conferido = Object.assign({}, l.conferido, { desfeito: true, desfeitoEm: new Date().toISOString() });
+    gravarLanc(l);
+    return true;
+  }
+  // lembra no produto qual insumo bruto ele usa e como entra no estoque
+  function salvarEstoqueProduto(id, f) {
+    const p = mem.produtos.find((x) => x.id === id); if (!p) return;
+    p.estoque = Object.assign({}, p.estoque || {}, f);
+    const { id: _i, ...corpo } = p;
+    escrever('produtos/' + id, corpo);
+  }
   function cancelar(id, motivo, quem) {
     const l = lancamento(id); if (!l) return false;
     Object.assign(l, { status: 'cancelado', motivo, canceladoEm: new Date().toISOString(), canceladoPor: quem || '' });
@@ -965,14 +993,14 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, iniciarInventario, contarInventario, cancelarInventario, diferencasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
     CONS, UNIDADES, UNIDADES_PESO, ALERGENICOS, rendimento, TAMANHOS, syncTamanhos, uid, norm, num, fmtNum, diaKey, deKey, fmtData, fmtHora, addDias,
     iniciar, aoMudar, carregarDia, jsonLocal, resumoLocal, substituirLocal, diaCarregado, pendentes,
     config, salvarConfig, produtos, produto, salvarProduto, excluirProduto, categorias, addCategoria,
-    calcValidade, proximoLote, validarRascunho, registrar, lancamento, reimpressao, cancelar,
+    calcValidade, proximoLote, validarRascunho, registrar, lancamento, lancs, reimpressao, cancelar,
     doDia, totais, porProduto, vencemHoje, maisUsados, exportar, importar, limparExemplo,
     carregarExemplos, dadosLocaisAntigos, marcarMigrado,
     definirPerfil(p) { perfil = p ? Object.assign({}, p) : null; },

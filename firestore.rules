@@ -31,7 +31,7 @@ service cloud.firestore {
       allow get: if ativo(); // a etiqueta (QR) é lida em outra loja na transferência
       allow list: if admin() || daLoja(resource.data.loja);
       allow create: if admin() || daLoja(request.resource.data.loja);
-      allow update: if admin() || (daLoja(resource.data.get('loja', '')) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimpressoes']));
+      allow update: if admin() || (daLoja(resource.data.get('loja', '')) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimpressoes', 'conferido']));
       allow delete: if admin();
     }
     // Transferências entre unidades: quem tem acesso separa, envia e confere; só administrador apaga.

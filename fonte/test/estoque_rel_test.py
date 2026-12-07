@@ -130,6 +130,24 @@ async def main():
         await pg.screenshot(path='test/shots/transf-estoque.png', full_page=True)
         await pg.click('[data-a=editarConf]'); await pg.wait_for_timeout(400)
         check(await pg.evaluate("Store.estoqueLojas().find(x => x.lojaNome === 'Casa Forte').itens.find(i => i.id === 'guarana-1l').atual") == 0, 'reabrir a conferência desfaz a entrada')
+        # conferir produção: sai o insumo bruto (kg) e entram as porções
+        m0 = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'mussarela-peca').atual")
+        p0 = await pg.evaluate("(Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'mussarela-grande-porcao') || { atual: 0 }).atual")
+        await pg.evaluate("""(() => { const agora = new Date().toISOString(), dia = Store.diaKey(new Date());
+          firebase.firestore().doc('lancamentos/lp1').set({ criadoEm: agora, produtoId: '', produtoNome: 'Mussarela grande porção', alergenicos: [], cons: 'refrig', dias: 3, padrao: true, manipulacao: agora, validade: agora, dia, validadeDia: dia,
+            lote: 'L-P1', responsavel: 'Ana', qtdProd: 3, unidade: 'kg', porcoes: 30, porcoesPorEtq: 1, etiquetas: 30, tamanho: '60x40', status: 'ok', reimpressoes: [], loja: 'Boa Viagem' }); })()"""); await pg.wait_for_timeout(400)
+        await ir(pg, '#/estoque')
+        check('Conferir produção ·' in await pg.inner_text('body') and 'pendente' in await pg.inner_text('body'), 'aba Estoque mostra produção pendente')
+        await ir(pg, '#/estoque/producao'); await pg.click('[data-a=prodConf][data-v=lp1]'); await pg.wait_for_timeout(200)
+        check(await pg.eval_on_selector('#cp-ins', 'e => e.value') == 'MUSSARELA PEÇA', 'sugere o insumo bruto certo (Mussarela peça)')
+        await pg.screenshot(path='test/shots/conferir-producao.png')
+        await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(500)
+        e = {i['id']: i for i in (await pg.evaluate("Store.estoqueRel('Boa Viagem')"))['itens']}
+        check(abs(e['mussarela-peca']['atual'] - (m0 - 3)) < 1e-6 and e['mussarela-grande-porcao']['atual'] == p0 + 30 and e['mussarela-grande-porcao']['unidade'] == 'UN', 'saem 3 kg de mussarela peça e entram 30 porções')
+        check(await pg.evaluate("Store.lancamento('lp1').conferido.kg") == 3, 'produção marcada como conferida')
+        await pg.click('[data-a=prodVer][data-v=feitas]'); await pg.click('[data-a=prodDesf][data-v=lp1]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
+        e = {i['id']: i for i in (await pg.evaluate("Store.estoqueRel('Boa Viagem')"))['itens']}
+        check(abs(e['mussarela-peca']['atual'] - m0) < 1e-6 and e['mussarela-grande-porcao']['atual'] == p0, 'desfazer a conferência devolve o estoque')
         # relatório de outra loja → aviso
         await ir(pg, '#/estoque'); await pg.select_option('#loja-ativa', 'Casa Forte'); await pg.wait_for_timeout(300)
         await pg.set_input_files('#est-arq', 'test/fix/saipos_mov.xlsx'); await pg.wait_for_selector('.modal')

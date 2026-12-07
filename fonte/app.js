@@ -1580,6 +1580,7 @@
     if (rt && rt.arg === 'contagem') return viewContagem();
     if (rt && rt.arg === 'inventario') return viewInventario(rt.q.get('etapa'), rt.q.get('ver'));
     if (rt && rt.arg === 'movs') return viewMovsEstoque();
+    if (rt && rt.arg === 'producao') return viewProducao();
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja);
     if (ui.estBusca == null) ui.estBusca = '';
     if (ui.estFiltro == null) ui.estFiltro = '';
@@ -1592,6 +1593,7 @@
     const manuais = ((doc && doc.manuais) || []).filter((m) => m.em.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
     let html = '<header class="hdr"><h1><span class="sup">Entradas, saídas e ajustes</span>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="grid3"><button class="btn" data-a="mov" data-v="entrada" style="padding:0 6px">+ Entrada</button><button class="btn" data-a="mov" data-v="saida" style="padding:0 6px;background:#9A3412;border-color:#9A3412">− Saída</button><button class="btn sec2" data-a="mov" data-v="ajuste" style="padding:0 6px">Ajuste</button></div>' +
+      (() => { const n = prodPendentes().length; return '<a class="btn sec2" href="#/estoque/producao">Conferir produção' + (n ? ' · <b style="color:var(--warn)">' + n + ' pendente' + (n > 1 ? 's' : '') + '</b>' : '') + '</a>'; })() +
       '<a class="btn sec2" href="#/estoque/movs">Movimentações feitas no app' + (manuais ? ' · ' + manuais + ' hoje' : '') + '</a>' +
       '<label class="btn sec2" style="cursor:pointer">' + I.share + 'Importar relatório da Saipos<input type="file" id="est-arq" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
       '<p class="dica" style="margin:0">Na Saipos: <b>Estoque › Movimentação de estoque</b>, escolha o período, <b>Todos</b> os ingredientes e motivos, e exporte em Excel. Importe sempre de onde parou — movimentos já importados são ignorados.</p>' +
@@ -1817,6 +1819,82 @@
     const rows = [['Loja', 'Item', 'Grupo', 'Unidade', 'Sistema', 'Contado', 'Diferença', 'Custo unit. (R$)', 'Valor da diferença (R$)']].concat(r.itens.map((i) => [loja, i.nome, i.grupo, i.unidade, n(i.sistema), n(i.contado), n(i.dif), n(i.custo), n(i.valor)]));
     const res = await salvarArquivo('inventario-' + nomeArquivo(loja) + '-' + S.diaKey(new Date(r.finalizadoEm)) + '.csv', '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n'));
     if (res === 'ok') toast('Planilha salva.');
+  }
+
+  // ===== Conferir produção: sai o insumo bruto (kg) e entram as porções =====
+  const lojaDoLanc = (l) => l.loja || (S.matriz() || {}).nome;
+  const prodPendentes = () => S.lancs().filter((l) => l.status !== 'cancelado' && (!l.conferido || l.conferido.desfeito) && S.norm(lojaDoLanc(l)) === S.norm(S.minhaLoja()) && l.dia >= S.diaKey(S.addDias(new Date(), -7)))
+    .sort((a, b) => String(b.manipulacao).localeCompare(String(a.manipulacao)));
+  const PALAVRAS_PORCAO = /\b(porcao|porcoes|porc|grande|pequena|pequeno|media|medio|bisnaga|pote|fatiad[ao]|desfiad[ao]|cubos?|ralad[ao]|picad[ao]|congelad[ao]|cozid[ao]|peca|balde|lata|manta|kg)\b/g;
+  function palpiteInsumo(l, itens) {
+    const p = S.produto(l.produtoId);
+    if (p && p.estoque && p.estoque.insumo) { const x = itens.find((i) => S.norm(i.nome) === S.norm(p.estoque.insumo)); if (x) return x; }
+    const pal = nomeCusto(l.produtoNome).replace(PALAVRAS_PORCAO, ' ').split(/\s+/).filter((w) => w.length > 2);
+    if (!pal.length) return null;
+    let melhor = null, nota = 0;
+    itens.forEach((i) => { const n = nomeCusto(i.nome); let k = pal.filter((w) => n.split(/\s+/).includes(w)).length; if (!k) return; if (/brut/i.test(i.grupo)) k += 0.5; if (n.split(/\s+/)[0] === pal[0]) k += 0.5; if (k > nota) { nota = k; melhor = i; } });
+    return melhor;
+  }
+  function conferirLancModal(l, depois) {
+    const loja = lojaDoLanc(l), doc = S.estoqueRel(loja), p = S.produto(l.produtoId);
+    const insumos = ((doc && doc.itens) || []).filter((i) => /^(KG|L|G)$/i.test(String(i.unidade || ''))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const palpite = palpiteInsumo(l, insumos);
+    const entra = (p && p.estoque && p.estoque.entraComo) || l.produtoNome;
+    const porc = Number(l.porcoes) || 0;
+    const d = new Date(l.manipulacao);
+    modal('<h3>Conferir produção</h3><p style="margin:0"><b>' + esc(l.produtoNome) + '</b><br><span class="dica">Lote ' + esc(l.lote) + ' · ' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (l.responsavel ? ' · ' + esc(l.responsavel) : '') + ' · ' + esc(loja) + '</span></p>' +
+      '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid #9A3412"><b style="color:#9A3412">− Sai do estoque (insumo bruto)</b>' +
+      '<select id="cp-ins" class="inp"><option value="">Não tirar insumo</option>' + insumos.map((i) => '<option value="' + esc(i.nome) + '" data-un="' + esc(i.unidade) + '"' + (palpite && palpite.id === i.id ? ' selected' : '') + '>' + esc(i.nome) + ' (tem ' + fmtQ(i.atual, i.unidade) + ')</option>').join('') + '</select>' +
+      '<label class="lbl" for="cp-kg" style="margin:0">Quantidade usada (' + esc(l.unidade || 'kg') + ')</label><input id="cp-kg" class="inp" inputmode="decimal" value="' + esc(String(l.qtdProd || '').replace('.', ',')) + '"></div>' +
+      '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid var(--green)"><b style="color:var(--green)">+ Entra no estoque</b>' +
+      '<input id="cp-ent" class="inp" value="' + esc(entra.toUpperCase()) + '" aria-label="Item que entra">' +
+      '<label class="lbl" for="cp-q" style="margin:0">' + (porc ? 'Porções' : 'Quantidade (' + esc(l.unidade || 'kg') + ')') + '</label><input id="cp-q" class="inp" inputmode="decimal" value="' + esc(String(porc || l.qtdProd || '').replace('.', ',')) + '"></div>' +
+      (!insumos.length ? '<div class="aviso warn" style="margin:0">' + esc(loja) + ' ainda não tem insumos em kg no estoque. Importe o relatório da Saipos ou lance uma entrada.</div>' : '') +
+      (S.ehAdmin && l.produtoId ? '<label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="cp-lembrar" checked style="width:20px;height:20px;accent-color:var(--green)">Lembrar o insumo para este produto</label>' : '') +
+      '<div class="msg-erro" id="cp-err" hidden></div><button class="btn" data-m="ok">Conferir e lançar no estoque</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+      nao: fecharModal,
+      ok: (b, m) => {
+        const sel = $('#cp-ins', m), opt = sel.selectedOptions[0];
+        const c = { insumo: sel.value, unidadeInsumo: opt ? opt.dataset.un || '' : '', kg: S.num($('#cp-kg', m).value), entraComo: $('#cp-ent', m).value.trim(), qtdEntra: S.num($('#cp-q', m).value), unidadeEntra: porc ? 'UN' : String(l.unidade || 'KG').toUpperCase() };
+        const r = S.conferirProducao(l.id, c);
+        if (!r.ok) { const e = $('#cp-err', m); e.textContent = r.erro; e.hidden = false; return; }
+        const lem = $('#cp-lembrar', m); if (lem && lem.checked && l.produtoId) S.salvarEstoqueProduto(l.produtoId, { insumo: c.insumo, entraComo: c.entraComo });
+        fecharModal(); toast('Produção conferida: ' + (c.insumo ? '−' + fmtQ(c.kg, c.unidadeInsumo) + ' ' + c.insumo + ' · ' : '') + '+' + fmtQ(c.qtdEntra, c.unidadeEntra) + ' ' + c.entraComo + '.');
+        if (depois) depois(); else atualizar();
+      }
+    });
+  }
+  function viewProducao() {
+    const loja = S.minhaLoja();
+    if (ui.prodVer == null) ui.prodVer = 'pend';
+    const pend = prodPendentes();
+    const feitas = S.lancs().filter((l) => l.conferido && !l.conferido.desfeito && S.norm(lojaDoLanc(l)) === S.norm(loja) && l.dia >= S.diaKey(S.addDias(new Date(), -7))).sort((a, b) => String(b.conferido.em).localeCompare(String(a.conferido.em)));
+    const lista = ui.prodVer === 'pend' ? pend : feitas;
+    const comMapa = pend.filter((l) => { const p = S.produto(l.produtoId); return p && p.estoque && p.estoque.insumo; });
+    let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Conferir produção · ' + esc(loja) + '</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0">Para cada produção (etiquetas impressas), confira o que foi usado: sai o <b>insumo bruto em kg</b> e entram as <b>porções</b> no estoque. Últimos 7 dias.</p>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group"><button data-a="prodVer" data-v="pend" aria-pressed="' + (ui.prodVer === 'pend') + '">Pendentes · ' + pend.length + '</button><button data-a="prodVer" data-v="feitas" aria-pressed="' + (ui.prodVer === 'feitas') + '">Conferidas · ' + feitas.length + '</button></div>' +
+      (ui.prodVer === 'pend' && comMapa.length > 1 ? '<button class="btn sec2" data-a="prodTodos">Conferir de uma vez as ' + comMapa.length + ' que já têm insumo definido</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
+    html += lista.length ? lista.map((l) => {
+      const d = new Date(l.manipulacao), c = l.conferido;
+      return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(l.produtoNome) + '</b><span class="dica" style="margin:0;white-space:nowrap">' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + '</span></span>' +
+        '<span class="dica" style="margin:0">Lote ' + esc(l.lote) + ' · ' + fmtQ(l.qtdProd, l.unidade) + (l.porcoes ? ' → ' + plural(l.porcoes, 'porção', 'porções') : '') + (l.responsavel ? ' · ' + esc(l.responsavel) : '') + '</span>' +
+        (c && !c.desfeito ? '<span style="font-size:14px">' + (c.insumo ? '<span style="color:#9A3412">−' + fmtQ(c.kg, c.unidadeInsumo) + ' ' + esc(c.insumo) + '</span> · ' : '') + '<span style="color:var(--green)">+' + fmtQ(c.qtdEntra, c.unidadeEntra) + ' ' + esc(c.entraComo) + '</span><br><span class="dica">Conferido por ' + esc(c.por || '') + ' ' + S.fmtHora(new Date(c.em)) + '</span></span>' +
+          (S.ehAdmin ? '<button class="lnk perigo" data-a="prodDesf" data-v="' + l.id + '" style="align-self:flex-start;min-height:0;padding:2px 0">Desfazer conferência</button>' : '')
+          : '<button class="btn peq" data-a="prodConf" data-v="' + l.id + '">Conferir</button>') + '</div>';
+    }).join('') : '<div class="vazio">' + (ui.prodVer === 'pend' ? 'Nenhuma produção pendente de conferência.' : 'Nenhuma conferida nos últimos 7 dias.') + '</div>';
+    html += '</div></div>';
+    return { html, semNav: true, acoes: {
+      prodVer: (b) => { ui.prodVer = b.dataset.v; atualizar(); },
+      prodConf: (b) => { const l = S.lancamento(b.dataset.v); if (l) conferirLancModal(l); },
+      prodDesf: (b) => modal('<h3>Desfazer a conferência?</h3><p>O insumo volta e as porções saem do estoque.</p><button class="btn perigo" data-m="sim">Desfazer</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.desfazerConferencia(b.dataset.v); fecharModal(); toast('Conferência desfeita.'); atualizar(); } }),
+      prodTodos: () => modal('<h3>Conferir ' + comMapa.length + ' produções?</h3><p>Usa o insumo já definido em cada produto e as quantidades das etiquetas (kg usado e porções).</p><button class="btn" data-m="sim">Conferir todas</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => {
+        let ok = 0; const erros = [];
+        comMapa.forEach((l) => { const p = S.produto(l.produtoId), doc = S.estoqueRel(lojaDoLanc(l)), ins = doc && doc.itens.find((i) => S.norm(i.nome) === S.norm(p.estoque.insumo));
+          const r = S.conferirProducao(l.id, { insumo: p.estoque.insumo, unidadeInsumo: ins ? ins.unidade : '', kg: Number(l.qtdProd) || 0, entraComo: p.estoque.entraComo || l.produtoNome, qtdEntra: Number(l.porcoes) || Number(l.qtdProd) || 0, unidadeEntra: Number(l.porcoes) ? 'UN' : String(l.unidade || 'KG').toUpperCase() });
+          if (r.ok) ok++; else erros.push(l.produtoNome); });
+        fecharModal(); toast(plural(ok, 'produção conferida', 'produções conferidas') + (erros.length ? ' · ' + erros.length + ' com problema' : '') + '.'); atualizar(); } })
+    } };
   }
 
   // Contagem geral: digita o que contou em cada item e salva tudo de uma vez
