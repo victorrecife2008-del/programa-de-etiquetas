@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '124872663a'; window.__VERSAO_EM = '2026-12-08T22:37:45Z';
+window.__VERSAO = '69e7b981b6'; window.__VERSAO_EM = '2026-12-08T22:41:23Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4324,6 +4324,7 @@ const BtPrinter = (() => {
       const inp = (c, v, rot, w, modo) => '<label style="display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--quiet);flex:' + w + ';min-width:0">' + rot + '<input class="inp" data-nf="' + c + '" data-i="' + i + '" value="' + esc(v) + '"' + (modo ? ' inputmode="' + modo + '"' : '') + ' style="height:40px;font-size:15px;padding:0 8px"></label>';
       html += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><b style="font-size:15px">' + esc(l.descricao) + '</b>' +
         '<div style="display:flex;gap:6px">' + inp('ncm', l.ncm, 'NCM', 3, 'numeric') + inp('cfop', l.cfop, 'CFOP', 2, 'numeric') + inp('unidade', l.unidade, 'Unid.', 2) + '</div>' +
+        (soDig(l.ncm).length !== 8 ? '<button class="lnk" data-a="ncmNetNf" data-i="' + i + '" style="align-self:flex-start;min-height:0;padding:2px 0;font-size:13px">🔎 Pesquisar NCM na internet</button>' : '') +
         '<div style="display:flex;gap:6px">' + inp('qtd', S.fmtNum(l.qtd), 'Quantidade', 3, 'decimal') + inp('valor', l.valor ? String(l.valor).replace('.', ',') : '', 'Valor unit. (R$)', 3, 'decimal') + '<span style="flex:3;display:flex;flex-direction:column;justify-content:flex-end;font-size:14px;padding-bottom:10px">= R$ ' + esc(r2(S.num(l.qtd) * S.num(l.valor)).toFixed(2).replace('.', ',')) + '</span></div>' +
           (l.fonteValor === 'saipos' ? '<span class="dica" style="margin:0">Valor puxado do custo da Saipos (estoque).</span>' : !(S.num(l.valor) > 0) ? '<span class="dica" style="margin:0;color:var(--warn)">Sem custo cadastrado: digite o valor uma vez e ele fica guardado.</span>' : '') + '</div>';
     });
@@ -4333,6 +4334,7 @@ const BtPrinter = (() => {
       '</div><div class="rodape-fixo"><button class="btn" data-a="emitir"' + (faltas.length ? ' disabled' : '') + '>' + (teste ? 'Emitir nota de teste' : 'Emitir NF-e') + '</button></div>';
     return { html, semNav: true, acoes: {
       fiscalLoja: (b) => editarFiscalLoja(Number(b.dataset.i)),
+      ncmNetNf: (b) => { const l = linhas[Number(b.dataset.i)]; if (!l) return; pesquisarNcm(l.descricao, (cod) => { l.ncm = cod; ui.nfeRasc.mexidos = ui.nfeRasc.mexidos || {}; ui.nfeRasc.mexidos[l.descricao + '|ncm'] = true; if (l.produtoId) S.salvarFiscalProduto(l.produtoId, { ncm: cod, ncmFonte: '' }); atualizar(); }); },
       change: (el) => {
         if (!el.dataset.nf) return;
         const l = linhas[Number(el.dataset.i)], c = el.dataset.nf; if (!l) return;
@@ -5174,6 +5176,61 @@ const BtPrinter = (() => {
     [/papel aluminio|aluminio/, '76071990'], [/luva/, '40151900'], [/touca/, '65050090'], [/detergente/, '34025000'], [/agua sanitaria|hipoclorito|cloro/, '28289011'], [/\bgas\b|glp/, '27111910'], [/gergelim/, '12074090'], [/\balcool\b/, '22072019']
   ];
   const semAcento = (t) => S.norm(t).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ');
+  // ===== Pesquisa de NCM na internet (tabelasfiscais.com.br: tabela oficial, grátis, sem chave; até 30 buscas por minuto) =====
+  const API_NCM = 'https://tabelasfiscais.com.br/api/v1/ncm/';
+  const cacheNcm = new Map();
+  async function apiNcm(caminho) {
+    if (cacheNcm.has(caminho)) return cacheNcm.get(caminho);
+    const r = await fetch(API_NCM + caminho, { headers: { Accept: 'application/json' } });
+    if (r.status === 429) throw new Error('muitas');
+    if (!r.ok) throw new Error('http ' + r.status);
+    const j = await r.json(); cacheNcm.set(caminho, j); return j;
+  }
+  const PAL_FORA = new Set(['de', 'da', 'do', 'das', 'dos', 'com', 'sem', 'em', 'para', 'tipo', 'kg', 'un', 'pct', 'cx', 'rf', 'porcao', 'grande', 'pequena', 'pequeno', 'media', 'medio', 'branco', 'branca', 'bisnaga', 'caixa', 'pacote', 'fatiado', 'fatiada', 'ralado', 'ralada']);
+  // busca pelo nome inteiro; sem resultado, pelas palavras mais importantes (as mais longas primeiro)
+  async function buscarNcmNet(termo) {
+    const tentar = async (q) => { const j = await apiNcm('buscar?q=' + encodeURIComponent(q)); return ((j && j.resultados) || []).filter((x) => String(x.codigo_num || '').length === 8); };
+    const limpo = semAcento(termo).replace(/\b\d+\w*\b/g, ' ').replace(/\s+/g, ' ').trim();
+    let res = limpo ? await tentar(limpo) : [], usado = limpo;
+    if (!res.length) {
+      const pals = limpo.split(' ').filter((w) => w.length > 2 && !PAL_FORA.has(w)).sort((a, b) => b.length - a.length);
+      for (const w of pals.slice(0, 3)) { res = await tentar(w); if (res.length) { usado = w; break; } }
+    }
+    // descrições curtas ("Outros", "Outras") ganham a descrição de cima, para dar para entender
+    const curtos = res.filter((x) => /^(-\s*)*outr[oa]s?\.?$/i.test(String(x.descricao || '').trim()) || String(x.descricao || '').length < 14).slice(0, 8);
+    await Promise.all(curtos.map(async (x) => { try { const d = await apiNcm(x.codigo_num); const h = (d && (d.hierarquia || [])).filter((y) => y.codigo_num !== x.codigo_num); const pai = h.length ? h[h.length - 1] : d && d.pai; if (pai) x.descricaoPai = pai.descricao; } catch (e) { /* fica só a curta */ } }));
+    return { res, usado };
+  }
+  function pesquisarNcm(nome, aoEscolher) {
+    let termo = nome || '', estado = 'buscando', lista = [], usado = '', erro = '';
+    const sug = ncmSugerido(nome);
+    const corpo = () => '<h3>Pesquisar NCM</h3>' +
+      '<div style="display:flex;gap:8px"><input id="ncm-q" class="inp" type="search" value="' + esc(termo) + '" placeholder="Nome do produto" autocomplete="off"><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-m="buscar">Buscar</button></div>' +
+      (sug ? '<button class="lst-item" data-m="usar" data-v="' + sug + '" style="width:100%;text-align:left"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:700">' + sug.replace(/(\d{4})(\d{2})(\d{2})/, '$1.$2.$3') + ' · sugestão do app</span><span class="dica" style="margin:0">Pelo nome do produto (itens comuns de pizzaria)</span></span></button>' : '') +
+      '<div class="picker-lista" style="max-height:48vh">' +
+      (estado === 'buscando' ? '<div class="vazio">Pesquisando na tabela NCM…</div>'
+        : erro ? '<div class="aviso warn">' + esc(erro) + '</div>'
+        : !lista.length ? '<div class="vazio">Nada encontrado. Tente outra palavra (ex.: só "queijo", "farinha", "embalagem").</div>'
+        : (usado && S.norm(usado) !== S.norm(termo) ? '<div class="dica" style="margin:4px 0">Resultados para "' + esc(usado) + '"</div>' : '') +
+          lista.map((x) => '<button class="lst-item" data-m="usar" data-v="' + esc(x.codigo_num) + '" style="width:100%;text-align:left"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:700">' + esc(x.codigo) + '</span><span style="font-size:13px">' + (x.descricaoPai ? esc(String(x.descricaoPai).replace(/^[-\s]+/, '')) + ' › ' : '') + esc(String(x.descricao).replace(/^[-\s]+/, '')) + '</span></span></button>').join('')) +
+      '</div><p class="dica" style="margin:0">Tabela oficial da NCM (tabelasfiscais.com.br). Confirme com o contador.</p><button class="btn sec2" data-m="fechar">Fechar</button>';
+    let fundo = null;
+    const desenhar = () => { if (fundo && document.body.contains(fundo)) { const md = fundo.querySelector('.modal'); if (md) md.innerHTML = corpo(); } };
+    const buscar = async () => {
+      estado = 'buscando'; erro = ''; desenhar();
+      try { const r = await buscarNcmNet(termo); lista = r.res; usado = r.usado; }
+      catch (e) { lista = []; erro = /muitas/.test(e.message) ? 'Muitas pesquisas seguidas. Espere um minuto e tente de novo.' : navigator.onLine === false ? 'Sem internet agora.' : 'Não foi possível pesquisar agora. Tente de novo.'; }
+      estado = 'pronto'; desenhar();
+    };
+    fundo = modal(corpo(), {
+      input: (el) => { if (el.id === 'ncm-q') termo = el.value; },
+      buscar: (b, m) => { const el = $('#ncm-q', m); if (el) termo = el.value; buscar(); },
+      usar: (b) => { fecharModal(); aoEscolher(b.dataset.v); },
+      fechar: fecharModal
+    });
+    fundo.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'ncm-q') { e.preventDefault(); termo = e.target.value; buscar(); } });
+    buscar();
+  }
   function ncmSugerido(nome) { const n = ' ' + semAcento(nome) + ' '; const r = SUG_NCM.find(([re]) => re.test(n)); return r ? r[1] : ''; }
   function dadosFiscaisDe(p, doc) {
     const it = itemEstoqueDo(p.nome, doc), fz = p.fiscal || {};
@@ -5217,7 +5274,8 @@ const BtPrinter = (() => {
       if (l.p.categoria !== cat) { cat = l.p.categoria; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(cat) + '</div>'; }
       const sug = [l.saipos > 0 && Math.abs(l.saipos - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.saipos + '" style="min-height:0;padding:0;font-size:13px">Saipos: ' + R2(l.saipos) + '</button>' : '',
         l.prod > 0 && Math.abs(l.prod - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.prod + '" style="min-height:0;padding:0;font-size:13px">Produção: ' + R2(l.prod) + '</button>' : '',
-        !okNcm(l) && l.sug ? '<button class="lnk" data-a="ncmUsar" data-id="' + l.p.id + '" data-v="' + l.sug + '" style="min-height:0;padding:0;font-size:13px">NCM sugerido: ' + l.sug + '</button>' : ''].filter(Boolean).join(' · ');
+        !okNcm(l) && l.sug ? '<button class="lnk" data-a="ncmUsar" data-id="' + l.p.id + '" data-v="' + l.sug + '" style="min-height:0;padding:0;font-size:13px">NCM sugerido: ' + l.sug + '</button>' : '',
+        '<button class="lnk" data-a="ncmNet" data-id="' + l.p.id + '" style="min-height:0;padding:0;font-size:13px">🔎 Pesquisar NCM</button>'].filter(Boolean).join(' · ');
       const falta = !okNcm(l) || !(l.custo > 0);
       html += '<div class="card" style="padding:8px 10px 8px 14px;display:flex;flex-direction:column;gap:6px' + (falta ? ';border-left:4px solid var(--warn)' : '') + '">' +
         '<div style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:600">' + esc(l.p.nome) + '</span>' + (l.custo > 0 ? '<button class="lnk" data-a="custoHist" data-id="' + l.p.id + '" style="min-height:0;padding:0;font-size:12px">histórico</button>' : '') + '</div>' +
@@ -5238,6 +5296,7 @@ const BtPrinter = (() => {
         atualizar();
       },
       custoUsar: (bt) => { S.salvarFiscalProduto(bt.dataset.id, { custo: Number(bt.dataset.v) }); toast('Custo atualizado.'); atualizar(); },
+      ncmNet: (bt) => { const pr = S.produto(bt.dataset.id); if (pr) pesquisarNcm(pr.nome, (cod) => { S.salvarFiscalProduto(pr.id, { ncm: cod, ncmFonte: '' }); toast(pr.nome + ': NCM ' + cod + '.'); atualizar(); }); },
       ncmUsar: (bt) => { S.salvarFiscalProduto(bt.dataset.id, { ncm: bt.dataset.v, ncmFonte: 'sugestão' }); atualizar(); },
       fiscalAuto: () => { const r = preencherFiscalAuto(); toast('Preenchido: ' + plural(r.ncm, 'NCM', 'NCMs') + ' e ' + plural(r.custo, 'custo', 'custos') + '.'); atualizar(); }
     } };
@@ -6053,6 +6112,7 @@ const BtPrinter = (() => {
       '<span class="tag" style="' + (ok ? '' : 'background:var(--warn-bg);color:var(--warn)') + '">' + (ok ? 'NCM ' + esc(fz.ncm) + ' · CFOP ' + esc(fz.cfop || cfg.cfopInsumo || '') : 'incompleto') + '</span></summary>' +
       '<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">' +
       '<div class="grid2">' + campo('ncm', 'NCM', fz.ncm, '8 números', 'numeric') + campo('cest', 'CEST', fz.cest, 'Se tiver', 'numeric') + '</div>' +
+      '<button class="btn sec2 peq" data-a="ncmNet">🔎 Pesquisar NCM na internet</button>' +
       '<div class="grid2">' + campo('cfop', 'CFOP (dentro de PE)', fz.cfop, cfg.cfopInsumo || '5152', 'numeric') + campo('cfopExterno', 'CFOP (fora de PE)', fz.cfopExterno, '6152', 'numeric') + '</div>' +
       '<div class="grid2">' + campo('unidade', 'Unidade na nota', fz.unidade, 'UN, KG, L') + campo('custo', 'Valor unitário (R$)', fz.custo ? String(fz.custo).replace('.', ',') : '', 'Ex.: 12,50', 'decimal') + '</div>' +
       '<div class="campo" style="gap:4px"><label class="lbl" for="fz-origem" style="font-size:13px">Origem da mercadoria</label><select id="fz-origem" data-fz="origem" class="inp" style="height:44px">' + ORIGENS.map(([v, t]) => '<option value="' + v + '"' + (String(fz.origem == null ? cfg.icmsOrigem || '0' : fz.origem) === v ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></div>' +
@@ -6095,6 +6155,7 @@ const BtPrinter = (() => {
     return {
       html, semNav: true,
       acoes: {
+        ncmNet: () => pesquisarNcm(f.nome || '', (cod) => { f.fiscal = Object.assign({}, f.fiscal || {}, { ncm: cod, ncmFonte: '' }); const el = $('#fz-ncm'); if (el) el.value = cod; else atualizar(); toast('NCM ' + cod + ' escolhido. Salve o produto.'); }),
         input: (el) => { if (el.id === 'p-nome') { f.nome = el.value; if (e.nome) { delete e.nome; } } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
         change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; if (el.id === 'p-semetq') { f.semEtiqueta = el.checked; f._semEtqMudou = true; } if (el.id === 'p-coz') { f.cozimento = el.checked; f._cozMudou = true; } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
         dia: (b) => { const k = b.dataset.k; f.dias[k] = Math.max(0, Math.min(365, f.dias[k] + Number(b.dataset.d))); delete e.dias; atualizar(); },
