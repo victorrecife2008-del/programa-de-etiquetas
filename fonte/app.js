@@ -4669,8 +4669,16 @@
   let downloads = null;
   window.addEventListener('resize', () => { if (rota().nome === 'imprimir') atualizar(); });
   let ultimaNfeSig = '';
+  // NCM dos produtos que faltavam na NF-e de transferência (08/12/2026); só preenche se o produto ainda não tem NCM
+  const NCM_PADRAO = { 'bisnaga de catupiry': '04061090', 'bisnaga de cream cheese': '04061090', 'bisnaga de chocolate forneavel': '18069000', 'milho verde': '20058000',
+    'caixa de leite': '04012010', 'fuba mimoso': '11022000', 'touca descartavel': '65050090', 'agua sanitaria': '28289011' };
+  function preencherNcmPadrao() {
+    if (!S.ehAdmin || S.modo !== 'nuvem') return;
+    const sem = (t) => S.norm(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    S.produtos().forEach((p) => { const n = NCM_PADRAO[sem(p.nome)]; if (n && !((p.fiscal || {}).ncm)) S.salvarFiscalProduto(p.id, { ncm: n }); });
+  }
   S.aoMudar((motivo) => {
-    if (motivo === 'carregado') { carregado = true; render(); return; }
+    if (motivo === 'carregado') { carregado = true; render(); setTimeout(preencherNcmPadrao, 6000); return; }
     if (!carregado) return;
     const v = rota().nome;
     if (['inicio', 'produtos', 'relatorio', 'ajustes'].includes(v) || motivo === 'erro') { atualizar(); return; }
