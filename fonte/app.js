@@ -2054,6 +2054,14 @@
       const o = String(m.obs || '').match(/^(?:para|de)\s+([^(·]+)/i); return o ? o[1].trim() : '';
     };
     const todos = ((doc && doc.manuais) || []).map((m) => { const og = origemMov(m); return Object.assign({}, m, { dia: S.diaKey(new Date(m.em)), cat: catDe(m.nome), og, outra: og === 'transf' ? outraLoja(m) : '' }); });
+    // movimentações da Saipos (importadas do relatório): carrega os dias do período escolhido
+    const hojeK = S.diaKey(new Date()), md = ui.movData;
+    const deK = /^\d{4}-/.test(md) ? md : md === 'hoje' ? hojeK : S.diaKey(S.addDias(new Date(), -((md === '30' ? 30 : md === '7' ? 7 : 62) - 1)));
+    const ateK = /^\d{4}-/.test(md) ? md : hojeK, chaveS = loja + '|' + deK + '|' + ateK;
+    if (!ui.movsS || ui.movsS.chave !== chaveS) { ui.movsS = { chave: chaveS, lista: null }; S.movsSaipos(loja, deK, ateK).then((ls) => { if (ui.movsS && ui.movsS.chave === chaveS) { ui.movsS.lista = ls; atualizar(); } }); }
+    (ui.movsS.lista || []).forEach((m, i) => todos.push({ id: 's' + i, em: m.em, nome: m.nome, qtd: m.qtd, unidade: m.unidade, motivo: m.motivo, obs: m.obs || '', tipo: m.qtd >= 0 ? 'entrada' : 'saida', saipos: true, por: 'Saipos',
+      dia: S.diaKey(new Date(m.em)), cat: String(m.grupo || catDe(m.nome)).trim().toUpperCase() || 'SEM CATEGORIA', og: 'saipos', outra: '' }));
+    todos.sort((a, b) => String(b.em).localeCompare(String(a.em)));
     if (ui.movOg == null) ui.movOg = '';
     if (ui.movLoja == null) ui.movLoja = '';
     if (ui.movOg !== 'transf') ui.movLoja = '';
@@ -2076,17 +2084,20 @@
       '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todas') + chip('entrada', 'Entradas') + chip('saida', 'Saídas') + chip('ajuste', 'Ajustes') + chip('estorno', 'Estornos') + '</div>' +
       filtroDataHtml(ui.movData, 'movD') +
       '<div class="grid2"><div class="campo"><label class="lbl" for="mov-og">Tipo de movimentação</label><select id="mov-og" class="inp">' +
-        [['', 'Todas'], ['transf', 'Transferências'], ['req', 'Requisições e retiradas'], ['prod', 'Produção'], ['cont', 'Inventário e contagem'], ['manual', 'Entradas e saídas manuais']].map(([v, t]) => '<option value="' + v + '"' + (ui.movOg === v ? ' selected' : '') + '>' + t + (v ? ' (' + todos.filter((m) => m.og === v).length + ')' : '') + '</option>').join('') + '</select></div>' +
+        [['', 'Todas'], ['saipos', 'Saipos (vendas, NF, perdas…)'], ['transf', 'Transferências'], ['req', 'Requisições e retiradas'], ['prod', 'Produção'], ['cont', 'Inventário e contagem'], ['manual', 'Entradas e saídas manuais']].map(([v, t]) => '<option value="' + v + '"' + (ui.movOg === v ? ' selected' : '') + '>' + t + (v ? ' (' + todos.filter((m) => m.og === v).length + ')' : '') + '</option>').join('') + '</select></div>' +
       (ui.movOg === 'transf' ? '<div class="campo"><label class="lbl" for="mov-loja">Loja da transferência</label><select id="mov-loja" class="inp"><option value="">Todas as lojas</option>' + lojasT.map((l) => '<option' + (ui.movLoja === l ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>' : '<div></div>') + '</div>' +
       '<div class="grid2"><div class="campo"><label class="lbl" for="mov-cat">Categoria</label><select id="mov-cat" class="inp"><option value="">Todas as categorias</option>' + cats.map((c) => '<option' + (ui.movCat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="mov-item">Item</label><input id="mov-item" class="inp" type="search" list="mov-itens" placeholder="Todos os itens" value="' + esc(ui.movItem) + '" autocomplete="off"><datalist id="mov-itens">' + nomesItens.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist></div></div>' +
       ((ui.movCat || ui.movItem || ui.movOg) ? '<div style="display:flex;justify-content:space-between;align-items:center"><span class="dica" style="margin:0">' + plural(lista.length, 'movimentação', 'movimentações') + ' no filtro</span><button class="lnk" data-a="movLimpar" style="min-height:0;padding:0">Limpar filtros</button></div>' : '') + resumo +
+      (ui.movsS && ui.movsS.lista === null ? '<p class="dica" style="margin:0">Carregando as movimentações da Saipos…</p>' : '') +
       (lista.length ? '<button class="btn sec2 peq" data-a="movPlan">' + I.pdf + 'Baixar planilha</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
-    html += lista.length ? lista.map((m) => { const d = new Date(m.em), cor = m.qtd > 0 ? 'var(--green)' : m.qtd < 0 ? '#9A3412' : 'var(--quiet)';
+    const MAXL = 300, visL = lista.slice(0, MAXL);
+    html += lista.length ? visL.map((m) => { const d = new Date(m.em), cor = m.qtd > 0 ? 'var(--green)' : m.qtd < 0 ? '#9A3412' : 'var(--quiet)';
       return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:4px' + (m.estornado ? ';opacity:.55' : '') + '"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(m.nome) + '</b><b style="color:' + cor + ';white-space:nowrap">' + (m.qtd > 0 ? '+' : m.qtd < 0 ? '−' : '') + fmtQ(Math.abs(m.qtd), m.unidade) + '</b></span>' +
-        '<span class="dica" style="margin:0">' + esc(m.cat) + ' · ' + (m.og === 'manual' || m.tipo === 'ajuste' || m.tipo === 'estorno' ? TIT_MOV[m.tipo] : (m.qtd < 0 ? 'Saída' : 'Entrada')) + (m.og === 'transf' && m.outra ? (m.qtd < 0 ? ' para ' : ' de ') + '<b>' + esc(m.outra) + '</b>' : '') + (m.motivo ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (m.por ? ' · ' + esc(m.por) : '') + ' · saldo ficou ' + fmtQ(m.saldo, m.unidade) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
-        (S.ehAdmin && !m.estornado && m.tipo !== 'estorno' ? '<button class="lnk perigo" data-a="estornar" data-v="' + esc(m.id) + '" style="align-self:flex-start;min-height:0;padding:2px 0">Desfazer</button>' : '') + '</div>'; }).join('')
+        '<span class="dica" style="margin:0">' + (m.saipos ? '<span class="pill" style="font-size:11px;padding:1px 6px;margin-right:4px">Saipos</span>' : '') + esc(m.cat) + ' · ' + (m.saipos ? esc(m.motivo || (m.qtd < 0 ? 'Saída' : 'Entrada')) : m.og === 'manual' || m.tipo === 'ajuste' || m.tipo === 'estorno' ? TIT_MOV[m.tipo] : (m.qtd < 0 ? 'Saída' : 'Entrada')) + (m.og === 'transf' && m.outra ? (m.qtd < 0 ? ' para ' : ' de ') + '<b>' + esc(m.outra) + '</b>' : '') + (m.motivo && !m.saipos ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (m.por ? ' · ' + esc(m.por) : '') + (m.saipos ? '' : ' · saldo ficou ' + fmtQ(m.saldo, m.unidade)) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
+        (S.ehAdmin && !m.saipos && !m.estornado && m.tipo !== 'estorno' ? '<button class="lnk perigo" data-a="estornar" data-v="' + esc(m.id) + '" style="align-self:flex-start;min-height:0;padding:2px 0">Desfazer</button>' : '') + '</div>'; }).join('')
       : '<div class="vazio">Nenhuma movimentação nesse filtro.</div>';
+    if (lista.length > MAXL) html += '<p class="dica" style="text-align:center">Mostrando as ' + MAXL + ' mais recentes de ' + lista.length + '. Use os filtros ou baixe a planilha para ver todas.</p>';
     html += '</div></div>';
     return { html, semNav: true, acoes: {
       movT: (b) => { ui.movTipo = b.dataset.v; atualizar(); },

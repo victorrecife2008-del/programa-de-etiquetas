@@ -538,7 +538,32 @@ const Store = (() => {
     doc.ultimoMov = maior;
     doc.importacoes = [{ em: new Date().toISOString(), por: perfil ? perfil.nome : '', de: info.de || '', ate: info.ate || '', arquivo: info.arquivo || '', linhas: movs.length, novas, puladas }].concat(doc.importacoes || []).slice(0, 20);
     salvarEstoqueRel(nome, doc);
+    guardarMovsSaipos(nome, movs, arqDia);
     return { novas, puladas, itens: doc.itens.length };
+  }
+  // ===== Movimentações vindas da Saipos (vendas, entradas por NF, perdas…), uma por linha do relatório =====
+  // Guardadas por loja e por dia em "movsSaipos/<loja>_<dia>"; o dia é trocado inteiro quando o arquivo traz ele igual ou mais completo.
+  const idMovsSaipos = (loja, dia) => idEstoqueRel(loja).replace(/^rel-/, '') + '_' + dia;
+  const cacheMovsSaipos = new Map();
+  function guardarMovsSaipos(loja, movs, arqDia) {
+    if (!rdb || modo !== 'nuvem') return;
+    const porDia = {};
+    movs.forEach((m) => { const d = diaKey(new Date(m.em)); (porDia[d] = porDia[d] || []).push({ em: m.em, nome: m.nome, grupo: m.grupo || '', motivo: m.motivo || '', qtd: m.qtd, unidade: m.unidade || '', custo: m.custo || 0, ident: m.ident || '', obs: m.obs || '' }); });
+    Object.keys(porDia).forEach((d) => {
+      const ref = rdb.doc('movsSaipos/' + idMovsSaipos(loja, d));
+      ref.get().then((x) => { const n = x.exists ? ((x.data().movs || []).length) : 0; if (porDia[d].length >= n) { cacheMovsSaipos.delete(loja + '|' + d); return ref.set({ loja, dia: d, movs: porDia[d], em: new Date().toISOString() }); } })
+        .catch(() => ref.set({ loja, dia: d, movs: porDia[d], em: new Date().toISOString() }).catch(() => {}));
+    });
+  }
+  // carrega os dias pedidos (até 62) e devolve as movimentações da Saipos dessa loja
+  async function movsSaipos(loja, de, ate) {
+    if (!rdb || modo !== 'nuvem') return [];
+    const dias = []; for (let d = deKey(de); diaKey(d) <= ate && dias.length < 62; d = addDias(d, 1)) dias.push(diaKey(d));
+    const res = await Promise.all(dias.map(async (d) => {
+      const k = loja + '|' + d; if (cacheMovsSaipos.has(k)) return cacheMovsSaipos.get(k);
+      try { const x = await rdb.doc('movsSaipos/' + idMovsSaipos(loja, d)).get(); const v = x.exists ? (x.data().movs || []) : []; cacheMovsSaipos.set(k, v); return v; } catch (e) { return []; }
+    }));
+    return [].concat(...res);
   }
   // Estoque de um dia que já passou: saldo atual "voltando" tudo o que entrou e saiu depois daquele momento.
   // momento 'abertura' = início do dia (antes de abastecer e vender); 'fechamento' = fim do dia.
@@ -1265,7 +1290,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,

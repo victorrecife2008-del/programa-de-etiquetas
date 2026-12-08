@@ -32,6 +32,12 @@ service cloud.firestore {
     match /config/contadores {
       allow read, write: if ativo();
     }
+    // movimentações importadas do relatório da Saipos (uma por linha), guardadas por loja e dia
+    match /movsSaipos/{id} {
+      allow read: if admin() || daLoja(resource.data.loja);
+      allow create, update: if admin() || daLoja(request.resource.data.loja);
+      allow delete: if admin();
+    }
     match /config/{id} {
       allow read: if ativo();
       allow write: if admin();
