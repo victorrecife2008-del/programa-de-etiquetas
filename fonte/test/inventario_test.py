@@ -25,7 +25,7 @@ async def main():
         await pg.wait_for_timeout(200)
         check('Inventário' in await pg.inner_text('body'), 'card do inventário no Início')
         await pg.click('a[href="#/inventario"]'); await pg.wait_for_timeout(300)
-        check(f'todos os {n} produtos' in await pg.inner_text('body'), 'tela própria do inventário')
+        check(f'Inventário completo · {n} produtos' in await pg.inner_text('body'), 'tela própria do inventário')
         await pg.click('[data-a=invIniciar]'); await pg.wait_for_timeout(300)
         body = await pg.inner_text('body')
         cats = sorted(set(x['cat'] for x in prods))

@@ -280,7 +280,7 @@
         (ent.length ? 'Entregas de hoje: ' + rec + ' de ' + ent.length + ' recebidas' : 'Nenhuma entrega marcada para hoje') + '</span></span>' + I.seta + '</a>'; }
     { const de = S.estoqueRel(S.minhaLoja()), aberto = de && de.inventario && de.inventario.base === 'produtos';
       html += '<a class="card linha" href="#/inventario" style="text-decoration:none;color:inherit"><span style="color:var(--green)">' + I.nav.estoque + '</span><span class="tx"><span class="t1">Inventário</span><span class="t2">' +
-        (aberto ? 'Em andamento · ' + Object.keys(de.inventario.contas || {}).length + ' de ' + S.produtos().length + ' produtos contados' : 'Contar todos os produtos por categoria') + '</span></span>' + I.seta + '</a>'; }
+        (aberto ? 'Em andamento · ' + Object.keys(de.inventario.contas || {}).length + ' de ' + S.produtos().length + ' produtos contados' : 'Completo, por grupo ou por item') + '</span></span>' + I.seta + '</a>'; }
     html += '<div class="grid3">' +
       '<div class="stat"><b>' + tot.etiquetas + '</b><span>impressas hoje</span></div>' +
       '<button class="stat' + (vencem.length ? ' alerta' : '') + '" style="text-align:left" data-a="vencem"><b>' + vencem.length + '</b><span>vencem hoje</span></button>' +
@@ -2360,7 +2360,7 @@
       if (ui.invSit == null) ui.invSit = '';
       const d = new Date(r.finalizadoEm), itens = r.itens.filter((i) => !ui.invSit || i.situacao === ui.invSit);
       const chip = (v, t, n) => '<button class="chip" data-a="invSit" data-v="' + v + '" aria-pressed="' + (ui.invSit === v) + '" style="white-space:nowrap">' + t + (n != null ? ' · ' + n : '') + '</button>';
-      let html = hdr('#/inventario', 'Inventário') + '<div class="sec"><div class="card linha"><span class="tx"><span class="t1">Finalizado em ' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="t2">' + esc(r.por || '') + '</span></span></div>' +
+      let html = hdr('#/inventario', 'Inventário') + '<div class="sec"><div class="card linha"><span class="tx"><span class="t1">Finalizado em ' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="t2">' + (r.alcance ? '<b>Parcial:</b> ' + esc(r.alcance) + ' · ' : '') + esc(r.por || '') + '</span></span></div>' +
         '<div class="grid2"><div class="stat"><b style="color:var(--green)">' + r.bateu + '</b><span>bateram</span></div><div class="stat"><b style="color:#B3261E">' + r.faltou + '</b><span>faltaram</span></div><div class="stat"><b style="color:#1D4ED8">' + r.sobrou + '</b><span>sobraram</span></div><div class="stat"><b>' + r.naoContados + '</b><span>não contados</span></div></div>' +
         '<button class="btn" data-a="invPdf">' + I.pdf + 'Baixar PDF do inventário</button><button class="btn sec2 peq" data-a="invPlan">Baixar planilha</button>' +
         '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todos', r.itens.length) + chip('faltou', 'Faltou', r.faltou) + chip('sobrou', 'Sobrou', r.sobrou) + chip('bateu', 'Bateu', r.bateu) + chip('nao', 'Não contados', r.naoContados) + '</div></div><div class="sec" style="padding-top:0"><div class="lst">';
@@ -2372,15 +2372,40 @@
       html += '</div></div>';
       return { html, semNav: true, acoes: { invSit: (b) => { ui.invSit = b.dataset.v; atualizar(); }, invPdf: (b) => inventarioPdf(r, b), invPlan: () => planilhaInventario(loja, r) } };
     }
-    // sem inventário aberto: começar + anteriores
+    // sem inventário aberto: começar (completo ou só um grupo / alguns itens) + anteriores
     if (!inv) {
-      const n = S.produtos().length;
-      let html = hdr('#/estoque') + '<div class="sec"><p class="dica" style="margin:0">Carrega <b>todos os ' + n + ' produtos</b>, separados por categoria. Conte cada um; vários celulares podem contar ao mesmo tempo e tudo é salvo na hora. No fim sai o <b>PDF</b> com o que faltou, bateu ou sobrou, e o estoque é ajustado.</p>' +
-        '<button class="btn" data-a="invIniciar"' + (n ? '' : ' disabled') + '>Iniciar inventário</button></div>';
+      const prods = S.produtos(), n = prods.length;
+      if (!ui.invEsc) ui.invEsc = { cats: [], pids: [], busca: '' };
+      const E = ui.invEsc, catDe = (p) => p.categoria || 'Sem categoria';
+      const cats = Array.from(new Set(prods.map(catDe))).sort((x, y) => x.localeCompare(y, 'pt-BR'));
+      const nCat = (c) => prods.filter((p) => catDe(p) === c).length;
+      const selProds = prods.filter((p) => E.cats.includes(catDe(p)) || E.pids.includes(p.id));
+      const bq = S.norm(E.busca);
+      const achados = bq ? prods.filter((p) => S.norm(p.nome).includes(bq)).slice(0, 30) : [];
+      let html = hdr('#/estoque') + '<div class="sec"><p class="dica" style="margin:0">Conte cada produto; vários celulares podem contar ao mesmo tempo e tudo é salvo na hora. No fim sai o <b>PDF</b> com o que faltou, bateu ou sobrou, e o estoque é ajustado.</p>' +
+        '<button class="btn" data-a="invIniciar"' + (n ? '' : ' disabled') + '>Inventário completo · ' + plural(n, 'produto', 'produtos') + '</button></div>' +
+        '<div class="sec-t"><h2>Ou só uma parte</h2></div><div class="sec">' +
+        '<p class="dica" style="margin:0">Escolha um ou mais grupos e/ou itens. Só eles são contados e ajustados; o resto do estoque não muda.</p>' +
+        '<div class="dica" style="margin:4px 0 0;font-weight:700">Grupos</div>' +
+        '<div class="chips">' + cats.map((c) => '<button class="chip" data-a="invEscCat" data-v="' + esc(c) + '" aria-pressed="' + E.cats.includes(c) + '">' + esc(c) + ' · ' + nCat(c) + '</button>').join('') + '</div>' +
+        '<div class="dica" style="margin:8px 0 0;font-weight:700">Itens</div>' +
+        '<input class="inp" id="inv-esc-busca" placeholder="Buscar produto para incluir" value="' + esc(E.busca) + '" autocomplete="off">' +
+        (achados.length ? '<div class="lst">' + achados.map((p) => { const on = E.pids.includes(p.id) || E.cats.includes(catDe(p));
+          return '<button class="lst-item" data-a="invEscItem" data-v="' + esc(p.id) + '"' + (E.cats.includes(catDe(p)) ? ' disabled' : '') + ' style="width:100%;text-align:left"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(p.nome) + '</span><span class="dica" style="margin:0">' + esc(catDe(p)) + (E.cats.includes(catDe(p)) ? ' · já entra pelo grupo' : '') + '</span></span><b style="font-size:18px">' + (on ? '✓' : '+') + '</b></button>'; }).join('') + '</div>'
+          : bq ? '<div class="vazio">Nenhum produto com esse nome.</div>' : '') +
+        (E.pids.length ? '<div class="chips">' + E.pids.map((id) => { const p = prods.find((x) => x.id === id); return p ? '<button class="chip" data-a="invEscItem" data-v="' + esc(id) + '" aria-pressed="true">' + esc(p.nome) + ' ✕</button>' : ''; }).join('') + '</div>' : '') +
+        '<button class="btn" data-a="invIniciarParte"' + (selProds.length ? '' : ' disabled') + '>' + (selProds.length ? 'Iniciar inventário de ' + plural(selProds.length, 'produto', 'produtos') : 'Escolha um grupo ou item') + '</button></div>';
       const hist = ((doc && doc.inventarios) || []).filter((r) => r.base === 'produtos');
       if (hist.length) html += '<div class="sec-t"><h2>Inventários anteriores</h2></div><div class="sec"><div class="lst">' + hist.map((r) => { const d = new Date(r.finalizadoEm);
-        return '<a class="lst-item" href="#/inventario?ver=' + esc(r.id) + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + S.fmtData(d) + ' ' + S.fmtHora(d) + '</span><span class="dica" style="margin:0">' + esc(r.por || '') + ' · <span style="color:#B3261E">' + r.faltou + ' faltaram</span> · <span style="color:#1D4ED8">' + r.sobrou + ' sobraram</span> · ' + r.bateu + ' bateram</span></span>' + I.seta + '</a>'; }).join('') + '</div></div>';
-      return { html, semNav: true, acoes: { invIniciar: () => { S.iniciarInventario(loja); ui.invCat = ''; atualizar(); } } };
+        return '<a class="lst-item" href="#/inventario?ver=' + esc(r.id) + '"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + S.fmtData(d) + ' ' + S.fmtHora(d) + (r.alcance ? ' · <span style="font-weight:500;color:var(--quiet)">Parcial: ' + esc(r.alcance) + '</span>' : '') + '</span><span class="dica" style="margin:0">' + esc(r.por || '') + ' · <span style="color:#B3261E">' + r.faltou + ' faltaram</span> · <span style="color:#1D4ED8">' + r.sobrou + ' sobraram</span> · ' + r.bateu + ' bateram</span></span>' + I.seta + '</a>'; }).join('') + '</div></div>';
+      const tg = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); };
+      return { html, semNav: true, acoes: {
+        invIniciar: () => { S.iniciarInventario(loja); ui.invCat = ''; ui.invEsc = null; atualizar(); },
+        invIniciarParte: () => { S.iniciarInventario(loja, { cats: E.cats, pids: E.pids.filter((id) => { const p = prods.find((x) => x.id === id); return p && !E.cats.includes(catDe(p)); }) }); ui.invCat = ''; ui.invEsc = null; atualizar(); },
+        invEscCat: (bt) => { tg(E.cats, bt.dataset.v); atualizar(); },
+        invEscItem: (bt) => { tg(E.pids, bt.dataset.v); atualizar(); },
+        input: (el) => { if (el.id === 'inv-esc-busca') { E.busca = el.value; atualizar(); } }
+      } };
     }
     const linhas = S.linhasInventario(loja);
     // revisão
@@ -2409,7 +2434,7 @@
     const n = linhas.filter((l) => l.contado != null).length, d0 = new Date(inv.iniciadoEm);
     const nCat = (c) => { const x = linhas.filter((l) => l.categoria === c); return x.filter((l) => l.contado != null).length + '/' + x.length; };
     let html = hdr('#/estoque') + '<div class="sec">' +
-      '<div class="card linha"><span class="tx"><span class="t1" id="inv-prog">' + n + ' de ' + linhas.length + ' produtos contados</span><span class="t2">Começou ' + S.fmtData(d0, true) + ' ' + S.fmtHora(d0) + (inv.por ? ' · ' + esc(inv.por) : '') + ' · salva sozinho</span></span></div>' +
+      '<div class="card linha"><span class="tx"><span class="t1" id="inv-prog">' + n + ' de ' + linhas.length + ' produtos contados</span><span class="t2">' + (inv.escopo ? '<b>Parcial:</b> ' + esc(S.alcanceInventario(inv)) + ' · ' : '') + 'Começou ' + S.fmtData(d0, true) + ' ' + S.fmtHora(d0) + (inv.por ? ' · ' + esc(inv.por) : '') + ' · salva sozinho</span></span></div>' +
       '<div style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div id="inv-bar" style="height:100%;width:' + Math.round(n / Math.max(1, linhas.length) * 100) + '%;background:var(--green)"></div></div>' +
       '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px"><button class="chip" data-a="invCat" data-v="" aria-pressed="' + !ui.invCat + '">Todas</button>' + cats.map((c) => '<button class="chip" data-a="invCat" data-v="' + esc(c) + '" aria-pressed="' + (ui.invCat === c) + '" style="white-space:nowrap">' + esc(c) + ' · ' + nCat(c) + '</button>').join('') + '</div>' +
       '<input class="inp" id="inv-busca" placeholder="Buscar produto" value="' + esc(ui.invBusca) + '">' +
@@ -2455,7 +2480,7 @@
     const cab = () => { ctx.fillStyle = '#eee'; ctx.fillRect(mm(M), mm(y), mm(W - 2 * M), mm(6.5)); ctx.fillStyle = '#000'; f('700', 2.7); let x = M;
       cols.forEach((co) => { ctx.textAlign = co[2] ? 'right' : 'left'; ctx.fillText(co[0], mm(co[2] ? x + co[1] - 1.5 : x + 1.5), mm(y + 4.4)); x += co[1]; }); ctx.textAlign = 'left'; y += 6.5; };
     nova();
-    f('700', 7); ctx.fillText('INVENTÁRIO', mm(M), mm(y + 7)); ctx.textAlign = 'right'; f('700', 4.5); ctx.fillText(r.loja || '', mm(W - M), mm(y + 6)); f('400', 2.8); ctx.fillText('Finalizado em ' + S.fmtData(d) + ' ' + S.fmtHora(d) + (r.por ? ' · ' + r.por : ''), mm(W - M), mm(y + 11)); ctx.textAlign = 'left';
+    f('700', 7); ctx.fillText(r.alcance ? 'INVENTÁRIO PARCIAL' : 'INVENTÁRIO', mm(M), mm(y + 7)); if (r.alcance) { f('400', 3); ctx.fillText(cortar(r.alcance, 95), mm(M), mm(y + 12)); } ctx.textAlign = 'right'; f('700', 4.5); ctx.fillText(r.loja || '', mm(W - M), mm(y + 6)); f('400', 2.8); ctx.fillText('Finalizado em ' + S.fmtData(d) + ' ' + S.fmtHora(d) + (r.por ? ' · ' + r.por : ''), mm(W - M), mm(y + 11)); ctx.textAlign = 'left';
     y += 16;
     const res = [['BATERAM', r.bateu, '#1E7F4F'], ['FALTARAM', r.faltou, '#B3261E'], ['SOBRARAM', r.sobrou, '#1D4ED8'], ['NÃO CONTADOS', r.naoContados, '#555']], bw = (W - 2 * M - 9) / 4;
     res.forEach(([t, n, cor], k) => { const x = M + k * (bw + 3); ctx.strokeStyle = '#000'; ctx.lineWidth = mm(0.25); ctx.strokeRect(mm(x), mm(y), mm(bw), mm(13)); ctx.fillStyle = cor; f('700', 6); ctx.fillText(String(n), mm(x + 3), mm(y + 7.5)); f('700', 2.4); ctx.fillText(t, mm(x + 3), mm(y + 11.2)); ctx.fillStyle = '#000'; });

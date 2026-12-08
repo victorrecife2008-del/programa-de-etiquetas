@@ -755,19 +755,31 @@ const Store = (() => {
     return doc.itens.find((i) => i.id === alvo) || doc.itens.find((i) => i.id.startsWith(alvo + '-') || alvo.startsWith(i.id + '-')) || null;
   }
   // linhas do inventário: [{ pid, nome, categoria, unidade, sistema, contado (null = não contado), dif, situacao }]
+  // texto do que entrou no inventário: '' = completo; senão 'Queijos, Bebidas + 2 itens'
+  function alcanceInventario(inv) {
+    const e = inv && inv.escopo; if (!e) return '';
+    const ps = (e.pids || []).map((id) => (produto(id) || {}).nome).filter(Boolean);
+    const partes = (e.cats || []).slice();
+    if (ps.length) partes.push(ps.length <= 3 ? ps.join(', ') : ps.slice(0, 2).join(', ') + ' + ' + (ps.length - 2) + ' itens');
+    return partes.join(', ');
+  }
   function linhasInventario(loja) {
-    const doc = estoqueRel(loja), c = (doc && doc.inventario && doc.inventario.contas) || {};
-    return produtos().map((p) => {
+    const doc = estoqueRel(loja), c = (doc && doc.inventario && doc.inventario.contas) || {}, e = doc && doc.inventario && doc.inventario.escopo;
+    const dentro = (p) => !e || (e.cats || []).includes(p.categoria || 'Sem categoria') || (e.pids || []).includes(p.id);
+    return produtos().filter(dentro).map((p) => {
       const it = itemDoProduto(doc, p), sistema = it ? Number(it.atual) || 0 : 0, cc = c[p.id];
       const contado = cc != null ? Number(cc.q) : null, dif = contado == null ? null : r4(contado - sistema);
       return { pid: p.id, nome: p.nome, categoria: p.categoria || 'Sem categoria', unidade: String(unidadeProd(p, it)).toUpperCase(), sistema, contado, dif, por: cc ? cc.por : '',
         situacao: contado == null ? 'nao' : Math.abs(dif) < 1e-9 ? 'bateu' : dif < 0 ? 'faltou' : 'sobrou', custo: (p.fiscal && Number(p.fiscal.custo)) || (it ? Number(it.custo) || 0 : 0) };
     }).sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR'));
   }
-  function iniciarInventario(loja) {
+  // escopo (opcional): { cats: [categorias], pids: [ids de produtos] } — inventário só de um grupo ou de alguns itens
+  function iniciarInventario(loja, escopo) {
     const doc = docEstoque(loja);
     if (doc.inventario && doc.inventario.base === 'produtos') return doc.inventario;
+    const esc = escopo && ((escopo.cats || []).length || (escopo.pids || []).length) ? { cats: (escopo.cats || []).slice(), pids: (escopo.pids || []).slice() } : null;
     doc.inventario = { id: uid(), base: 'produtos', iniciadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', contas: {} };
+    if (esc) doc.inventario.escopo = esc;
     salvarEstoqueRel(loja, doc);
     return doc.inventario;
   }
@@ -794,7 +806,7 @@ const Store = (() => {
     });
     doc.itens.sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     const conta = (s) => linhas.filter((l) => l.situacao === s).length;
-    const resumo = { id: inv.id, base: 'produtos', loja, iniciadoEm: inv.iniciadoEm, iniciadoPor: inv.por, finalizadoEm: agora, por: perfil ? perfil.nome : '',
+    const resumo = { id: inv.id, base: 'produtos', loja, alcance: alcanceInventario(inv), iniciadoEm: inv.iniciadoEm, iniciadoPor: inv.por, finalizadoEm: agora, por: perfil ? perfil.nome : '',
       bateu: conta('bateu'), faltou: conta('faltou'), sobrou: conta('sobrou'), naoContados: conta('nao'),
       valorDif: Math.round(linhas.reduce((a, l) => a + (l.dif ? l.dif * l.custo : 0), 0) * 100) / 100,
       itens: linhas.map((l) => ({ nome: l.nome, categoria: l.categoria, unidade: l.unidade, sistema: l.sistema, contado: l.contado, dif: l.dif, situacao: l.situacao, custo: l.custo, por: l.por })) };
@@ -1354,7 +1366,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
