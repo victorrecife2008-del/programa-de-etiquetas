@@ -2335,32 +2335,78 @@
       (prods.length ? '<div class="dica" style="font-weight:700;margin-top:6px">Custo em cada produção</div>' + prods.map((l) => '<div class="card linha" style="padding:8px 12px"><span class="tx"><span class="t1" style="font-size:14px">Lote ' + esc(l.lote) + ' · ' + S.fmtData(new Date(l.criadoEm), true) + '</span><span class="t2">' + S.fmtNum(l.custo.qtd) + ' ' + esc(l.unidade) + ' de ' + esc(l.custo.insumoNome) + ' a ' + R2(l.custo.custoKg) + ' → ' + l.porcoes + ' porções · total ' + R2(l.custo.total) + '</span></span><b>' + R2(l.custo.porcao) + '</b></div>').join('') : '') +
       '</div><button class="btn" data-m="ok">Fechar</button>', { ok: fecharModal });
   }
+  // ===== Dados fiscais dos produtos: NCM sugerido pelo nome (itens comuns de pizzaria) e custo pela Saipos/produção =====
+  // A ordem importa: o primeiro que bater vale. Sugestão: confirmar com o contador.
+  const SUG_NCM = [
+    [/catupiry|requeij|cream ?cheese|ricota/, '04061090'], [/mussarela|mucarela|muzzarela|mozzarella/, '04061010'],
+    [/parmes.*ralad|ralad.*parmes/, '04062000'], [/parmes/, '04069010'], [/gorgonzola/, '04064000'], [/provolone|queijo prato|\bprato\b/, '04069020'], [/queijo|coalho|cheddar/, '04069090'],
+    [/manteiga/, '04051000'], [/margarina/, '15171000'], [/leite condensado/, '04029900'], [/\bleite\b/, '04012010'], [/\bovos?\b/, '04072100'],
+    [/calabresa|linguica|salame|pepperoni/, '16010000'], [/presunto/, '16024100'], [/peito de peru|\bperu\b/, '16023100'], [/bacon/, '02101200'],
+    [/frango|galinha/, '16023220'], [/carne de sol|carne seca|charque|jerked/, '02102000'], [/lombo/, '16024900'],
+    [/atum/, '16041410'], [/sardinha/, '16041310'], [/anchova|alici/, '16041600'],
+    [/ketchup/, '21032010'], [/molho de tomate|molho pizza|molho de pizza|molho/, '21032090'], [/tomate pelado|pelati/, '20021000'], [/polpa de tomate|extrato de tomate|passata/, '20029090'],
+    [/milho/, '20058000'], [/ervilha/, '20054000'], [/palmito/, '20089100'], [/azeitona/, '20057000'], [/champignon|cogumelo/, '20031000'], [/alcaparra/, '20019000'], [/picles|pepino em conserva/, '20011000'],
+    [/oregano/, '12119090'], [/canela/, '09062000'], [/pimenta do reino/, '09041200'], [/paprica|colorau/, '09042200'], [/cominho/, '09093200'],
+    [/farinha de trigo|\btrigo\b/, '11010010'], [/fuba|farinha de milho/, '11022000'], [/acucar/, '17019900'], [/\bsal\b/, '25010020'], [/fermento biologico|fermento seco|levedura/, '21021090'], [/fermento quimico|fermento em po/, '21023000'],
+    [/azeite/, '15092000'], [/oleo de soja|\boleo\b/, '15079011'],
+    [/chocolate|nutella|creme de avela|ganache|granulado/, '18069000'], [/doce de leite/, '19019090'], [/goiabada/, '20079990'],
+    [/tomate/, '07020000'], [/cebola/, '07031019'], [/\balho\b/, '07032090'], [/pimentao/, '07096000'], [/banana/, '08039000'], [/batata/, '07019000'], [/limao/, '08055000'], [/rucula|alface|manjericao/, '07099990'],
+    [/refrigerante|coca|guarana|fanta|sprite/, '22021000'], [/agua mineral|agua com gas|agua sem gas/, '22011000'], [/cerveja/, '22030000'],
+    [/caixa de pizza|caixa da pizza|caixa pizza|caixa de papelao|caixa da matuta|caixa da cidade/, '48191000'], [/massa de pizza|disco de pizza|massa pizza|massa crua/, '19012000'], [/guardanapo/, '48183000'], [/copo descartavel|copo plastico/, '39241000'], [/sacola|saco de lixo|saco plastico/, '39232190'],
+    [/papel aluminio|aluminio/, '76071990'], [/luva/, '40151900'], [/touca/, '65050090'], [/detergente/, '34025000'], [/agua sanitaria|hipoclorito|cloro/, '28289011'], [/\bgas\b|glp/, '27111910']
+  ];
+  const semAcento = (t) => S.norm(t).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ');
+  function ncmSugerido(nome) { const n = ' ' + semAcento(nome) + ' '; const r = SUG_NCM.find(([re]) => re.test(n)); return r ? r[1] : ''; }
+  function dadosFiscaisDe(p, doc) {
+    const it = itemEstoqueDo(p.nome, doc), fz = p.fiscal || {};
+    return { p, fz, ncm: String(fz.ncm || ''), custo: Number(fz.custo) || 0, saipos: it ? Number(it.custo) || 0 : 0, prod: custoProducao(p), sug: ncmSugerido(p.nome),
+      un: String(fz.unidade || (it && it.unidade) || 'UN').toLowerCase() };
+  }
+  const docCustos = () => S.estoqueRel(S.minhaLoja()) || S.estoqueRel((S.matriz() || {}).nome);
+  // preenche o que falta (nunca troca o que já está preenchido): NCM pela sugestão e custo pela Saipos ou pela produção
+  function preencherFiscalAuto() {
+    if (!S.ehAdmin || S.modo !== 'nuvem') return { ncm: 0, custo: 0 };
+    const doc = docCustos(); let nN = 0, nC = 0;
+    S.produtos().forEach((p) => {
+      const d = dadosFiscaisDe(p, doc), f = {};
+      if (d.ncm.replace(/\D/g, '').length !== 8 && d.sug) { f.ncm = d.sug; f.ncmFonte = 'sugestão'; nN++; }
+      if (!(d.custo > 0) && (d.saipos > 0 || d.prod > 0)) { f.custo = d.saipos || d.prod; f.custoFonte = d.saipos ? 'Saipos (automático)' : 'Produção (automático)'; nC++; }
+      if (Object.keys(f).length) S.salvarFiscalProduto(p.id, f);
+    });
+    return { ncm: nN, custo: nC };
+  }
   VIEWS.custos = () => {
     if (!S.ehAdmin) { setTimeout(() => ir('#/produtos'), 0); return { html: '', semNav: true }; }
-    const doc = S.estoqueRel(S.minhaLoja()) || S.estoqueRel((S.matriz() || {}).nome);
+    const doc = docCustos();
     if (ui.custoBusca == null) ui.custoBusca = '';
     if (ui.custoSo == null) ui.custoSo = '';
     const R2 = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
-    const linhas = S.produtos().map((p) => { const it = itemEstoqueDo(p.nome, doc), sai = it ? Number(it.custo) || 0 : 0, pr = custoProducao(p), c = (p.fiscal && Number(p.fiscal.custo)) || 0;
-      return { p, custo: c, saipos: sai, prod: pr, un: String((p.fiscal && p.fiscal.unidade) || (it && it.unidade) || 'UN').toLowerCase() }; })
+    const linhas = S.produtos().map((p) => dadosFiscaisDe(p, doc))
       .sort((a, b) => String(a.p.categoria).localeCompare(String(b.p.categoria), 'pt-BR') || a.p.nome.localeCompare(b.p.nome, 'pt-BR'));
-    const semCusto = linhas.filter((l) => !(l.custo > 0));
-    const sugeriveis = semCusto.filter((l) => l.saipos > 0 || l.prod > 0);
+    const okNcm = (l) => l.ncm.replace(/\D/g, '').length === 8;
+    const semCusto = linhas.filter((l) => !(l.custo > 0)), semNcm = linhas.filter((l) => !okNcm(l)), sugerido = linhas.filter((l) => l.fz.ncmFonte === 'sugestão' && okNcm(l));
+    const auto = linhas.filter((l) => (!okNcm(l) && l.sug) || (!(l.custo > 0) && (l.saipos > 0 || l.prod > 0))).length;
     const b = S.norm(ui.custoBusca);
-    const vis = linhas.filter((l) => (!b || S.norm(l.p.nome).includes(b)) && (ui.custoSo !== 'sem' || !(l.custo > 0)));
-    let html = '<header class="hdr sub"><a class="voltar" href="#/produtos" aria-label="Voltar">' + I.voltar + '</a><h1>Custo dos produtos</h1></header><div class="sec">' +
-      '<p class="dica" style="margin:0">Custo por unidade de cada produto. Ele é usado no <b>valor da nota fiscal</b>, no <b>inventário</b> e no <b>CMV</b> (quando o item não tem custo da Saipos).</p>' +
-      '<div class="grid2"><div class="stat"><b>' + (linhas.length - semCusto.length) + '</b><span>com custo</span></div><div class="stat"><b style="color:' + (semCusto.length ? 'var(--warn)' : 'inherit') + '">' + semCusto.length + '</b><span>sem custo</span></div></div>' +
-      (sugeriveis.length ? '<button class="btn sec2" data-a="custoSug">Preencher ' + plural(sugeriveis.length, 'produto sem custo', 'produtos sem custo') + ' com a sugestão</button>' : '') +
+    const vis = linhas.filter((l) => (!b || S.norm(l.p.nome).includes(b)) && (ui.custoSo !== 'sem' || !(l.custo > 0)) && (ui.custoSo !== 'ncm' || !okNcm(l)) && (ui.custoSo !== 'sug' || l.fz.ncmFonte === 'sugestão'));
+    let html = '<header class="hdr sub"><a class="voltar" href="#/produtos" aria-label="Voltar">' + I.voltar + '</a><h1>Dados fiscais e custo</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0"><b>NCM</b> e <b>custo</b> de cada produto, usados na <b>nota fiscal de transferência</b>, no inventário e no CMV. NCM marcado como <i>sugerido</i> foi preenchido pelo nome do produto: confirme com o contador.</p>' +
+      '<div class="grid3"><div class="stat"><b style="color:' + (semNcm.length ? 'var(--warn)' : 'inherit') + '">' + semNcm.length + '</b><span>sem NCM</span></div><div class="stat"><b style="color:' + (semCusto.length ? 'var(--warn)' : 'inherit') + '">' + semCusto.length + '</b><span>sem custo</span></div><div class="stat"><b>' + sugerido.length + '</b><span>NCM sugerido</span></div></div>' +
+      (auto ? '<button class="btn" data-a="fiscalAuto">Preencher ' + plural(auto, 'produto', 'produtos') + ' com sugestão</button>' : '') +
       '<input class="inp" id="custo-busca" placeholder="Buscar produto" value="' + esc(ui.custoBusca) + '">' +
-      '<div class="chips"><button class="chip" data-a="custoSo" data-v="" aria-pressed="' + !ui.custoSo + '">Todos</button><button class="chip" data-a="custoSo" data-v="sem" aria-pressed="' + (ui.custoSo === 'sem') + '">Sem custo · ' + semCusto.length + '</button></div></div><div class="sec" style="padding-top:0"><div class="lst">';
+      '<div class="chips"><button class="chip" data-a="custoSo" data-v="" aria-pressed="' + !ui.custoSo + '">Todos</button><button class="chip" data-a="custoSo" data-v="ncm" aria-pressed="' + (ui.custoSo === 'ncm') + '">Sem NCM · ' + semNcm.length + '</button><button class="chip" data-a="custoSo" data-v="sem" aria-pressed="' + (ui.custoSo === 'sem') + '">Sem custo · ' + semCusto.length + '</button><button class="chip" data-a="custoSo" data-v="sug" aria-pressed="' + (ui.custoSo === 'sug') + '">Sugeridos · ' + sugerido.length + '</button></div>';
     let cat = null;
     vis.forEach((l) => {
       if (l.p.categoria !== cat) { cat = l.p.categoria; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(cat) + '</div>'; }
       const sug = [l.saipos > 0 && Math.abs(l.saipos - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.saipos + '" style="min-height:0;padding:0;font-size:13px">Saipos: ' + R2(l.saipos) + '</button>' : '',
-        l.prod > 0 && Math.abs(l.prod - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.prod + '" style="min-height:0;padding:0;font-size:13px">Produção: ' + R2(l.prod) + '</button>' : ''].filter(Boolean).join(' · ');
-      html += '<div class="card linha" style="padding:8px 10px 8px 14px' + (l.custo > 0 ? '' : ';border-left:4px solid var(--warn)') + '"><span class="tx"><span class="t1">' + esc(l.p.nome) + '</span><span class="t2">por ' + esc(l.un) + (l.p.rendimento && l.p.fiscal && l.p.fiscal.custoFonte === 'Produção' ? ' · pela produção (' + esc((S.produto(l.p.rendimento.insumoId) || {}).nome || 'insumo') + ')' : '') + (sug ? ' · usar ' + sug : '') + ((l.p.custoHist || []).length ? ' · <button class="lnk" data-a="custoHist" data-id="' + l.p.id + '" style="min-height:0;padding:0;font-size:13px">histórico (' + l.p.custoHist.length + ')</button>' : '') + '</span></span>' +
-        '<span class="dica" style="margin:0">R$</span><input class="inp" data-custo="' + l.p.id + '" inputmode="decimal" value="' + (l.custo > 0 ? String(l.custo).replace('.', ',') : '') + '" aria-label="Custo de ' + esc(l.p.nome) + '" style="width:96px;text-align:right;font-weight:700"></div>';
+        l.prod > 0 && Math.abs(l.prod - l.custo) > 0.004 ? '<button class="lnk" data-a="custoUsar" data-id="' + l.p.id + '" data-v="' + l.prod + '" style="min-height:0;padding:0;font-size:13px">Produção: ' + R2(l.prod) + '</button>' : '',
+        !okNcm(l) && l.sug ? '<button class="lnk" data-a="ncmUsar" data-id="' + l.p.id + '" data-v="' + l.sug + '" style="min-height:0;padding:0;font-size:13px">NCM sugerido: ' + l.sug + '</button>' : ''].filter(Boolean).join(' · ');
+      const falta = !okNcm(l) || !(l.custo > 0);
+      html += '<div class="card" style="padding:8px 10px 8px 14px;display:flex;flex-direction:column;gap:6px' + (falta ? ';border-left:4px solid var(--warn)' : '') + '">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:600">' + esc(l.p.nome) + '</span>' + (l.custo > 0 ? '<button class="lnk" data-a="custoHist" data-id="' + l.p.id + '" style="min-height:0;padding:0;font-size:12px">histórico</button>' : '') + '</div>' +
+        '<div style="display:flex;gap:8px;align-items:flex-end">' +
+        '<label style="display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--quiet);flex:3">NCM' + (l.fz.ncmFonte === 'sugestão' && okNcm(l) ? ' <i>(sugerido)</i>' : '') + '<input class="inp" data-ncm="' + l.p.id + '" inputmode="numeric" maxlength="10" value="' + esc(l.ncm) + '" placeholder="8 números" style="height:40px"></label>' +
+        '<label style="display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--quiet);flex:3">Custo (R$) por ' + esc(l.un) + '<input class="inp" data-custo="' + l.p.id + '" inputmode="decimal" value="' + (l.custo > 0 ? String(l.custo).replace('.', ',') : '') + '" style="height:40px"></label></div>' +
+        (sug ? '<div style="font-size:13px">' + sug + '</div>' : '') + '</div>';
     });
     if (!vis.length) html += '<div class="vazio">Nada nesse filtro.</div>';
     html += '</div></div>';
@@ -2368,9 +2414,14 @@
       custoSo: (bt) => { ui.custoSo = bt.dataset.v; atualizar(); },
       custoHist: (bt) => mostrarHistCusto(S.produto(bt.dataset.id)),
       input: (el) => { if (el.id === 'custo-busca') { ui.custoBusca = el.value; atualizar(); } },
-      change: (el) => { if (el.dataset.custo) { S.salvarFiscalProduto(el.dataset.custo, { custo: S.num(el.value) || 0 }); const c = el.closest('.card'); if (c) c.style.borderLeft = S.num(el.value) > 0 ? '' : '4px solid var(--warn)'; } },
+      change: (el) => {
+        if (el.dataset.custo) S.salvarFiscalProduto(el.dataset.custo, { custo: S.num(el.value) || 0 });
+        if (el.dataset.ncm) { const v = el.value.replace(/\D/g, ''); if (v && v.length !== 8) { toast('O NCM tem 8 números.'); return; } S.salvarFiscalProduto(el.dataset.ncm, { ncm: v, ncmFonte: '' }); }
+        atualizar();
+      },
       custoUsar: (bt) => { S.salvarFiscalProduto(bt.dataset.id, { custo: Number(bt.dataset.v) }); toast('Custo atualizado.'); atualizar(); },
-      custoSug: () => { sugeriveis.forEach((l) => S.salvarFiscalProduto(l.p.id, { custo: l.saipos || l.prod })); toast(plural(sugeriveis.length, 'custo preenchido', 'custos preenchidos') + '.'); atualizar(); }
+      ncmUsar: (bt) => { S.salvarFiscalProduto(bt.dataset.id, { ncm: bt.dataset.v, ncmFonte: 'sugestão' }); atualizar(); },
+      fiscalAuto: () => { const r = preencherFiscalAuto(); toast('Preenchido: ' + plural(r.ncm, 'NCM', 'NCMs') + ' e ' + plural(r.custo, 'custo', 'custos') + '.'); atualizar(); }
     } };
   };
   // ===== Atualização do app =====
@@ -2980,7 +3031,7 @@
         '<span style="display:flex;gap:6px;flex-wrap:wrap">' + consPill('r', p.dias.r) + consPill('c', p.dias.c) + consPill('a', p.dias.a) +
         (p.alergenicos.length ? '<span class="pill off">Contém: ' + esc(p.alergenicos.join(', ')) + '</span>' : '') + (S.fazEtiqueta(p) ? '' : '<span class="pill off">Sem etiqueta</span>') + '</span>' + (S.ehAdmin ? '</a>' : '</div>');
     });
-    html += '</div>' + (S.ehAdmin ? '<a class="btn sec2" href="#/custos">Custo dos produtos' + (() => { const n = S.produtos().filter((p) => !(p.fiscal && Number(p.fiscal.custo) > 0)).length; return n ? ' · <b style="color:var(--warn)">' + n + ' sem custo</b>' : ''; })() + '</a><button class="btn sec2" data-a="importar">' + I.share + 'Importar planilha (nome e código de barras)</button>' : '') +
+    html += '</div>' + (S.ehAdmin ? '<a class="btn sec2" href="#/custos">Dados fiscais e custo' + (() => { const n = S.produtos().filter((p) => !(p.fiscal && Number(p.fiscal.custo) > 0) || String((p.fiscal || {}).ncm || '').replace(/\D/g, '').length !== 8).length; return n ? ' · <b style="color:var(--warn)">' + n + ' incompleto' + (n > 1 ? 's' : '') + '</b>' : ''; })() + '</a><button class="btn sec2" data-a="importar">' + I.share + 'Importar planilha (nome e código de barras)</button>' : '') +
       '<p class="dica" style="text-align:center">Confira os prazos com o manual de boas práticas do seu estabelecimento.</p></div>';
     return {
       html,
@@ -4676,6 +4727,8 @@
     if (!S.ehAdmin || S.modo !== 'nuvem') return;
     const sem = (t) => S.norm(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     S.produtos().forEach((p) => { const n = NCM_PADRAO[sem(p.nome)]; if (n && !((p.fiscal || {}).ncm)) S.salvarFiscalProduto(p.id, { ncm: n }); });
+    // o resto: NCM sugerido pelo nome e custo da Saipos/produção, só onde está faltando (uma vez por versão do dicionário)
+    try { if (localStorage.getItem('fiscalAuto') !== 'v1') { preencherFiscalAuto(); localStorage.setItem('fiscalAuto', 'v1'); } } catch (e) { preencherFiscalAuto(); }
   }
   S.aoMudar((motivo) => {
     if (motivo === 'carregado') { carregado = true; render(); setTimeout(preencherNcmPadrao, 6000); return; }
