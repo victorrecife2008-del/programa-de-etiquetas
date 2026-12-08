@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '06fa35295e'; window.__VERSAO_EM = '2026-12-07T20:50:04Z';
+window.__VERSAO = 'cf4c9978f5'; window.__VERSAO_EM = '2026-12-08T11:15:39Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -2908,7 +2908,7 @@ const BtPrinter = (() => {
   function descrItem(i) {
     if (i.tipo === 'etiqueta') return 'Lote ' + i.lote + ' · val. ' + S.fmtData(new Date(i.validade), true) + (i.porcoesPorEtq ? ' · ' + plural(i.porcoesPorEtq, 'porção', 'porções') + '/etiq.' : '');
     if (i.tipo === 'insumo') return 'Insumo · código ' + i.codigo;
-    if (i.tipo === 'lista') return 'Da lista' + (i.codigo ? ' · código ' + i.codigo : '');
+    if (i.tipo === 'lista') return (i.escrito ? 'Escrito à mão' : 'Da lista') + (i.codigo ? ' · código ' + i.codigo : '') + ' · ' + S.fmtNum(i.qtd || 0) + ' ' + String(i.unidade || 'un').toLowerCase();
     return 'Item avulso' + (i.codigo ? ' · código ' + i.codigo : '');
   }
   const unItem = (i, n) => i.tipo === 'etiqueta' ? plural(n, 'etiqueta', 'etiquetas') : i.tipo === 'lista' ? S.fmtNum(n) + ' ' + String(i.unidade || 'un').toLowerCase() : n + ' un';
@@ -3153,7 +3153,7 @@ const BtPrinter = (() => {
     return { texto: t, qtd: n > 0 ? n : 1, unidade: (un || 'un').toLowerCase() };
   }
   // Tela de conferência comum (lista e nota): cada linha com o produto achado e a quantidade.
-  function conferirVinculos(titulo, linhas, info, aoCriar) {
+  function conferirVinculos(titulo, linhas, info, aoCriar, botao) {
     const ps = S.produtos();
     const html = () => '<h3>' + esc(titulo) + '</h3>' + (info ? '<p class="dica" style="margin:0">' + info + '</p>' : '') +
       '<div style="display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto">' + linhas.map((l, i) =>
@@ -3162,7 +3162,7 @@ const BtPrinter = (() => {
         ps.map((p) => '<option value="' + p.id + '"' + (l.produtoId === p.id ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select>' +
         '<input class="inp" data-vq="' + i + '" inputmode="decimal" value="' + esc(String(l.qtd).replace('.', ',')) + '" style="width:70px;height:40px;text-align:right" aria-label="Quantidade"><span class="dica" style="align-self:center;min-width:22px">' + esc(l.unidade) + '</span></div></div>').join('') + '</div>' +
       '<p class="dica" style="margin:0">' + linhas.filter((l) => l.produtoId && l.produtoId !== '_avulso').length + ' de ' + linhas.length + ' vinculados. As escolhas feitas aqui ficam guardadas para as próximas listas.</p>' +
-      '<button class="btn" data-m="criar">Criar transferência</button><button class="lnk" data-m="nao">Cancelar</button>';
+      '<button class="btn" data-m="criar">' + (botao || 'Criar transferência') + '</button><button class="lnk" data-m="nao">Cancelar</button>';
     const abrir = () => modal(html(), {
       nao: fecharModal,
       change: (el) => {
@@ -5217,6 +5217,10 @@ const BtPrinter = (() => {
       '<div class="grid3"><div class="stat"><b>' + r.itens.length + '</b><span>itens</span></div><div class="stat"><b>' + total + '</b><span>volumes</span></div><div class="stat"><b>' + porcoes + '</b><span>porções</span></div></div>';
     if (aberta) {
       html += '<button class="btn" data-a="camera">' + I.camera + 'Ler com a câmera</button>' +
+        '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px"><label class="lbl" for="rq-txt" style="margin:0">Escrever itens (quantidade e produto)</label>' +
+          '<textarea id="rq-txt" class="inp" rows="3" style="height:auto;min-height:84px;padding:10px;font-size:15px" placeholder="10 bacon porção\n2 kg mussarela\nCoca-cola 1L 6">' + esc(ui.rqTxt || '') + '</textarea>' +
+          '<span class="dica" style="margin:0">Uma linha por item. O app acha o produto pelo nome e você confere antes de entrar.</span>' +
+          '<button class="btn sec2 peq" data-a="escrito">' + I.mais + 'Adicionar os itens escritos</button></div>' +
         '<div style="display:flex;gap:8px"><input id="t-cod" class="inp" autocomplete="off" placeholder="Digite o código ou use o leitor USB/Bluetooth" aria-label="Código"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="digitado">OK</button></div>';
     }
     html += '<div class="lst">' + (r.itens.length ? '' : '<div class="vazio">Nenhum item lido ainda.</div>') + r.itens.slice().reverse().map((i) => {
@@ -5256,6 +5260,22 @@ const BtPrinter = (() => {
         const el2 = $('#t-cod'); if (el2) el2.focus();
       },
       enter: (el) => { if (el.id === 't-cod') acoesR.digitado(); },
+      input: (el) => { if (el.id === 'rq-txt') ui.rqTxt = el.value; },
+      escrito: () => {
+        const bruto = ($('#rq-txt') || {}).value || '';
+        const linhas = bruto.split(/\r?\n/).map(lerLinhaLista).filter(Boolean);
+        if (!linhas.length) { toast('Escreva pelo menos uma linha, ex.: 10 bacon porção'); return; }
+        linhas.forEach((l) => { const x = acharProduto(l.texto, ''); if (x) { l.produtoId = x.p.id; l.como = x.como; } });
+        conferirVinculos('Conferir os itens escritos', linhas, '', (itens) => {
+          itens.forEach((it) => {
+            const un = String(it.unidade || 'un').toLowerCase(), chave = 'E:' + S.norm(it.nome) + '|' + un;
+            const ja = r.itens.find((x) => x.chave === chave);
+            if (ja) ja.qtd = Math.round((Number(ja.qtd) + Number(it.qtd)) * 1000) / 1000;
+            else r.itens.push({ chave, tipo: 'lista', escrito: true, produtoId: it.produtoId || '', produtoNome: it.nome, unidade: un, qtd: Number(it.qtd) || 1 });
+          });
+          S.salvarReq(r); ui.rqTxt = ''; atualizar(); toast(plural(itens.length, 'item adicionado', 'itens adicionados') + '.');
+        }, 'Adicionar à ' + (r.tipo === 'retirada' ? 'retirada' : 'requisição'));
+      },
       change: (el) => { if (el.id === 'rq-para') { r.para = el.value.trim(); S.salvarReq(r); } if (el.id === 'rq-obs') { r.obs = el.value.trim(); S.salvarReq(r); } },
       qtd: (b) => {
         const it = r.itens.find((x) => x.chave === b.dataset.k); if (!it) return;
