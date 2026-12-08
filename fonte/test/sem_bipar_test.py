@@ -1,0 +1,61 @@
+import asyncio, pathlib, sys
+from playwright.async_api import async_playwright
+URL='http://localhost:8765/'
+falhas=[]
+def check(c,m):
+    print(('OK   ' if c else 'FALHA')+' '+m)
+    if not c: falhas.append(m)
+async def ir(pg, h): await pg.evaluate(f"(() => {{ const a = document.createElement('a'); a.href = '{h}'; document.body.appendChild(a); a.click(); a.remove(); }})()"); await pg.wait_for_timeout(300)
+async def main():
+    async with async_playwright() as p:
+        b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+        ctx=await b.new_context(viewport={'width':390,'height':844})
+        await ctx.add_init_script('window.__SEED = ' + pathlib.Path('test/seed.json').read_text(encoding='utf-8') + ';')
+        await ctx.add_init_script(path='test/firebase_mock.js')
+        await ctx.add_init_script("try { localStorage.setItem('fiscalAuto', 'v1'); } catch (e) {}")
+        await ctx.route('**/fonts.g*/**', lambda r: r.abort())
+        pg=await ctx.new_page(); erros=[]; pg.on('pageerror', lambda e: erros.append(str(e)))
+        await pg.goto(URL); await pg.wait_for_selector('#l-email')
+        await pg.fill('#l-email', await pg.evaluate('FirebaseSync.DONO')); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
+        await pg.wait_for_selector('.nav'); await pg.wait_for_function("Store.produtos().length > 1")
+        pr = await pg.evaluate("Store.produtos().slice(0, 3).map(p => ({ id: p.id, nome: p.nome }))")
+        # ---- transferência com lista (pedido da loja): separar sem bipar
+        await pg.evaluate(f"""firebase.firestore().doc('transferencias/ts').set({{ numero: 'T-S', dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Olinda', status: 'separando', recebidos: {{}}, extras: [], itens: [],
+          pedido: [{{ nome: '{pr[0]['nome']}', produtoId: '{pr[0]['id']}', qtd: 5, unidade: 'un' }}, {{ nome: 'Tomate', produtoId: '', qtd: 2.5, unidade: 'kg' }}, {{ nome: 'Cebola', produtoId: '', qtd: 3, unidade: 'kg' }}] }})""")
+        await pg.wait_for_timeout(300); await ir(pg, '#/transf/ts')
+        body = await pg.inner_text('body')
+        check('Separar sem bipar' in body and '0 de 3' in body, 'mostra a lista para separar sem bipar')
+        await pg.click('[data-a=sepOk][data-k="0"]'); await pg.wait_for_timeout(200)
+        await pg.click('[data-a=sepX][data-k="2"]'); await pg.wait_for_timeout(200)
+        await pg.click('[data-a=sepQtd][data-k="1"]'); await pg.fill('#pq-v', '2'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(200)
+        it = await pg.evaluate("Store.transferencia('ts').itens.map(i => [i.produtoNome, i.qtd, i.unidade])")
+        check(sorted(it) == sorted([[pr[0]['nome'], 5, 'un'], ['Tomate', 2, 'kg']]), f'itens separados: {it}')
+        body = await pg.inner_text('body')
+        check('separado 2 de 2,5' in body and 'não vai' in body, 'mostra o que foi separado em parte e o que não vai')
+        await pg.click('[data-a=sepAdd]'); await pg.fill('#m-busca', pr[1]['nome'][:5]); await pg.wait_for_timeout(200)
+        await pg.click(f'.modal [data-m=pick][data-id="{pr[1]["id"]}"]'); await pg.wait_for_timeout(200)
+        await pg.fill('#pq-v', '3'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(200)
+        n = await pg.evaluate(f"(Store.transferencia('ts').itens.find(i => i.produtoId === '{pr[1]['id']}') || {{}}).qtd")
+        check(n == 3, f'produto adicionado sem bipar: {n}')
+        await pg.screenshot(path='test/shots/separar-sem-bipar.png', full_page=True)
+        # ---- pedido do fornecedor: conferir item a item
+        await pg.evaluate("""firebase.firestore().doc('pedidos/pf').set({ fornecedor: 'Atacadão', loja: 'Boa Viagem', dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), status: 'aguardando', seq: 7,
+          itens: [{ nome: 'Tomate', unidade: 'KG', qtd: 10, preco: 5 }, { nome: 'Cebola', unidade: 'KG', qtd: 5, preco: 4 }, { nome: 'Óleo', unidade: 'UN', qtd: 6, preco: 9 }] })""")
+        await pg.wait_for_timeout(300); await ir(pg, '#/pedidos/pf')
+        await pg.click('[data-a=receber]'); await pg.wait_for_selector('.modal >> text=Conferir entrega')
+        await pg.click('.modal [data-m=fim]'); await pg.wait_for_timeout(200)
+        check(await pg.evaluate("Store.pedido('pf').status") == 'aguardando', 'não confirma sem conferir todos')
+        await pg.click('.modal [data-m=todos]'); await pg.wait_for_timeout(100)
+        await pg.click('.modal [data-m=x1][data-i="2"]'); await pg.wait_for_timeout(100)
+        await pg.click('.modal [data-m=qtd][data-i="1"]'); await pg.fill('#pq-v', '4'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(200)
+        await pg.screenshot(path='test/shots/pedido-conferir-itens.png')
+        await pg.click('.modal [data-m=fim]'); await pg.wait_for_timeout(300)
+        q = await pg.evaluate("Store.pedido('pf')")
+        print(q['status'], q['obsRecebimento'])
+        check(q['status'] == 'problema' and 'Cebola: chegou 4 de 5 kg' in q['obsRecebimento'] and 'Óleo: não chegou' in q['obsRecebimento'], 'diferenças viram problema com resumo')
+        check([c['recebida'] for c in q['conferencia']] == [10, 4, 0], 'conferência item a item salva')
+        body = await pg.inner_text('body')
+        check('✓ chegou' in body and 'chegou 4' in body and 'não chegou' in body, 'pedido mostra o que chegou em cada item')
+        check(not erros, f'sem erros: {erros}')
+        await b.close()
+asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

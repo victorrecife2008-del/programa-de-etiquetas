@@ -399,6 +399,32 @@
   // A mesma leitura serve para transferências e para requisições/retiradas (modo 'leitura').
   const obterAlvo = (t) => (t.modo === 'leitura' ? S.requisicao(t.id) : S.transferencia(t.id)) || t;
   const salvarAlvo = (t) => (t.modo === 'leitura' ? S.salvarReq(t) : S.salvarTransf(t));
+  // Separação sem bipar: a linha k da lista vira um item 'lista' com chave Q:<produto>:<k> (a mesma do "usar a lista")
+  const chaveSep = (p, k) => 'Q:' + (p.produtoId || S.norm(p.nome)) + ':' + k;
+  const bipOutros = (t, p, k) => p.produtoId ? t.itens.filter((i) => i.produtoId === p.produtoId && i.chave !== chaveSep(p, k) && !/^Q:/.test(i.chave)).reduce((a, i) => a + qtdItem(i) * (i.tipo === 'etiqueta' ? 1 : 1), 0) : 0;
+  const sepQtd = (t, p, k) => { const it = t.itens.find((i) => i.chave === chaveSep(p, k)); return (it ? qtdItem(it) : 0) + bipOutros(t, p, k); };
+  function setSepQ(t, p, k, q) {
+    const ch = chaveSep(p, k), it = t.itens.find((i) => i.chave === ch);
+    if (!(q > 0)) { t.itens = t.itens.filter((i) => i.chave !== ch); return; }
+    if (it) it.qtd = q; else t.itens.push({ chave: ch, tipo: 'lista', produtoId: p.produtoId || '', produtoNome: p.nome, qtd: q, unidade: p.unidade || 'un', codigo: p.codigo || '', lidoEm: new Date().toISOString() });
+  }
+  function escolherProdutoSep(t) {
+    const lista = (q) => { const b = S.norm(q); const ps = S.produtos().filter((x) => !b || S.norm(x.nome).includes(b) || S.norm(x.categoria).includes(b)).slice(0, 80);
+      return ps.length ? ps.map((x) => '<button class="lst-item" data-m="pick" data-id="' + x.id + '"><span style="flex:1;display:flex;flex-direction:column;text-align:left"><span style="font-weight:600">' + esc(x.nome) + '</span><span class="dica">' + esc(x.categoria || '') + '</span></span></button>').join('') : '<div class="vazio">Nenhum produto.</div>'; };
+    modal('<h3>Adicionar sem bipar</h3><input id="m-busca" class="inp" type="search" placeholder="Buscar produto ou categoria"><div class="picker-lista" id="m-lista">' + lista('') + '</div><button class="btn sec2" data-m="fechar">Fechar</button>', {
+      input: (el, m) => { if (el.id === 'm-busca') $('#m-lista', m).innerHTML = lista(el.value); },
+      pick: (b) => {
+        const x = S.produto(b.dataset.id); if (!x) return;
+        const un = String((x.fiscal || {}).unidade || x.unidadeEstoque || 'un').toLowerCase(), ch = 'M:' + x.id + ':' + un, it = t.itens.find((i) => i.chave === ch);
+        pedirQtd(x.nome, 'Quanto vai (' + esc(un) + ')?', it ? it.qtd : 1, /kg|^l$|lt/i.test(un) ? 0.5 : 1, (v) => {
+          if (it) { if (v > 0) it.qtd = v; else t.itens = t.itens.filter((i) => i !== it); }
+          else if (v > 0) t.itens.push({ chave: ch, tipo: 'lista', produtoId: x.id, produtoNome: x.nome, qtd: v, unidade: un, codigo: (x.codigos || [])[0] || '', lidoEm: new Date().toISOString() });
+          S.salvarTransf(t); atualizar(); toast(x.nome + ': ' + S.fmtNum(v) + ' ' + un);
+        });
+      },
+      fechar: fecharModal
+    });
+  }
   async function lerNaSeparacao(t, txt) {
     const r = await S.interpretarCodigo(txt);
     if (r.tipo === 'erro') return { erro: r.msg };
@@ -814,6 +840,66 @@
     const nums = (t.match(/\d+/g) || []).join('/');
     return 'Prazo ' + (nums ? nums + ' dias' : esc(t)) + (v.length ? ' · vence ' + v.map((d) => { const k = S.diaKey(d), f = S.fmtData(d, true).slice(0, 5); return k < hoje ? f : k === hoje ? '<b>hoje</b>' : f; }).join(', ') : '');
   }
+  // pergunta uma quantidade (− / + / digitar)
+  function pedirQtd(titulo, dica, valor, passo, aoSalvar) {
+    let v = Number(valor) || 0;
+    const tela = () => modal('<h3>' + esc(titulo) + '</h3>' + (dica ? '<p class="dica" style="margin:0">' + dica + '</p>' : '') +
+      '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade</span></span><div class="step"><button data-m="menos" aria-label="Menos">−</button><input id="pq-v" class="v" inputmode="decimal" value="' + esc(String(v).replace('.', ',')) + '" style="width:72px;min-width:0;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);color:inherit;font-family:inherit;text-align:center"><button data-m="mais" aria-label="Mais">+</button></div></div>' +
+      '<button class="btn" data-m="ok">Salvar</button><button class="lnk" data-m="nao">Cancelar</button>', {
+      menos: (b, m) => { v = Math.max(0, Math.round(((Number($('#pq-v', m).value.replace(',', '.')) || 0) - passo) * 1000) / 1000); tela(); },
+      mais: (b, m) => { v = Math.round(((Number($('#pq-v', m).value.replace(',', '.')) || 0) + passo) * 1000) / 1000; tela(); },
+      ok: (b, m) => { v = Math.max(0, Number($('#pq-v', m).value.replace(',', '.')) || 0); fecharModal(); aoSalvar(v); },
+      nao: fecharModal
+    });
+    tela();
+  }
+  // conferência item a item da entrega do fornecedor (✓ chegou, ✗ não chegou, tocar no nome = quanto chegou)
+  function receberPedidoItens(p, depois) {
+    const itens = p.itens || [], rc = {}, mk = {};
+    (p.conferencia || []).forEach((c, i) => { if (itens[i]) { rc[i] = c.recebida; mk[i] = c.recebida >= (Number(itens[i].qtd) || 0) ? 'ok' : c.recebida > 0 ? 'parte' : 'x'; } });
+    let quem = S.perfil ? S.perfil.nome : '', obs = '';
+    const un = (i) => String(i.unidade || 'UN').toLowerCase(), passo = (i) => /kg|^l$|lt/i.test(i.unidade || '') ? 0.5 : 1;
+    const corpo = () => {
+      const feitos = Object.keys(mk).length;
+      return '<h3>Conferir entrega · ' + esc(p.fornecedor) + '</h3><p class="dica" style="margin:0">Marque <b>✓</b> no que chegou e <b>✗</b> no que não chegou. Toque no nome para dizer quanto chegou. ' + feitos + ' de ' + itens.length + ' conferidos.</p>' +
+        '<button class="btn sec2 peq" data-m="todos">✓ Chegou tudo</button>' +
+        '<div style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:6px">' + itens.map((i, k) => {
+          const q = Number(i.qtd) || 0, r = rc[k], m = mk[k];
+          const cor = !m ? 'var(--line)' : m === 'ok' ? 'var(--green)' : '#B3261E';
+          return '<div class="card linha" style="padding:8px 8px 8px 12px;border-left:4px solid ' + cor + '"><span class="tx" data-m="qtd" data-i="' + k + '" role="button" tabindex="0" style="cursor:pointer"><span class="t1">' + esc(i.nome) + '</span><span class="t2">Pedido: ' + S.fmtNum(q) + ' ' + esc(un(i)) +
+            (m ? ' · <b style="color:' + cor + '">' + (m === 'x' ? 'não chegou' : 'chegou ' + S.fmtNum(r) + (m === 'parte' ? ' de ' + S.fmtNum(q) : '')) + '</b>' : '') + '</span></span>' +
+            '<div class="marcas"><button class="marca ok" data-m="ok1" data-i="' + k + '" aria-pressed="' + (m === 'ok') + '" aria-label="Chegou: ' + esc(i.nome) + '">✓</button><button class="marca x" data-m="x1" data-i="' + k + '" aria-pressed="' + (m === 'x') + '" aria-label="Não chegou: ' + esc(i.nome) + '">✗</button></div></div>';
+        }).join('') + '</div>' +
+        '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(quem) + '" autocomplete="name"></div>' +
+        '<div class="campo"><label class="lbl" for="rc-obs">Observação (opcional)</label><input id="rc-obs" class="inp" value="' + esc(obs) + '" placeholder="Ex.: tomate veio amassado"></div>' +
+        '<button class="btn" data-m="fim">✓ Confirmar recebimento</button><button class="btn sec2" data-m="nao">Cancelar</button>';
+    };
+    const redesenhar = (m) => { const md = m.querySelector('.modal') || m, sc = md.querySelector('[style*="max-height"]'), top = sc ? sc.scrollTop : 0; md.innerHTML = corpo(); const sc2 = md.querySelector('[style*="max-height"]'); if (sc2) sc2.scrollTop = top; };
+    const guardar = (m) => { const a = $('#rc-nome', m), b = $('#rc-obs', m); if (a) quem = a.value; if (b) obs = b.value; };
+    const h = {
+      nao: fecharModal,
+      input: (el) => { if (el.id === 'rc-nome') quem = el.value; if (el.id === 'rc-obs') obs = el.value; },
+      todos: (b, m) => { guardar(m); itens.forEach((i, k) => { if (mk[k] !== 'x') { mk[k] = 'ok'; rc[k] = Number(i.qtd) || 0; } }); redesenhar(m); },
+      ok1: (b, m) => { guardar(m); const k = Number(b.dataset.i); if (mk[k] === 'ok') { delete mk[k]; delete rc[k]; } else { mk[k] = 'ok'; rc[k] = Number(itens[k].qtd) || 0; } redesenhar(m); },
+      x1: (b, m) => { guardar(m); const k = Number(b.dataset.i); if (mk[k] === 'x') { delete mk[k]; delete rc[k]; } else { mk[k] = 'x'; rc[k] = 0; } redesenhar(m); },
+      qtd: (b, m) => { guardar(m); const k = Number(b.dataset.i), i = itens[k], q = Number(i.qtd) || 0;
+        pedirQtd(i.nome, 'Pedido: ' + S.fmtNum(q) + ' ' + esc(un(i)) + '. Quanto chegou?', rc[k] != null ? rc[k] : q, passo(i), (v) => { rc[k] = v; mk[k] = v >= q ? 'ok' : v > 0 ? 'parte' : 'x'; abrir(); }); },
+      fim: (b, m) => {
+        guardar(m); quem = quem.trim(); obs = obs.trim();
+        const falta = itens.map((i, k) => k).filter((k) => !mk[k]);
+        if (falta.length) { toast('Falta conferir ' + plural(falta.length, 'item', 'itens') + ': marque ✓ ou ✗.'); return; }
+        if (!quem) { toast('Escreva quem recebeu.'); $('#rc-nome', m).focus(); return; }
+        const conf = itens.map((i, k) => ({ produtoId: i.produtoId || '', nome: i.nome, unidade: i.unidade || '', pedida: Number(i.qtd) || 0, recebida: Number(rc[k]) || 0 }));
+        const dif = conf.filter((c) => c.recebida !== c.pedida);
+        const resumo = dif.map((c) => c.nome + ': ' + (c.recebida === 0 ? 'não chegou' : 'chegou ' + S.fmtNum(c.recebida) + ' de ' + S.fmtNum(c.pedida) + ' ' + String(c.unidade || '').toLowerCase())).join('; ');
+        const q = S.pedido(p.id);
+        Object.assign(q, { status: dif.length ? 'problema' : 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: [resumo, obs].filter(Boolean).join(' · '), conferencia: conf });
+        S.salvarPedido(q); fecharModal(); toast(dif.length ? 'Entrega conferida com ' + plural(dif.length, 'diferença', 'diferenças') + '.' : 'Entrega de ' + q.fornecedor + ' conferida: tudo certo.'); if (depois) depois(); else atualizar();
+      }
+    };
+    const abrir = () => modal(corpo(), h);
+    abrir();
+  }
   function receberPedido(p, depois) {
     if (pedRecebido(p)) {
       modal('<h3>' + esc(p.fornecedor) + '</h3><p>' + statusPedTxt(p) + (p.obsRecebimento ? '<br>' + esc(p.obsRecebimento) : '') + '</p>' +
@@ -823,6 +909,7 @@
       });
       return;
     }
+    if ((p.itens || []).length) { receberPedidoItens(p, depois); return; }
     const nome = S.perfil ? S.perfil.nome : '';
     modal('<h3>Conferir entrega</h3><p style="margin:0"><b>' + esc(p.fornecedor) + '</b> · ' + esc(p.loja) + (p.seq ? ' · pedido nº ' + S.numPedido(p) : '') + '</p>' +
       '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(nome) + '" autocomplete="name"></div>' +
@@ -1179,7 +1266,7 @@
       (p.obs ? '<span><b>Obs.:</b> ' + esc(p.obs) + '</span>' : '') +
       '<span class="dica" style="margin:0">Cadastrado por ' + esc(p.criadoPor || '—') + ' em ' + S.fmtData(criado, true) + '</span></div>' +
       ((p.itens || []).length ? '<div class="sec-t" style="padding:6px 0 0"><h2>Itens do pedido</h2><span class="dica">' + plural(p.itens.length, 'item', 'itens') + '</span></div>' +
-        p.itens.map((i) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + S.fmtNum(i.qtd || 0) + ' ' + esc(String(i.unidade || 'UN').toLowerCase()) + ' × ' + (valorPedTxt({ valor: i.preco }) || 'R$ 0,00') + '</span></span><b>' + (valorPedTxt({ valor: i.qtd * i.preco }) || '—') + '</b></div>').join('') +
+        p.itens.map((i, k) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + S.fmtNum(i.qtd || 0) + ' ' + esc(String(i.unidade || 'UN').toLowerCase()) + ' × ' + (valorPedTxt({ valor: i.preco }) || 'R$ 0,00') + (() => { const c = ok && (p.conferencia || [])[k]; return !c ? '' : c.recebida === c.pedida ? ' · <b style="color:var(--green)">✓ chegou</b>' : ' · <b style="color:#B3261E">' + (c.recebida ? 'chegou ' + S.fmtNum(c.recebida) : 'não chegou') + '</b>'; })() + '</span></span><b>' + (valorPedTxt({ valor: i.qtd * i.preco }) || '—') + '</b></div>').join('') +
         '<div class="grid2"><button class="btn peq" data-a="pedPdf">' + I.pdf + 'PDF do pedido</button><button class="btn wpp peq" data-a="pedWpp">' + I.wpp + 'Enviar ao fornecedor</button></div>' : '') +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio</h2></div>' +
       ((p.anexos || []).length ? p.anexos.map((a, i) => '<button class="card linha" style="text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit" data-a="abrir" data-i="' + i + '"><span style="color:var(--green)">' + (/^image/.test(a.tipo) ? I.camera : I.pdf) + '</span><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">Toque para abrir</span></span></button>').join('')
@@ -1702,10 +1789,20 @@
     if (t.pedido && t.pedido.length) {
       const bip = (p) => p.produtoId ? t.itens.filter((i) => i.produtoId === p.produtoId).reduce((s2, i) => s2 + qtdItem(i), 0) : null;
       const titulo = t.nf ? 'Nota fiscal ' + esc(t.nf.numero) + (t.nf.serie ? '/' + esc(t.nf.serie) : '') : t.origemLista ? 'Lista colada' : 'Pedido da loja';
-      html += '<details class="card" style="padding:10px 14px"' + (t.status === 'separando' ? ' open' : '') + '><summary style="font-weight:600;cursor:pointer;min-height:28px">' + titulo + ' (' + plural(t.pedido.length, 'item', 'itens') + ')</summary><ul style="margin:8px 0 0;padding-left:18px;line-height:1.6">' +
+      html += '<details class="card" style="padding:10px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">' + titulo + ' (' + plural(t.pedido.length, 'item', 'itens') + ')</summary><ul style="margin:8px 0 0;padding-left:18px;line-height:1.6">' +
         t.pedido.map((p) => { const b = bip(p); return '<li>' + esc(p.nome) + ': <b>' + fmtQ(p.qtd, p.unidade) + '</b>' + (t.status === 'separando' && b != null ? ' <span class="dica">· bipado ' + b + '</span>' + (b > 0 ? ' ✓' : '') : '') + (p.produtoId ? '' : ' <span class="dica">(sem produto vinculado)</span>') + '</li>'; }).join('') + '</ul>' +
         (t.status === 'separando' ? '<button class="btn sec2 peq" data-a="usarLista" style="margin-top:8px">Usar esta lista como enviado (sem bipar)</button>' : '') + '</details>';
+      if (t.status === 'separando') { // separar item a item, sem bipar: ✓ separado, ✗ não vai, tocar no nome = quantidade
+        const sx = t.sepX || {};
+        html += '<div class="sec-t" style="padding:8px 0 0"><h2>Separar sem bipar</h2><span class="dica">' + t.pedido.filter((p, k) => sx[k] || sepQtd(t, p, k) >= (Number(p.qtd) || 0)).length + ' de ' + t.pedido.length + '</span></div><div class="lst">' +
+          t.pedido.map((p, k) => { const q = Number(p.qtd) || 0, sq = sepQtd(t, p, k), x = !!sx[k], okk = !x && sq >= q && q > 0;
+            const cor = x ? '#B3261E' : okk ? 'var(--green)' : sq > 0 ? 'var(--a)' : 'var(--line)';
+            return '<div class="card linha" style="padding:8px 8px 8px 12px;border-left:4px solid ' + cor + '"><span class="tx" data-a="sepQtd" data-k="' + k + '" role="button" tabindex="0" style="cursor:pointer"><span class="t1">' + esc(p.nome) + '</span><span class="t2">Pedido: ' + fmtQ(p.qtd, p.unidade) +
+              (x ? ' · <b style="color:#B3261E">não vai</b>' : sq > 0 ? ' · <b style="color:' + cor + '">separado ' + S.fmtNum(sq) + (okk ? '' : ' de ' + S.fmtNum(q)) + '</b>' : '') + '</span></span>' +
+              '<div class="marcas"><button class="marca ok" data-a="sepOk" data-k="' + k + '" aria-pressed="' + okk + '" aria-label="Separado: ' + esc(p.nome) + '">✓</button><button class="marca x" data-a="sepX" data-k="' + k + '" aria-pressed="' + x + '" aria-label="Não vai: ' + esc(p.nome) + '">✗</button></div></div>'; }).join('') + '</div>';
+      }
     }
+    if (t.status === 'separando') html += '<button class="btn sec2" data-a="sepAdd">+ Adicionar produto sem bipar</button>';
     if (emConf) {
       const mc = t.marcas || {}, feitos = t.itens.filter((i) => mc[i.chave]).length;
       html += '<div class="aviso info"><b>Conferindo o recebimento.</b> Marque <b>✓</b> no que chegou e <b>✗</b> no que não chegou. Toque no nome para ajustar a quantidade. ' + feitos + ' de ' + t.itens.length + ' marcados.</div>' +
@@ -1785,6 +1882,14 @@
       planilha: () => baixarPlanilhaTransf(t),
       romaneio: (b) => romaneioPdf(t, b),
       ...acoesNfe(t),
+      sepOk: (b) => { const k = Number(b.dataset.k), p = t.pedido[k], q = Number(p.qtd) || 0; t.sepX = t.sepX || {}; delete t.sepX[k];
+        if (sepQtd(t, p, k) >= q && q > 0) setSepQ(t, p, k, 0); else setSepQ(t, p, k, Math.max(0, q - bipOutros(t, p, k)));
+        S.salvarTransf(t); atualizar(); },
+      sepX: (b) => { const k = Number(b.dataset.k); t.sepX = t.sepX || {}; if (t.sepX[k]) delete t.sepX[k]; else { t.sepX[k] = true; setSepQ(t, t.pedido[k], k, 0); } S.salvarTransf(t); atualizar(); },
+      sepQtd: (el) => { const k = Number(el.dataset.k), p = t.pedido[k], bo = bipOutros(t, p, k);
+        pedirQtd(p.nome, 'Pedido: ' + esc(fmtQ(p.qtd, p.unidade)) + (bo ? ' · já bipado ' + S.fmtNum(bo) : '') + '. Quanto vai?', sepQtd(t, p, k) || Number(p.qtd) || 0, /kg|^l$|lt/i.test(p.unidade || '') ? 0.5 : 1,
+          (v) => { t.sepX = t.sepX || {}; if (v > 0) delete t.sepX[k]; else t.sepX[k] = true; setSepQ(t, p, k, Math.max(0, v - bo)); S.salvarTransf(t); atualizar(); }); },
+      sepAdd: () => escolherProdutoSep(t),
       usarLista: () => modal('<h3>Usar a lista como enviado?</h3><p>Os ' + plural(t.pedido.length, 'item', 'itens') + ' da lista entram como enviados, com as quantidades dela. Itens já bipados continuam.</p><button class="btn" data-m="sim">Usar a lista</button><button class="lnk" data-m="nao">Cancelar</button>', {
         sim: () => {
           t.pedido.forEach((p, k) => {
