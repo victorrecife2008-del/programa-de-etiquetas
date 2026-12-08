@@ -2045,11 +2045,23 @@
     // categoria do item: grupo do estoque (Saipos) ou a categoria do produto com o mesmo nome
     const itens = new Map(((doc && doc.itens) || []).map((i) => [S.norm(i.nome), i])), prods = new Map(S.produtos().map((p) => [S.norm(p.nome), p]));
     const catDe = (nome) => { const it = itens.get(S.norm(nome)), p = prods.get(S.norm(nome)); return String((it && it.grupo) || (p && p.categoria) || 'Sem categoria').trim().toUpperCase(); };
-    const todos = ((doc && doc.manuais) || []).map((m) => Object.assign({}, m, { dia: S.diaKey(new Date(m.em)), cat: catDe(m.nome) }));
+    // de onde veio cada movimentação (pelo motivo) e, na transferência, a outra loja
+    const numT = (m) => (String(m.motivo || '') + ' ' + String(m.obs || '')).match(/T\d{6}-\d+/);
+    const origemMov = (m) => { const t = S.norm(m.motivo || ''); return /transfer/.test(t) ? 'transf' : /requisi|retirada/.test(t) ? 'req' : /produc|conferencia desfeita|lote /.test(t) ? 'prod' : /inventario|contagem/.test(t) ? 'cont' : 'manual'; };
+    const outraLoja = (m) => {
+      const n = numT(m), tr = n && S.transferencias().find((x) => x.numero === n[0]);
+      if (tr) return S.norm(tr.origem) === S.norm(loja) ? tr.destino : tr.origem;
+      const o = String(m.obs || '').match(/^(?:para|de)\s+([^(·]+)/i); return o ? o[1].trim() : '';
+    };
+    const todos = ((doc && doc.manuais) || []).map((m) => { const og = origemMov(m); return Object.assign({}, m, { dia: S.diaKey(new Date(m.em)), cat: catDe(m.nome), og, outra: og === 'transf' ? outraLoja(m) : '' }); });
+    if (ui.movOg == null) ui.movOg = '';
+    if (ui.movLoja == null) ui.movLoja = '';
+    if (ui.movOg !== 'transf') ui.movLoja = '';
+    const lojasT = Array.from(new Set(todos.filter((m) => m.og === 'transf' && m.outra).map((m) => m.outra))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
     const cats = Array.from(new Set(todos.map((m) => m.cat))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
     if (ui.movCat && !cats.includes(ui.movCat)) ui.movCat = '';
     const bi = S.norm(ui.movItem);
-    const lista = todos.filter(porData).filter((m) => !ui.movTipo || m.tipo === ui.movTipo).filter((m) => !ui.movCat || m.cat === ui.movCat).filter((m) => !bi || S.norm(m.nome).includes(bi));
+    const lista = todos.filter(porData).filter((m) => !ui.movTipo || m.tipo === ui.movTipo).filter((m) => !ui.movOg || m.og === ui.movOg).filter((m) => !ui.movLoja || S.norm(m.outra) === S.norm(ui.movLoja)).filter((m) => !ui.movCat || m.cat === ui.movCat).filter((m) => !bi || S.norm(m.nome).includes(bi));
     const nomesItens = Array.from(new Set(todos.filter((m) => !ui.movCat || m.cat === ui.movCat).map((m) => m.nome))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
     // um item só no filtro: resumo de entradas, saídas e saldo
     const umItem = Array.from(new Set(lista.map((m) => S.norm(m.nome))));
@@ -2063,22 +2075,25 @@
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Movimentações · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todas') + chip('entrada', 'Entradas') + chip('saida', 'Saídas') + chip('ajuste', 'Ajustes') + chip('estorno', 'Estornos') + '</div>' +
       filtroDataHtml(ui.movData, 'movD') +
+      '<div class="grid2"><div class="campo"><label class="lbl" for="mov-og">Tipo de movimentação</label><select id="mov-og" class="inp">' +
+        [['', 'Todas'], ['transf', 'Transferências'], ['req', 'Requisições e retiradas'], ['prod', 'Produção'], ['cont', 'Inventário e contagem'], ['manual', 'Entradas e saídas manuais']].map(([v, t]) => '<option value="' + v + '"' + (ui.movOg === v ? ' selected' : '') + '>' + t + (v ? ' (' + todos.filter((m) => m.og === v).length + ')' : '') + '</option>').join('') + '</select></div>' +
+      (ui.movOg === 'transf' ? '<div class="campo"><label class="lbl" for="mov-loja">Loja da transferência</label><select id="mov-loja" class="inp"><option value="">Todas as lojas</option>' + lojasT.map((l) => '<option' + (ui.movLoja === l ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>' : '<div></div>') + '</div>' +
       '<div class="grid2"><div class="campo"><label class="lbl" for="mov-cat">Categoria</label><select id="mov-cat" class="inp"><option value="">Todas as categorias</option>' + cats.map((c) => '<option' + (ui.movCat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="mov-item">Item</label><input id="mov-item" class="inp" type="search" list="mov-itens" placeholder="Todos os itens" value="' + esc(ui.movItem) + '" autocomplete="off"><datalist id="mov-itens">' + nomesItens.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist></div></div>' +
-      ((ui.movCat || ui.movItem) ? '<div style="display:flex;justify-content:space-between;align-items:center"><span class="dica" style="margin:0">' + plural(lista.length, 'movimentação', 'movimentações') + ' no filtro</span><button class="lnk" data-a="movLimpar" style="min-height:0;padding:0">Limpar filtros</button></div>' : '') + resumo +
+      ((ui.movCat || ui.movItem || ui.movOg) ? '<div style="display:flex;justify-content:space-between;align-items:center"><span class="dica" style="margin:0">' + plural(lista.length, 'movimentação', 'movimentações') + ' no filtro</span><button class="lnk" data-a="movLimpar" style="min-height:0;padding:0">Limpar filtros</button></div>' : '') + resumo +
       (lista.length ? '<button class="btn sec2 peq" data-a="movPlan">' + I.pdf + 'Baixar planilha</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
     html += lista.length ? lista.map((m) => { const d = new Date(m.em), cor = m.qtd > 0 ? 'var(--green)' : m.qtd < 0 ? '#9A3412' : 'var(--quiet)';
       return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:4px' + (m.estornado ? ';opacity:.55' : '') + '"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(m.nome) + '</b><b style="color:' + cor + ';white-space:nowrap">' + (m.qtd > 0 ? '+' : m.qtd < 0 ? '−' : '') + fmtQ(Math.abs(m.qtd), m.unidade) + '</b></span>' +
-        '<span class="dica" style="margin:0">' + esc(m.cat) + ' · ' + TIT_MOV[m.tipo] + (m.motivo ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (m.por ? ' · ' + esc(m.por) : '') + ' · saldo ficou ' + fmtQ(m.saldo, m.unidade) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
+        '<span class="dica" style="margin:0">' + esc(m.cat) + ' · ' + (m.og === 'manual' || m.tipo === 'ajuste' || m.tipo === 'estorno' ? TIT_MOV[m.tipo] : (m.qtd < 0 ? 'Saída' : 'Entrada')) + (m.og === 'transf' && m.outra ? (m.qtd < 0 ? ' para ' : ' de ') + '<b>' + esc(m.outra) + '</b>' : '') + (m.motivo ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (m.por ? ' · ' + esc(m.por) : '') + ' · saldo ficou ' + fmtQ(m.saldo, m.unidade) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
         (S.ehAdmin && !m.estornado && m.tipo !== 'estorno' ? '<button class="lnk perigo" data-a="estornar" data-v="' + esc(m.id) + '" style="align-self:flex-start;min-height:0;padding:2px 0">Desfazer</button>' : '') + '</div>'; }).join('')
       : '<div class="vazio">Nenhuma movimentação nesse filtro.</div>';
     html += '</div></div>';
     return { html, semNav: true, acoes: {
       movT: (b) => { ui.movTipo = b.dataset.v; atualizar(); },
       movD: (b) => { ui.movData = b.dataset.v; atualizar(); },
-      movLimpar: () => { ui.movCat = ''; ui.movItem = ''; atualizar(); },
+      movLimpar: () => { ui.movCat = ''; ui.movItem = ''; ui.movOg = ''; ui.movLoja = ''; atualizar(); },
       input: (el) => { if (el.id === 'mov-item') { ui.movItem = el.value; atualizar(); } },
-      change: (el) => { if (el.dataset.dia === 'movD') { ui.movData = el.value || '7'; atualizar(); } if (el.id === 'mov-cat') { ui.movCat = el.value; ui.movItem = ''; atualizar(); } },
+      change: (el) => { if (el.dataset.dia === 'movD') { ui.movData = el.value || '7'; atualizar(); } if (el.id === 'mov-cat') { ui.movCat = el.value; ui.movItem = ''; atualizar(); } if (el.id === 'mov-og') { ui.movOg = el.value; ui.movLoja = ''; atualizar(); } if (el.id === 'mov-loja') { ui.movLoja = el.value; atualizar(); } },
       estornar: (b) => { const m = lista.find((x) => x.id === b.dataset.v); if (!m) return;
         modal('<h3>Desfazer esta movimentação?</h3><p>' + esc(m.nome) + ' · ' + TIT_MOV[m.tipo] + ' ' + (m.qtd >= 0 ? '+' : '−') + fmtQ(Math.abs(m.qtd), m.unidade) + '. O saldo volta e fica registrado o estorno.</p><button class="btn perigo" data-m="sim">Desfazer</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.estornarMov(loja, m.id); fecharModal(); toast('Movimentação desfeita.'); atualizar(); } }); },
       movPlan: async () => {
