@@ -1941,7 +1941,11 @@
           '<p class="dica">Escolha a loja certa na faixa do topo antes de importar. Movimentos que já entraram numa importação anterior são ignorados.</p>' +
           '<button class="btn" data-m="ok">Importar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
           nao: fecharModal,
-          ok: () => { const x = S.importarMovimentos(loja, r.movs, { de: r.de, ate: r.ate, arquivo: f.name }); fecharModal();
+          ok: async (bt) => {
+            if (bt) { bt.disabled = true; bt.textContent = 'Importando…'; }
+            // carrega as linhas já guardadas desses dias, para reconhecer o que já entrou
+            const ds = r.movs.map((m) => S.diaKey(new Date(m.em))).sort(); if (ds.length) await S.movsSaipos(loja, ds[0], ds[ds.length - 1]);
+            const x = S.importarMovimentos(loja, r.movs, { de: r.de, ate: r.ate, arquivo: f.name }); fecharModal(); ui.movsS = null;
             const nfs = S.ehAdmin ? custosDaNf(r.movs) : []; if (nfs.length) setTimeout(() => mostrarCustosNf(nfs), 300);
             toast(x.novas ? plural(x.novas, 'movimento importado', 'movimentos importados') + (x.puladas ? ' (' + x.puladas + ' já estavam)' : '') + '.' : 'Nada novo: esses movimentos já tinham sido importados.'); atualizar(); }
         });
@@ -2057,7 +2061,7 @@
     // movimentações da Saipos (importadas do relatório): carrega os dias do período escolhido
     const hojeK = S.diaKey(new Date()), md = ui.movData;
     const deK = /^\d{4}-/.test(md) ? md : md === 'hoje' ? hojeK : S.diaKey(S.addDias(new Date(), -((md === '30' ? 30 : md === '7' ? 7 : 62) - 1)));
-    const ateK = /^\d{4}-/.test(md) ? md : hojeK, chaveS = loja + '|' + deK + '|' + ateK;
+    const ateK = /^\d{4}-/.test(md) ? md : hojeK, chaveS = loja + '|' + deK + '|' + ateK + '|' + S.versaoMovsSaipos;
     if (!ui.movsS || ui.movsS.chave !== chaveS) { ui.movsS = { chave: chaveS, lista: null }; S.movsSaipos(loja, deK, ateK).then((ls) => { if (ui.movsS && ui.movsS.chave === chaveS) { ui.movsS.lista = ls; atualizar(); } }); }
     // tipo da linha da Saipos pelo motivo do relatório
     const tipoSaipos = (mo) => { const t = S.norm(mo || ''); return /venda/.test(t) ? 'venda' : /\bnf\b|nota|fiscal|compra/.test(t) ? 'nf' : /perda|desperd|quebra|vencid|avaria|descart|saida manual/.test(t) ? 'perda' : /transfer/.test(t) ? 'transf' : /beneficiamento|produc/.test(t) ? 'benef' : 'outro'; };

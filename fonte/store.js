@@ -489,6 +489,13 @@ const Store = (() => {
     return escrever('estoqueSaipos/' + id, corpo);
   }
   // movs: [{ em: ISO, nome, grupo, motivo, qtd (com sinal), unidade, custo, ident, obs }]; info: { de, ate, arquivo }
+  // Cada linha do relatório tem uma "impressão digital" (data, item, motivo, quantidade, identificação e a vez em que
+  // aparece repetida). Uma linha só entra no saldo uma vez, mesmo importando relatórios de motivos diferentes do mesmo dia.
+  function hashTxt(t) { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36).padStart(7, '0'); }
+  function chavesMovs(movs) {
+    const vezes = {};
+    return movs.map((m) => { const base = [m.em, norm(m.nome), norm(m.motivo || ''), Math.round(Number(m.qtd) * 10000), m.ident || ''].join('|'); vezes[base] = (vezes[base] || 0) + 1; return hashTxt(base + '#' + vezes[base]); });
+  }
   function importarMovimentos(nome, movs, info) {
     const atual = estoqueRel(nome);
     const doc = atual ? JSON.parse(JSON.stringify(atual)) : { itens: [], importacoes: [], ultimoMov: '' };
@@ -497,30 +504,33 @@ const Store = (() => {
     const corte = doc.ultimoMov || '';
     let novas = 0, puladas = 0, maior = corte;
     const vendas = {}; let ini = '', fim = '';
-    // histórico por dia e por item (variação líquida que entrou no saldo), para ver o estoque de um dia que já passou
-    const arqDia = {}; let arqIni = '', arqFim = '';
-    movs.forEach((m) => {
-      const idH = idItemEst(m.nome), itH = idH && por.get(idH), dH = diaKey(new Date(m.em));
-      if (!arqIni || dH < arqIni) arqIni = dH; if (dH > arqFim) arqFim = dH;
-      const x = arqDia[dH] = arqDia[dH] || { n: 0, i: {} }; x.n++;
-      if (idH && !(itH && itH.contadoEm && m.em <= itH.contadoEm)) x.i[idH] = Math.round(((x.i[idH] || 0) + m.qtd) * 10000) / 10000;
-    });
-    if (arqIni) {
-      const h = doc.histDia = doc.histDia || {};
-      for (let d = deKey(arqIni); diaKey(d) <= arqFim; d = addDias(d, 1)) { const k = diaKey(d), novo = arqDia[k] || { n: 0, i: {} }; if (!h[k] || novo.n >= (h[k].n || 0)) h[k] = novo; }
-      const limite = diaKey(addDias(new Date(), -200)); Object.keys(h).forEach((k) => { if (k < limite) delete h[k]; });
-      doc.histDe = Object.keys(h).sort()[0] || arqIni;
-    }
-    movs.forEach((m) => {
-      if (corte && m.em <= corte) { puladas++; return; }
+    const chaves = chavesMovs(movs);
+    // linhas já vistas por dia: do registro do próprio estoque; se o dia é de antes deste registro existir, das linhas guardadas da Saipos
+    const vistos = doc.vistos = doc.vistos || {}, vistosSet = {};
+    const setDoDia = (d) => {
+      if (vistosSet[d]) return vistosSet[d];
+      let st = null;
+      if (vistos[d]) st = new Set(vistos[d].match(/.{7}/g) || []);
+      else { const c = cacheMovsSaipos.get(nome + '|' + d); if (c && c.length) st = new Set(chavesMovs(c)); }
+      return (vistosSet[d] = st);
+    };
+    const h = doc.histDia = doc.histDia || {}, novasLinhas = [];
+    movs.forEach((m, k) => {
+      const dia = diaKey(new Date(m.em)), st = setDoDia(dia), ch = chaves[k];
+      const ja = st ? st.has(ch) : (corte && m.em <= corte); // dia sem registro: regra antiga (até o último movimento importado)
+      if (ja) { puladas++; return; }
       const id = idItemEst(m.nome); if (!id) return;
+      if (!vistosSet[dia]) vistosSet[dia] = new Set();
+      vistosSet[dia].add(ch); novasLinhas.push(m);
       let it = por.get(id);
       if (!it) { it = { id, nome: m.nome, grupo: m.grupo || '', unidade: m.unidade || '', atual: 0, minimo: 0, custo: 0, controla: true }; por.set(id, it); }
       // valores por dia (para o CMV): venda, compra, transferências e outras, pelo custo da Saipos
-      { const dia = diaKey(new Date(m.em)), v = Math.abs(m.qtd) * Math.abs(m.custo || it.custo || 0), dd = doc.diario = doc.diario || {}, x = dd[dia] = dd[dia] || {};
-        const k = /venda/i.test(m.motivo) ? (m.qtd < 0 ? 'venda' : 'vendaEst') : /transfer/i.test(m.motivo) ? (m.qtd < 0 ? 'transfSai' : 'transfEnt') : /benefici|produ/i.test(m.motivo) ? (m.qtd < 0 ? 'prodSai' : 'prodEnt') : /(nf|nota|compra)/i.test(m.motivo) && m.qtd > 0 ? 'compra' : m.qtd < 0 ? 'outrasSai' : 'outrasEnt';
-        x[k] = Math.round(((x[k] || 0) + v) * 100) / 100; }
+      { const v = Math.abs(m.qtd) * Math.abs(m.custo || it.custo || 0), dd = doc.diario = doc.diario || {}, x = dd[dia] = dd[dia] || {};
+        const kk = /venda/i.test(m.motivo) ? (m.qtd < 0 ? 'venda' : 'vendaEst') : /transfer/i.test(m.motivo) ? (m.qtd < 0 ? 'transfSai' : 'transfEnt') : /benefici|produ/i.test(m.motivo) ? (m.qtd < 0 ? 'prodSai' : 'prodEnt') : /(nf|nota|compra)/i.test(m.motivo) && m.qtd > 0 ? 'compra' : m.qtd < 0 ? 'outrasSai' : 'outrasEnt';
+        x[kk] = Math.round(((x[kk] || 0) + v) * 100) / 100; }
+      const hd = h[dia] = h[dia] || { n: 0, i: {} }; hd.n = (hd.n || 0) + 1;
       if (it.contadoEm && m.em <= it.contadoEm) { puladas++; return; } // já está dentro da contagem
+      hd.i[id] = Math.round(((hd.i[id] || 0) + m.qtd) * 10000) / 10000; // histórico por dia (estoque de um dia que já passou)
       it.atual = Math.round((Number(it.atual) + m.qtd) * 10000) / 10000;
       if (m.grupo) it.grupo = m.grupo;
       if (m.unidade) it.unidade = m.unidade;
@@ -530,6 +540,11 @@ const Store = (() => {
       if (m.em > maior) maior = m.em;
       if (!ini || m.em < ini) ini = m.em; if (m.em > fim) fim = m.em;
     });
+    // guarda as impressões digitais por dia (só dos últimos ~75 dias)
+    Object.keys(vistosSet).forEach((d) => { if (vistosSet[d]) vistos[d] = Array.from(vistosSet[d]).join(''); });
+    const lim = diaKey(addDias(new Date(), -75)); Object.keys(vistos).forEach((d) => { if (d < lim) delete vistos[d]; });
+    const limH = diaKey(addDias(new Date(), -200)); Object.keys(h).forEach((d) => { if (d < limH) delete h[d]; });
+    if (Object.keys(h).length) doc.histDe = Object.keys(h).sort()[0];
     if (novas && ini) {
       const dias = Math.max(1, Math.round((new Date(fim) - new Date(ini)) / 864e5) || 1);
       por.forEach((it) => { if (vendas[it.id] != null) it.vendaDia = Math.round(vendas[it.id] / dias * 1000) / 1000; });
@@ -538,21 +553,26 @@ const Store = (() => {
     doc.ultimoMov = maior;
     doc.importacoes = [{ em: new Date().toISOString(), por: perfil ? perfil.nome : '', de: info.de || '', ate: info.ate || '', arquivo: info.arquivo || '', linhas: movs.length, novas, puladas }].concat(doc.importacoes || []).slice(0, 20);
     salvarEstoqueRel(nome, doc);
-    guardarMovsSaipos(nome, movs, arqDia);
+    guardarMovsSaipos(nome, movs);
     return { novas, puladas, itens: doc.itens.length };
   }
   // ===== Movimentações vindas da Saipos (vendas, entradas por NF, perdas…), uma por linha do relatório =====
   // Guardadas por loja e por dia em "movsSaipos/<loja>_<dia>"; o dia é trocado inteiro quando o arquivo traz ele igual ou mais completo.
   const idMovsSaipos = (loja, dia) => idEstoqueRel(loja).replace(/^rel-/, '') + '_' + dia;
   const cacheMovsSaipos = new Map();
-  function guardarMovsSaipos(loja, movs, arqDia) {
+  let versaoMovsSaipos = 0;
+  function guardarMovsSaipos(loja, movs) {
     if (!rdb || modo !== 'nuvem') return;
     const porDia = {};
+    versaoMovsSaipos++;
     movs.forEach((m) => { const d = diaKey(new Date(m.em)); (porDia[d] = porDia[d] || []).push({ em: m.em, nome: m.nome, grupo: m.grupo || '', motivo: m.motivo || '', qtd: m.qtd, unidade: m.unidade || '', custo: m.custo || 0, ident: m.ident || '', obs: m.obs || '' }); });
+    const juntar = (ant, novos) => { const ks = new Set(chavesMovs(ant)), kn = chavesMovs(novos), out = ant.slice(); novos.forEach((m, i) => { if (!ks.has(kn[i])) out.push(m); }); return out.sort((a, b) => String(a.em).localeCompare(String(b.em))); };
     Object.keys(porDia).forEach((d) => {
-      const ref = rdb.doc('movsSaipos/' + idMovsSaipos(loja, d));
-      ref.get().then((x) => { const n = x.exists ? ((x.data().movs || []).length) : 0; if (porDia[d].length >= n) { cacheMovsSaipos.delete(loja + '|' + d); return ref.set({ loja, dia: d, movs: porDia[d], em: new Date().toISOString() }); } })
-        .catch(() => ref.set({ loja, dia: d, movs: porDia[d], em: new Date().toISOString() }).catch(() => {}));
+      const k = loja + '|' + d, ref = rdb.doc('movsSaipos/' + idMovsSaipos(loja, d));
+      const c = cacheMovsSaipos.get(k);
+      if (c) cacheMovsSaipos.set(k, juntar(c, porDia[d])); // já aparece na tela na hora
+      ref.get().then((x) => { const tudo = juntar(x.exists ? (x.data().movs || []) : [], porDia[d]); cacheMovsSaipos.set(k, tudo); versaoMovsSaipos++; emitir('dados'); return ref.set({ loja, dia: d, movs: tudo, em: new Date().toISOString() }); })
+        .catch(() => { const tudo = juntar(cacheMovsSaipos.get(k) || [], porDia[d]); cacheMovsSaipos.set(k, tudo); ref.set({ loja, dia: d, movs: tudo, em: new Date().toISOString() }).catch(() => {}); });
     });
   }
   // carrega os dias pedidos (até 62) e devolve as movimentações da Saipos dessa loja
@@ -1290,7 +1310,7 @@ const Store = (() => {
 
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
-    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
+    lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,

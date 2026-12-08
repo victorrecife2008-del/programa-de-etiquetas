@@ -19,7 +19,7 @@ async def main():
         await pg.get_by_text('Olá, Victor').first.wait_for()
         async def produzir():
             await pg.click('.lst-item:has-text("Frango desfiado")'); await pg.fill('#qtd','2'); await pg.fill('#porcoes', '8'); await pg.fill('#por-etq', '1'); await pg.fill('#etq-n','3')
-            await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa'); await pg.click('[data-a=tam][data-v="50x30"]'); await pg.click('[data-a=imprimir]')
+            await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa'); await pg.select_option('[data-tam=tam]', '50x30'); await pg.wait_for_timeout(250); await pg.click('[data-a=imprimir]')
         await produzir()
         await pg.get_by_text('Spooler do Windows (impressora do computador)').first.wait_for()
         check(True, 'no computador, a 1ª opção é a impressora do computador')

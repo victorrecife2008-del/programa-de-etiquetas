@@ -46,7 +46,7 @@ async def main():
         await pg.click('.nav a:has-text("Início")'); await pg.click('.lst-item:has-text("Frango desfiado")')
         await pg.fill('#qtd','2'); await pg.fill('#porcoes', '4'); await pg.fill('#por-etq', '1'); await pg.click('[data-a=conferir]'); await pg.wait_for_selector('#previa')
         check(await pg.locator('text=Imprime direto na impressora Bluetooth').count()==1, 'tela de impressão indica impressão direta')
-        await pg.click('[data-a=tam][data-v="40x30"]'); await pg.click('[data-a=qset][data-v="5"]')
+        await pg.select_option('[data-tam=tam]', '40x30'); await pg.wait_for_timeout(250); await pg.click('[data-a=qset][data-v="5"]')
         await pg.click('[data-a=imprimir]'); await pg.wait_for_selector('text=As etiquetas saíram certas?')
         envio = await pg.evaluate("window.__bt.filter(x=>x.metodo==='imprimir').pop()")
         raw = base64.b64decode(envio['o']['dados']); w,h,img,resto = tspl_para_img(raw)
