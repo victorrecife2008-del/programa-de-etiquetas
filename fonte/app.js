@@ -1540,6 +1540,8 @@
         if (c === 'qtd' || c === 'valor') l[c] = S.num(el.value) || 0;
         else if (c === 'ncm' || c === 'cfop') l[c] = soDig(el.value);
         else l[c] = el.value.trim().toUpperCase();
+        // guarda no produto na hora (vale em qualquer aparelho e nas próximas notas, mesmo sem emitir agora)
+        if (l.produtoId && c !== 'qtd') { const f = c === 'valor' ? { custo: S.num(l.valor) || 0 } : { [c]: l[c] }; if (c !== 'ncm' || !l.ncm || l.ncm.length === 8) S.salvarFiscalProduto(l.produtoId, f); }
         atualizar();
       },
       emitir: () => {

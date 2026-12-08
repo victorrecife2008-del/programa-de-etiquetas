@@ -1,5 +1,5 @@
 // Service worker: guarda o app para abrir sem internet.
-const CACHE = 'etiquetas-a4a8a7824d';
+const CACHE = 'etiquetas-29f84d5456';
 const ARQUIVOS = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png"];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

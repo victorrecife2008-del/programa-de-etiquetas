@@ -29,6 +29,9 @@ async def main():
         print(await pg.evaluate(f"JSON.stringify(Store.produto('{prod['id']}').fiscal)"), await pg.evaluate("location.hash"))
         v = [await pg.input_value(f'[data-nf={c}][data-i="0"]') for c in ('ncm','cfop','valor')]
         check(v == ['19022000', '5152', '4,5'], f'códigos fiscais aparecem quando chegam: {v}')
+        await pg.fill('[data-nf=ncm][data-i="0"]', '21069090'); await pg.dispatch_event('[data-nf=ncm][data-i="0"]', 'change'); await pg.wait_for_timeout(300)
+        n2 = await pg.evaluate(f"Store.produto('{prod['id']}').fiscal.ncm")
+        check(n2 == '21069090', f'NCM digitado na nota fica guardado no produto na hora: {n2}')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)
