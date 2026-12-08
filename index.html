@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '60a51892f6'; window.__VERSAO_EM = '2026-12-08T11:45:54Z';
+window.__VERSAO = '220c458df8'; window.__VERSAO_EM = '2026-12-08T12:05:16Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4664,7 +4664,9 @@ const BtPrinter = (() => {
     const deK = /^\d{4}-/.test(md) ? md : md === 'hoje' ? hojeK : S.diaKey(S.addDias(new Date(), -((md === '30' ? 30 : md === '7' ? 7 : 62) - 1)));
     const ateK = /^\d{4}-/.test(md) ? md : hojeK, chaveS = loja + '|' + deK + '|' + ateK;
     if (!ui.movsS || ui.movsS.chave !== chaveS) { ui.movsS = { chave: chaveS, lista: null }; S.movsSaipos(loja, deK, ateK).then((ls) => { if (ui.movsS && ui.movsS.chave === chaveS) { ui.movsS.lista = ls; atualizar(); } }); }
-    (ui.movsS.lista || []).forEach((m, i) => todos.push({ id: 's' + i, em: m.em, nome: m.nome, qtd: m.qtd, unidade: m.unidade, motivo: m.motivo, obs: m.obs || '', tipo: m.qtd >= 0 ? 'entrada' : 'saida', saipos: true, por: 'Saipos',
+    // tipo da linha da Saipos pelo motivo do relatório
+    const tipoSaipos = (mo) => { const t = S.norm(mo || ''); return /venda/.test(t) ? 'venda' : /\bnf\b|nota|fiscal|compra/.test(t) ? 'nf' : /perda|desperd|quebra|vencid|avaria|descart|saida manual/.test(t) ? 'perda' : /transfer/.test(t) ? 'transf' : /beneficiamento|produc/.test(t) ? 'benef' : 'outro'; };
+    (ui.movsS.lista || []).forEach((m, i) => todos.push({ id: 's' + i, sk: tipoSaipos(m.motivo), em: m.em, nome: m.nome, qtd: m.qtd, unidade: m.unidade, motivo: m.motivo, obs: m.obs || '', tipo: m.qtd >= 0 ? 'entrada' : 'saida', saipos: true, por: 'Saipos',
       dia: S.diaKey(new Date(m.em)), cat: String(m.grupo || catDe(m.nome)).trim().toUpperCase() || 'SEM CATEGORIA', og: 'saipos', outra: '' }));
     todos.sort((a, b) => String(b.em).localeCompare(String(a.em)));
     if (ui.movOg == null) ui.movOg = '';
@@ -4674,7 +4676,7 @@ const BtPrinter = (() => {
     const cats = Array.from(new Set(todos.map((m) => m.cat))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
     if (ui.movCat && !cats.includes(ui.movCat)) ui.movCat = '';
     const bi = S.norm(ui.movItem);
-    const lista = todos.filter(porData).filter((m) => !ui.movTipo || m.tipo === ui.movTipo).filter((m) => !ui.movOg || m.og === ui.movOg).filter((m) => !ui.movLoja || S.norm(m.outra) === S.norm(ui.movLoja)).filter((m) => !ui.movCat || m.cat === ui.movCat).filter((m) => !bi || S.norm(m.nome).includes(bi));
+    const lista = todos.filter(porData).filter((m) => !ui.movTipo || m.tipo === ui.movTipo).filter((m) => !ui.movOg || (ui.movOg.startsWith('s:') ? m.sk === ui.movOg.slice(2) : m.og === ui.movOg)).filter((m) => !ui.movLoja || S.norm(m.outra) === S.norm(ui.movLoja)).filter((m) => !ui.movCat || m.cat === ui.movCat).filter((m) => !bi || S.norm(m.nome).includes(bi));
     const nomesItens = Array.from(new Set(todos.filter((m) => !ui.movCat || m.cat === ui.movCat).map((m) => m.nome))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
     // um item só no filtro: resumo de entradas, saídas e saldo
     const umItem = Array.from(new Set(lista.map((m) => S.norm(m.nome))));
@@ -4689,12 +4691,17 @@ const BtPrinter = (() => {
       '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px">' + chip('', 'Todas') + chip('entrada', 'Entradas') + chip('saida', 'Saídas') + chip('ajuste', 'Ajustes') + chip('estorno', 'Estornos') + '</div>' +
       filtroDataHtml(ui.movData, 'movD') +
       '<div class="grid2"><div class="campo"><label class="lbl" for="mov-og">Tipo de movimentação</label><select id="mov-og" class="inp">' +
-        [['', 'Todas'], ['saipos', 'Saipos (vendas, NF, perdas…)'], ['transf', 'Transferências'], ['req', 'Requisições e retiradas'], ['prod', 'Produção'], ['cont', 'Inventário e contagem'], ['manual', 'Entradas e saídas manuais']].map(([v, t]) => '<option value="' + v + '"' + (ui.movOg === v ? ' selected' : '') + '>' + t + (v ? ' (' + todos.filter((m) => m.og === v).length + ')' : '') + '</option>').join('') + '</select></div>' +
+        [['', 'Todas'], ['saipos', 'Saipos · tudo'], ['s:venda', 'Saipos · Vendas'], ['s:nf', 'Saipos · Entradas por NF'], ['s:perda', 'Saipos · Perdas e saídas manuais'], ['s:transf', 'Saipos · Transferências'], ['s:benef', 'Saipos · Beneficiamento (produção)'], ['s:outro', 'Saipos · Outros'], ['transf', 'Transferências'], ['req', 'Requisições e retiradas'], ['prod', 'Produção'], ['cont', 'Inventário e contagem'], ['manual', 'Entradas e saídas manuais']].map(([v, t]) => '<option value="' + v + '"' + (ui.movOg === v ? ' selected' : '') + '>' + t + (v ? ' (' + todos.filter((m) => (v.startsWith('s:') ? m.sk === v.slice(2) : m.og === v)).length + ')' : '') + '</option>').join('') + '</select></div>' +
       (ui.movOg === 'transf' ? '<div class="campo"><label class="lbl" for="mov-loja">Loja da transferência</label><select id="mov-loja" class="inp"><option value="">Todas as lojas</option>' + lojasT.map((l) => '<option' + (ui.movLoja === l ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>' : '<div></div>') + '</div>' +
       '<div class="grid2"><div class="campo"><label class="lbl" for="mov-cat">Categoria</label><select id="mov-cat" class="inp"><option value="">Todas as categorias</option>' + cats.map((c) => '<option' + (ui.movCat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
       '<div class="campo"><label class="lbl" for="mov-item">Item</label><input id="mov-item" class="inp" type="search" list="mov-itens" placeholder="Todos os itens" value="' + esc(ui.movItem) + '" autocomplete="off"><datalist id="mov-itens">' + nomesItens.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist></div></div>' +
       ((ui.movCat || ui.movItem || ui.movOg) ? '<div style="display:flex;justify-content:space-between;align-items:center"><span class="dica" style="margin:0">' + plural(lista.length, 'movimentação', 'movimentações') + ' no filtro</span><button class="lnk" data-a="movLimpar" style="min-height:0;padding:0">Limpar filtros</button></div>' : '') + resumo +
       (ui.movsS && ui.movsS.lista === null ? '<p class="dica" style="margin:0">Carregando as movimentações da Saipos…</p>' : '') +
+      (/^s:|^saipos$/.test(ui.movOg) && lista.length ? (() => { const tot = {}; lista.forEach((m) => { const k = m.nome + '|' + (m.unidade || ''); tot[k] = (tot[k] || 0) + m.qtd; });
+        const top = Object.entries(tot).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 12);
+        return '<details class="card" style="padding:10px 14px"><summary style="font-weight:700;cursor:pointer">Total por item (' + Object.keys(tot).length + ')</summary><div style="display:flex;flex-direction:column;gap:3px;margin-top:8px">' +
+          top.map(([k, q]) => { const [n, u] = k.split('|'); return '<span style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>' + esc(n) + '</span><b style="color:' + (q < 0 ? '#9A3412' : 'var(--green)') + '">' + (q > 0 ? '+' : q < 0 ? '−' : '') + fmtQ(Math.abs(Math.round(q * 1000) / 1000), u) + '</b></span>'; }).join('') +
+          (Object.keys(tot).length > 12 ? '<span class="dica">… e mais ' + (Object.keys(tot).length - 12) + ' itens na planilha.</span>' : '') + '</div></details>'; })() : '') +
       (lista.length ? '<button class="btn sec2 peq" data-a="movPlan">' + I.pdf + 'Baixar planilha</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
     const MAXL = 300, visL = lista.slice(0, MAXL);
     html += lista.length ? visL.map((m) => { const d = new Date(m.em), cor = m.qtd > 0 ? 'var(--green)' : m.qtd < 0 ? '#9A3412' : 'var(--quiet)';
