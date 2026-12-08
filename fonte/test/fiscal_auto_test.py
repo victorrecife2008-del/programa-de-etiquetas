@@ -11,7 +11,7 @@ async def main():
         ctx=await b.new_context(viewport={'width':390,'height':844})
         await ctx.add_init_script('window.__SEED = ' + pathlib.Path('test/seed.json').read_text(encoding='utf-8') + ';')
         await ctx.add_init_script(path='test/firebase_mock.js')
-        await ctx.add_init_script("try { localStorage.setItem('fiscalAuto', 'v1'); } catch (e) {}")
+        await ctx.add_init_script("try { localStorage.setItem('fiscalAuto', 'v2'); } catch (e) {}")
         await ctx.route('**/fonts.g*/**', lambda r: r.abort())
         pg=await ctx.new_page(); erros=[]; pg.on('pageerror', lambda e: erros.append(str(e)))
         await pg.goto(URL); await pg.wait_for_selector('#l-email')

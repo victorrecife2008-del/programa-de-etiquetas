@@ -2458,7 +2458,7 @@
     [/tomate/, '07020000'], [/cebola/, '07031019'], [/\balho\b/, '07032090'], [/pimentao/, '07096000'], [/banana/, '08039000'], [/batata/, '07019000'], [/limao/, '08055000'], [/rucula|alface|manjericao/, '07099990'],
     [/refrigerante|coca|guarana|fanta|sprite/, '22021000'], [/agua mineral|agua com gas|agua sem gas/, '22011000'], [/cerveja/, '22030000'],
     [/caixa de pizza|caixa da pizza|caixa pizza|caixa de papelao|caixa da matuta|caixa da cidade/, '48191000'], [/massa de pizza|disco de pizza|massa pizza|massa crua/, '19012000'], [/guardanapo/, '48183000'], [/copo descartavel|copo plastico/, '39241000'], [/sacola|saco de lixo|saco plastico/, '39232190'],
-    [/papel aluminio|aluminio/, '76071990'], [/luva/, '40151900'], [/touca/, '65050090'], [/detergente/, '34025000'], [/agua sanitaria|hipoclorito|cloro/, '28289011'], [/\bgas\b|glp/, '27111910']
+    [/papel aluminio|aluminio/, '76071990'], [/luva/, '40151900'], [/touca/, '65050090'], [/detergente/, '34025000'], [/agua sanitaria|hipoclorito|cloro/, '28289011'], [/\bgas\b|glp/, '27111910'], [/gergelim/, '12074090'], [/\balcool\b/, '22072019']
   ];
   const semAcento = (t) => S.norm(t).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ');
   function ncmSugerido(nome) { const n = ' ' + semAcento(nome) + ' '; const r = SUG_NCM.find(([re]) => re.test(n)); return r ? r[1] : ''; }
@@ -4827,13 +4827,13 @@
   let ultimaNfeSig = '';
   // NCM dos produtos que faltavam na NF-e de transferência (08/12/2026); só preenche se o produto ainda não tem NCM
   const NCM_PADRAO = { 'bisnaga de catupiry': '04061090', 'bisnaga de cream cheese': '04061090', 'bisnaga de chocolate forneavel': '18069000', 'milho verde': '20058000',
-    'caixa de leite': '04012010', 'fuba mimoso': '11022000', 'touca descartavel': '65050090', 'agua sanitaria': '28289011' };
+    'caixa de leite': '04012010', 'fuba mimoso': '11022000', 'touca descartavel': '65050090', 'agua sanitaria': '28289011', 'gergelim branco': '12074090', 'gergelim': '12074090', 'alcool': '22072019', 'alcool 70': '22072019', 'alcool 70%': '22072019' };
   function preencherNcmPadrao() {
     if (!S.ehAdmin || S.modo !== 'nuvem') return;
     const sem = (t) => S.norm(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     S.produtos().forEach((p) => { const n = NCM_PADRAO[sem(p.nome)]; if (n && !((p.fiscal || {}).ncm)) S.salvarFiscalProduto(p.id, { ncm: n }); });
     // o resto: NCM sugerido pelo nome e custo da Saipos/produção, só onde está faltando (uma vez por versão do dicionário)
-    try { if (localStorage.getItem('fiscalAuto') !== 'v1') { preencherFiscalAuto(); localStorage.setItem('fiscalAuto', 'v1'); } } catch (e) { preencherFiscalAuto(); }
+    try { if (localStorage.getItem('fiscalAuto') !== 'v2') { preencherFiscalAuto(); localStorage.setItem('fiscalAuto', 'v2'); } } catch (e) { preencherFiscalAuto(); }
   }
   S.aoMudar((motivo) => {
     if (motivo === 'carregado') { carregado = true; render(); setTimeout(preencherNcmPadrao, 6000); return; }
