@@ -1012,6 +1012,7 @@ const Store = (() => {
     if (!(r.lote || '').trim()) erros.lote = 'Informe o lote.';
     else if (loteUsado(r.lote.trim(), r.soTroca ? new Date() : new Date(r.manipulacao))) erros.lote = 'Esse lote já foi usado hoje.';
     if (!(r.responsavel || '').trim()) erros.responsavel = 'Informe o responsável.';
+    if (!(new Date(r.manipulacao) <= new Date(Date.now() + 6e4))) erros.manipulacao = 'A data de manipulação não pode ser no futuro.';
     if (r.soTroca) { // troca de etiqueta: não é produção, não pede peso nem porções
       if (!(new Date(r.manipulacao) <= new Date(Date.now() + 6e4))) erros.manipulacao = 'A data de manipulação não pode ser no futuro.';
       const pe0 = num(r.porcoesPorEtq); if (r.porcoesPorEtq && !(Number.isInteger(pe0) && pe0 >= 1)) erros.porcoesPorEtq = 'Use um número inteiro.';

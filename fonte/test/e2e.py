@@ -71,7 +71,7 @@ async def main():
         await pg.click('.nav a:has-text("Início")')
         await pg.click('.lst-item:has-text("Frango desfiado")')
         await pg.wait_for_selector('text=Dias de validade')
-        val = await pg.locator('.box-val >> nth=1').inner_text()
+        val = await pg.locator('.box-val:has-text("calculada")').inner_text()
         check('calculada' in val, 'validade calculada aparece')
         dis = await pg.locator('.seg button[data-c=a]').is_disabled()
         check(dis, 'Ambiente desabilitado para frango')

@@ -3090,7 +3090,9 @@
       html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Dias de validade</span><span class="t2">' + esc(d.ajustes.temp[R.cons]) + ' · padrão ' + plural(padrao, 'dia', 'dias') + '</span></span>' +
         '<div class="step"><button data-a="dias" data-d="-1" aria-label="Menos um dia">−</button><span class="v">' + plural(R.dias, 'dia', 'dias') + '</span><button data-a="dias" data-d="1" aria-label="Mais um dia">+</button></div></div>';
       if (R.dias !== padrao) html += '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--warn);margin-top:-6px">Prazo personalizado só nesta etiqueta<button class="lnk" data-a="padrao">Usar padrão</button></div>';
-      html += '<div class="grid2"><div class="campo"><span class="lbl">Manipulação</span><div class="card box-val"><span class="a" style="font-weight:600">' + S.fmtData(manip) + '</span><span class="b" style="color:var(--quiet)">' + S.fmtHora(manip) + ' · <button class="lnk" style="padding:0;min-height:0;font-size:13px" data-a="agora">agora</button></span></div></div>' +
+      const loM = new Date(manip.getTime() - manip.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+      html += '<div class="grid2"><div class="campo"><label class="lbl" for="manip">Manipulação' + (R.soTroca ? ' (da etiqueta antiga)' : '') + '</label><input id="manip" type="datetime-local" class="inp' + (e.manipulacao ? ' erro' : '') + '" value="' + loM + '" max="' + new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) + '" style="height:auto;min-height:52px;font-weight:600;font-size:15px;padding:6px 10px">' +
+        '<span class="dica" style="margin:2px 0 0">' + (Math.abs(Date.now() - manip.getTime()) > 5 * 6e4 ? '<button class="lnk" style="padding:0;min-height:0;font-size:13px" data-a="agora">usar agora</button>' : 'agora') + '</span>' + err('manipulacao') + '</div>' +
         '<div class="campo"><span class="lbl">Validade</span><div class="box-val" style="background:var(--warn-bg);border:1px solid var(--warn-line)"><span class="a" style="color:var(--warn)">' + S.fmtData(val) + '</span><span class="b" style="color:var(--warn-t)">' + S.fmtHora(val) + ' · calculada</span></div></div></div>';
     }
     const resps = S.perfil ? S.usuarios().filter((u) => u.ativo !== false).map((u) => u.nome) : d.ajustes.responsaveis;
@@ -3103,7 +3105,6 @@
       html += '<div class="campo"><label class="lbl" for="lote-ant">Lote da etiqueta antiga (opcional)</label><input id="lote-ant" class="inp" value="' + esc(R.loteAnt || '') + '" autocomplete="off" maxlength="20" placeholder="Para puxar a manipulação e a validade">' +
         '<div class="dica" id="lote-orig" style="margin-top:4px">' + (o ? '✓ Produção original encontrada: manipulação ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + ' · validade ' + S.fmtData(new Date(o.validade)) + (o.porcoesPorEtq ? ' · ' + plural(o.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta' : '')
           : R._buscando ? 'Procurando o lote…' : R.loteAnt ? 'Lote antigo não encontrado: informe a manipulação abaixo.' : 'Sem lote antigo: informe a manipulação abaixo (lote fictício).') + '</div></div>';
-      if (!o) html += '<div class="campo"><label class="lbl" for="manip">Manipulação (da etiqueta antiga)</label><input id="manip" type="datetime-local" class="inp' + (e.manipulacao ? ' erro' : '') + '" value="' + lo + '">' + err('manipulacao') + '</div>';
     }
     const rend = S.rendimento(S.num(R.qtdProd), R.unidade, S.num(R.porcoes));
     if (!R.soTroca) html += '<div class="grid2"><div class="campo"><label class="lbl" for="qtd">Peso transformado <span class="req">*</span></label>' +
@@ -3146,10 +3147,10 @@
         cons: (b) => { if (b.disabled) return; R.cons = b.dataset.c; R.dias = p.dias[R.cons]; delete e.cons; atualizar(); },
         dias: (b) => { R.dias = Math.max(1, Math.min(365, R.dias + Number(b.dataset.d))); delete e.dias; atualizar(); },
         padrao: () => { R.dias = padrao; atualizar(); },
-        agora: () => { const n = new Date(); R.manipulacao = n.toISOString(); atualizar(); },
+        agora: () => { const n = new Date(), ant = new Date(R.manipulacao); if (!R.soTroca && R.lote === S.proximoLote(ant)) R.lote = S.proximoLote(n); R.manipulacao = n.toISOString(); delete e.manipulacao; atualizar(); },
         un: (b) => { R.unidade = b.dataset.v; delete e.qtdProd; atualizar(); },
         tipoEtq: (b) => { R.soTroca = b.dataset.v === 'troca'; R.erros = {}; R.loteAnt = ''; R._origId = null; R.manipulacao = new Date().toISOString(); R.lote = S.proximoLote(new Date()); atualizar(); },
-        change: (el) => { if (el.id === 'insumo') { R.insumoId = el.value; atualizarRendimento(); } if (el.id === 'manip' && el.value) { R.manipulacao = new Date(el.value).toISOString(); delete e.manipulacao; atualizar(); } },
+        change: (el) => { if (el.id === 'insumo') { R.insumoId = el.value; atualizarRendimento(); } if (el.id === 'manip' && el.value) { const ant = new Date(R.manipulacao), nov = new Date(el.value); if (!R.soTroca && R.lote === S.proximoLote(ant)) R.lote = S.proximoLote(nov); R.manipulacao = nov.toISOString(); delete e.manipulacao; atualizar(); } },
         usarSug: (b) => { R.etiquetas = Number(b.dataset.n); delete R.erros.etiquetas; atualizar(); },
         etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
