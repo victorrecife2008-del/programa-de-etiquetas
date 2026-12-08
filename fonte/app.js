@@ -2488,8 +2488,8 @@
     await Promise.all(curtos.map(async (x) => { try { const d = await apiNcm(x.codigo_num); const h = (d && (d.hierarquia || [])).filter((y) => y.codigo_num !== x.codigo_num); const pai = h.length ? h[h.length - 1] : d && d.pai; if (pai) x.descricaoPai = pai.descricao; } catch (e) { /* fica só a curta */ } }));
     return { res, usado };
   }
-  function pesquisarNcm(nome, aoEscolher) {
-    let termo = nome || '', estado = 'buscando', lista = [], usado = '', erro = '';
+  function pesquisarNcm(nome, aoEscolher, aoFechar) {
+    let termo = nome || '', estado = 'buscando', lista = [], usado = '', erro = '', escolheu = false;
     const sug = ncmSugerido(nome);
     const corpo = () => '<h3>Pesquisar NCM</h3>' +
       '<div style="display:flex;gap:8px"><input id="ncm-q" class="inp" type="search" value="' + esc(termo) + '" placeholder="Nome do produto" autocomplete="off"><button class="btn sec2 peq" style="width:auto;padding:0 14px;flex:none" data-m="buscar">Buscar</button></div>' +
@@ -2512,11 +2512,52 @@
     fundo = modal(corpo(), {
       input: (el) => { if (el.id === 'ncm-q') termo = el.value; },
       buscar: (b, m) => { const el = $('#ncm-q', m); if (el) termo = el.value; buscar(); },
-      usar: (b) => { fecharModal(); aoEscolher(b.dataset.v); },
-      fechar: fecharModal
+      usar: (b) => { escolheu = true; fecharModal(); aoEscolher(b.dataset.v); },
+      fechar: fecharModal,
+      _aoFechar: () => { if (!escolheu && aoFechar) aoFechar(); }
     });
     fundo.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'ncm-q') { e.preventDefault(); termo = e.target.value; buscar(); } });
     buscar();
+  }
+  // Confere o NCM na tabela oficial e traz o CEST (quando o NCM tem um só CEST). Erro 404 = NCM que não existe.
+  async function consultarNcm(cod) {
+    try { const d = await apiNcm(String(cod).replace(/\D/g, '')); return { ok: true, vigente: d.vigente !== false, descricao: d.descricao || '', cest: (d.cest || []).map((c) => ({ cest: c.cest_num || String(c.cest || '').replace(/\D/g, ''), descricao: c.descricao || '', segmento: c.segmento || '' })) }; }
+    catch (e) { if (/http 404/.test(e.message)) return { ok: false, inexistente: true }; throw e; }
+  }
+  // Completa os dados fiscais de um produto: NCM (sugestão ou pesquisa), CEST pelo NCM, unidade e custo pelo estoque.
+  // CFOP, origem e IBS/CBS em branco usam o padrão de Ajustes › Nota fiscal (são da operação, não do produto).
+  async function completarFiscal(p, interativo) {
+    const doc = docCustos(), d = dadosFiscaisDe(p, doc), f = {}, feito = [], aviso = [];
+    let ncm = d.ncm.replace(/\D/g, '');
+    if (ncm.length !== 8 && d.sug) { ncm = d.sug; f.ncm = ncm; f.ncmFonte = 'sugestão'; feito.push('NCM ' + ncm + ' (sugestão)'); }
+    if (ncm.length !== 8 && interativo) { const cod = await new Promise((ok) => pesquisarNcm(p.nome, ok, () => ok(null))); if (cod) { ncm = cod; f.ncm = cod; f.ncmFonte = ''; feito.push('NCM ' + cod); } }
+    if (ncm.length === 8) {
+      try {
+        const r = await consultarNcm(ncm);
+        if (r.inexistente) aviso.push('O NCM ' + ncm + ' não existe na tabela oficial.');
+        else {
+          if (!r.vigente) aviso.push('O NCM ' + ncm + ' não está mais em vigor.');
+          const cestAtual = String(d.fz.cest || '').replace(/\D/g, '');
+          if (!cestAtual && r.cest.length === 1) { f.cest = r.cest[0].cest; feito.push('CEST ' + r.cest[0].cest); }
+          else if (!cestAtual && r.cest.length > 1) {
+            if (interativo) { const c = await escolherCest(p.nome, r.cest); if (c) { f.cest = c; feito.push('CEST ' + c); } }
+            else aviso.push(plural(r.cest.length, 'CEST possível', 'CESTs possíveis') + ' para esse NCM: escolha no produto.');
+          }
+        }
+      } catch (e) { aviso.push(/muitas/.test(e.message) ? 'Muitas consultas seguidas: tente de novo em 1 minuto.' : 'Sem conexão com a tabela de NCM agora.'); }
+    } else aviso.push('Sem NCM: pesquise e escolha.');
+    if (!d.fz.unidade) { const u = String((itemEstoqueDo(p.nome, doc) || {}).unidade || p.unidadeEstoque || '').toUpperCase(); if (u) { f.unidade = u; feito.push('unidade ' + u); } }
+    if (!(d.custo > 0) && (d.saipos > 0 || d.prod > 0)) { f.custo = d.saipos || d.prod; f.custoFonte = d.saipos ? 'Saipos (automático)' : 'Produção (automático)'; feito.push('custo R$ ' + Number(f.custo).toFixed(2).replace('.', ',')); }
+    else if (!(d.custo > 0)) aviso.push('Sem custo: digite o valor.');
+    return { f, feito, aviso };
+  }
+  function escolherCest(nome, lista) {
+    return new Promise((ok) => {
+      let escolhido = null;
+      modal('<h3>CEST · ' + esc(nome) + '</h3><p class="dica" style="margin:0">Esse NCM tem mais de um CEST. Escolha o que descreve o produto (ou deixe sem, se ele não tem substituição tributária).</p><div class="picker-lista" style="max-height:50vh">' +
+        lista.map((c) => '<button class="lst-item" data-m="usar" data-v="' + esc(c.cest) + '" style="width:100%;text-align:left"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:700">' + esc(c.cest.replace(/(\d{2})(\d{3})(\d{2})/, '$1.$2.$3')) + '</span><span style="font-size:13px">' + esc(c.descricao) + '</span></span></button>').join('') +
+        '</div><button class="btn sec2" data-m="sem">Deixar sem CEST</button>', { usar: (b) => { escolhido = b.dataset.v; fecharModal(); }, sem: fecharModal, _aoFechar: () => ok(escolhido) });
+    });
   }
   function ncmSugerido(nome) { const n = ' ' + semAcento(nome) + ' '; const r = SUG_NCM.find(([re]) => re.test(n)); return r ? r[1] : ''; }
   function dadosFiscaisDe(p, doc) {
@@ -2554,6 +2595,7 @@
       '<p class="dica" style="margin:0"><b>NCM</b> e <b>custo</b> de cada produto, usados na <b>nota fiscal de transferência</b>, no inventário e no CMV. NCM marcado como <i>sugerido</i> foi preenchido pelo nome do produto: confirme com o contador.</p>' +
       '<div class="grid3"><div class="stat"><b style="color:' + (semNcm.length ? 'var(--warn)' : 'inherit') + '">' + semNcm.length + '</b><span>sem NCM</span></div><div class="stat"><b style="color:' + (semCusto.length ? 'var(--warn)' : 'inherit') + '">' + semCusto.length + '</b><span>sem custo</span></div><div class="stat"><b>' + sugerido.length + '</b><span>NCM sugerido</span></div></div>' +
       (auto ? '<button class="btn" data-a="fiscalAuto">Preencher ' + plural(auto, 'produto', 'produtos') + ' com sugestão</button>' : '') +
+      '<button class="btn sec2" data-a="fiscalNet">✨ Completar e conferir todos pela internet</button>' +
       '<input class="inp" id="custo-busca" placeholder="Buscar produto" value="' + esc(ui.custoBusca) + '">' +
       '<div class="chips"><button class="chip" data-a="custoSo" data-v="" aria-pressed="' + !ui.custoSo + '">Todos</button><button class="chip" data-a="custoSo" data-v="ncm" aria-pressed="' + (ui.custoSo === 'ncm') + '">Sem NCM · ' + semNcm.length + '</button><button class="chip" data-a="custoSo" data-v="sem" aria-pressed="' + (ui.custoSo === 'sem') + '">Sem custo · ' + semCusto.length + '</button><button class="chip" data-a="custoSo" data-v="sug" aria-pressed="' + (ui.custoSo === 'sug') + '">Sugeridos · ' + sugerido.length + '</button></div>';
     let cat = null;
@@ -2585,6 +2627,28 @@
       custoUsar: (bt) => { S.salvarFiscalProduto(bt.dataset.id, { custo: Number(bt.dataset.v) }); toast('Custo atualizado.'); atualizar(); },
       ncmNet: (bt) => { const pr = S.produto(bt.dataset.id); if (pr) pesquisarNcm(pr.nome, (cod) => { S.salvarFiscalProduto(pr.id, { ncm: cod, ncmFonte: '' }); toast(pr.nome + ': NCM ' + cod + '.'); atualizar(); }); },
       ncmUsar: (bt) => { S.salvarFiscalProduto(bt.dataset.id, { ncm: bt.dataset.v, ncmFonte: 'sugestão' }); atualizar(); },
+      fiscalNet: (b) => {
+        modal('<h3>Completar pela internet?</h3><p>Para cada produto, o app confere o NCM na tabela oficial, traz o <b>CEST</b> (quando o NCM tem um só), a unidade e o custo. Só preenche o que está faltando.</p><p class="dica">Leva cerca de 1 segundo por produto (' + linhas.length + ' produtos). Deixe a tela aberta.</p><button class="btn" data-m="sim">Começar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          nao: fecharModal,
+          sim: async () => {
+            fecharModal(); preencherFiscalAuto();
+            const ps = S.produtos(), avisos = []; let n = 0, mud = 0, parou = '';
+            const prog = modal('<h3>Completando…</h3><p id="fn-prog">0 de ' + ps.length + '</p><button class="btn sec2" data-m="parar">Parar</button>', { parar: () => { parou = 'parado'; } });
+            for (const p of ps) {
+              if (parou) break;
+              n++; const el = prog.querySelector('#fn-prog'); if (el) el.textContent = n + ' de ' + ps.length + ' · ' + p.nome;
+              const antes = cacheNcm.size;
+              try { const r = await completarFiscal(S.produto(p.id) || p, false); if (Object.keys(r.f).length) { S.salvarFiscalProduto(p.id, r.f); mud++; } if (r.aviso.length) avisos.push([p.nome, r.aviso]); if (r.aviso.some((a) => /Muitas consultas/.test(a))) { await new Promise((ok) => setTimeout(ok, 30000)); } }
+              catch (e) { avisos.push([p.nome, ['Erro: ' + e.message]]); }
+              if (cacheNcm.size > antes) await new Promise((ok) => setTimeout(ok, 1100)); // respeita o limite da tabela (60 por minuto)
+            }
+            fecharModal(); atualizar();
+            modal('<h3>' + (parou ? 'Parado' : 'Pronto') + '</h3><p>' + plural(mud, 'produto atualizado', 'produtos atualizados') + ' de ' + plural(n, 'conferido', 'conferidos') + '.</p>' +
+              (avisos.length ? '<div class="dica" style="margin:0 0 4px;font-weight:700">Para olhar (' + avisos.length + ')</div><div class="picker-lista" style="max-height:45vh">' + avisos.map(([nm, a]) => '<div class="card" style="padding:8px 12px"><b>' + esc(nm) + '</b><br><span style="font-size:13px">' + a.map(esc).join('<br>') + '</span></div>').join('') + '</div>' : '') +
+              '<button class="btn" data-m="ok">OK</button>', { ok: fecharModal });
+          }
+        });
+      },
       fiscalAuto: () => { const r = preencherFiscalAuto(); toast('Preenchido: ' + plural(r.ncm, 'NCM', 'NCMs') + ' e ' + plural(r.custo, 'custo', 'custos') + '.'); atualizar(); }
     } };
   };
@@ -3399,7 +3463,7 @@
       '<span class="tag" style="' + (ok ? '' : 'background:var(--warn-bg);color:var(--warn)') + '">' + (ok ? 'NCM ' + esc(fz.ncm) + ' · CFOP ' + esc(fz.cfop || cfg.cfopInsumo || '') : 'incompleto') + '</span></summary>' +
       '<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">' +
       '<div class="grid2">' + campo('ncm', 'NCM', fz.ncm, '8 números', 'numeric') + campo('cest', 'CEST', fz.cest, 'Se tiver', 'numeric') + '</div>' +
-      '<button class="btn sec2 peq" data-a="ncmNet">🔎 Pesquisar NCM na internet</button>' +
+      '<div class="grid2"><button class="btn sec2 peq" data-a="ncmNet">🔎 Pesquisar NCM</button><button class="btn sec2 peq" data-a="fiscalCompletar">✨ Completar tudo</button></div>' +
       '<div class="grid2">' + campo('cfop', 'CFOP (dentro de PE)', fz.cfop, cfg.cfopInsumo || '5152', 'numeric') + campo('cfopExterno', 'CFOP (fora de PE)', fz.cfopExterno, '6152', 'numeric') + '</div>' +
       '<div class="grid2">' + campo('unidade', 'Unidade na nota', fz.unidade, 'UN, KG, L') + campo('custo', 'Valor unitário (R$)', fz.custo ? String(fz.custo).replace('.', ',') : '', 'Ex.: 12,50', 'decimal') + '</div>' +
       '<div class="campo" style="gap:4px"><label class="lbl" for="fz-origem" style="font-size:13px">Origem da mercadoria</label><select id="fz-origem" data-fz="origem" class="inp" style="height:44px">' + ORIGENS.map(([v, t]) => '<option value="' + v + '"' + (String(fz.origem == null ? cfg.icmsOrigem || '0' : fz.origem) === v ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></div>' +
@@ -3442,6 +3506,13 @@
     return {
       html, semNav: true,
       acoes: {
+        fiscalCompletar: async (b) => {
+          b.disabled = true; b.textContent = 'Completando…';
+          const r = await completarFiscal(Object.assign({}, f, { nome: f.nome || '' }), true);
+          f.fiscal = Object.assign({}, f.fiscal || {}, r.f); atualizar();
+          modal('<h3>Dados fiscais</h3>' + (r.feito.length ? '<p><b>Preenchido:</b> ' + esc(r.feito.join(', ')) + '.</p>' : '<p>Nada novo para preencher.</p>') + (r.aviso.length ? '<div class="aviso warn">' + r.aviso.map(esc).join('<br>') + '</div>' : '') +
+            '<p class="dica" style="margin:0">CFOP, origem e IBS/CBS em branco usam o padrão de Ajustes › Nota fiscal. Lembre de <b>salvar o produto</b>.</p><button class="btn" data-m="ok">OK</button>', { ok: fecharModal });
+        },
         ncmNet: () => pesquisarNcm(f.nome || '', (cod) => { f.fiscal = Object.assign({}, f.fiscal || {}, { ncm: cod, ncmFonte: '' }); const el = $('#fz-ncm'); if (el) el.value = cod; else atualizar(); toast('NCM ' + cod + ' escolhido. Salve o produto.'); }),
         input: (el) => { if (el.id === 'p-nome') { f.nome = el.value; if (e.nome) { delete e.nome; } } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
         change: (el) => { if (el.id === 'p-cat') f.categoria = el.value; if (el.id === 'p-mais') f.maisUsados = el.checked; if (el.id === 'p-semetq') { f.semEtiqueta = el.checked; f._semEtqMudou = true; } if (el.id === 'p-coz') { f.cozimento = el.checked; f._cozMudou = true; } if (el.dataset.fz) { f.fiscal = Object.assign({}, f.fiscal || {}); f.fiscal[el.dataset.fz] = el.dataset.fz === 'custo' ? S.num(el.value) : el.value.trim(); f._fiscalMudou = true; } },
