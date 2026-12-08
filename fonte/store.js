@@ -496,6 +496,44 @@ const Store = (() => {
     const vezes = {};
     return movs.map((m) => { const base = [m.em, norm(m.nome), norm(m.motivo || ''), Math.round(Number(m.qtd) * 10000), m.ident || ''].join('|'); vezes[base] = (vezes[base] || 0) + 1; return hashTxt(base + '#' + vezes[base]); });
   }
+  // Prévia da importação: para cada nome do relatório, a qual item do estoque ele vai, e quantas linhas entram de fato.
+  // Precisa das linhas já guardadas dos dias do relatório no cache (movsSaipos) para saber o que já entrou.
+  function previaImportacao(nome, movs, escolhas) {
+    const doc = estoqueRel(nome) || { itens: [], ultimoMov: '' }, corte = doc.ultimoMov || '';
+    const vinc = Object.assign({}, doc.vinculos || {});
+    Object.entries(escolhas || {}).forEach(([n, id]) => { const k = norm(n); if (!id || id === idItemEst(n)) delete vinc[k]; else vinc[k] = id; });
+    const vistos = doc.vistos || {}, por = new Map((doc.itens || []).map((i) => [i.id, i]));
+    const chaves = chavesMovs(movs), sets = {}, vistosAqui = new Set();
+    const setDoDia = (d) => { if (d in sets) return sets[d]; let st = null; if (vistos[d]) st = new Set(vistos[d].match(/.{7}/g) || []); else { const c = cacheMovsSaipos.get(nome + '|' + d); if (c && c.length) st = new Set(chavesMovs(c)); } return (sets[d] = st); };
+    const grupos = new Map();
+    movs.forEach((m, k) => {
+      const kn = norm(m.nome); let g = grupos.get(kn);
+      if (!g) {
+        const idP = idItemEst(m.nome), idV = vinc[kn] || idP, it = por.get(idV) || null;
+        g = { nome: m.nome, grupo: m.grupo || '', unidade: m.unidade || '', idProprio: idP, itemId: it ? it.id : '', itemNome: it ? it.nome : '', itemUnidade: it ? it.unidade || '' : '', vinculoSalvo: !!vinc[kn], linhas: 0, novas: 0, jaImportadas: 0, naContagem: 0, entra: 0, sai: 0, motivos: {} };
+        g.unidadeDiferente = !!(it && g.unidade && it.unidade && unEst(it.unidade) !== unEst(g.unidade));
+        g.sugestoes = it ? [] : sugerirItens(doc.itens || [], m.nome);
+        grupos.set(kn, g);
+      }
+      g.linhas++; g.motivos[m.motivo || '—'] = (g.motivos[m.motivo || '—'] || 0) + 1;
+      const st = setDoDia(diaKey(new Date(m.em))), ch = chaves[k];
+      if ((st ? st.has(ch) : (corte && m.em <= corte)) || vistosAqui.has(ch)) { g.jaImportadas++; return; }
+      vistosAqui.add(ch);
+      const it = por.get(g.itemId);
+      if (it && it.contadoEm && m.em <= it.contadoEm) { g.naContagem++; return; }
+      g.novas++; if (m.qtd > 0) g.entra += m.qtd; else g.sai -= m.qtd;
+    });
+    const lista = Array.from(grupos.values()).map((g) => Object.assign(g, { entra: Math.round(g.entra * 1000) / 1000, sai: Math.round(g.sai * 1000) / 1000 }));
+    lista.sort((a, b) => (a.itemId ? 1 : 0) - (b.itemId ? 1 : 0) || (b.unidadeDiferente ? 1 : 0) - (a.unidadeDiferente ? 1 : 0) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    return { grupos: lista, novas: lista.reduce((t, g) => t + g.novas, 0), jaImportadas: lista.reduce((t, g) => t + g.jaImportadas, 0), naContagem: lista.reduce((t, g) => t + g.naContagem, 0), semItem: lista.filter((g) => !g.itemId).length };
+  }
+  // itens parecidos (palavras em comum), para sugerir o vínculo de um nome que não existe no estoque
+  function sugerirItens(itens, nome) {
+    const pal = (t) => new Set(norm(t).normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 1));
+    const a = pal(nome); if (!a.size) return [];
+    return itens.map((i) => { const b = pal(i.nome); let c = 0; a.forEach((w) => { if (b.has(w)) c++; }); return { id: i.id, nome: i.nome, unidade: i.unidade || '', s: c / Math.max(a.size, b.size) }; })
+      .filter((x) => x.s >= 0.34).sort((x, y) => y.s - x.s).slice(0, 3);
+  }
   function importarMovimentos(nome, movs, info) {
     const atual = estoqueRel(nome);
     const doc = atual ? JSON.parse(JSON.stringify(atual)) : { itens: [], importacoes: [], ultimoMov: '' };
@@ -505,6 +543,10 @@ const Store = (() => {
     let novas = 0, puladas = 0, maior = corte;
     const vendas = {}; let ini = '', fim = '';
     const chaves = chavesMovs(movs);
+    // vínculos: nome na Saipos → item do estoque (escolhidos na prévia; ficam guardados para as próximas importações)
+    const vinc = doc.vinculos = doc.vinculos || {};
+    Object.entries(info.vinculos || {}).forEach(([n, id]) => { const k = norm(n); if (!id || id === idItemEst(n)) delete vinc[k]; else vinc[k] = id; });
+    const idVinc = (n) => vinc[norm(n)] || idItemEst(n);
     // linhas já vistas por dia: do registro do próprio estoque; se o dia é de antes deste registro existir, das linhas guardadas da Saipos
     const vistos = doc.vistos = doc.vistos || {}, vistosSet = {};
     const setDoDia = (d) => {
@@ -519,7 +561,7 @@ const Store = (() => {
       const dia = diaKey(new Date(m.em)), st = setDoDia(dia), ch = chaves[k];
       const ja = st ? st.has(ch) : (corte && m.em <= corte); // dia sem registro: regra antiga (até o último movimento importado)
       if (ja) { puladas++; return; }
-      const id = idItemEst(m.nome); if (!id) return;
+      const id = idVinc(m.nome); if (!id) return;
       if (!vistosSet[dia]) vistosSet[dia] = new Set();
       vistosSet[dia].add(ch); novasLinhas.push(m);
       let it = por.get(id);
@@ -532,8 +574,9 @@ const Store = (() => {
       if (it.contadoEm && m.em <= it.contadoEm) { puladas++; return; } // já está dentro da contagem
       hd.i[id] = Math.round(((hd.i[id] || 0) + m.qtd) * 10000) / 10000; // histórico por dia (estoque de um dia que já passou)
       it.atual = Math.round((Number(it.atual) + m.qtd) * 10000) / 10000;
-      if (m.grupo) it.grupo = m.grupo;
-      if (m.unidade) it.unidade = m.unidade;
+      const proprio = id === idItemEst(m.nome);
+      if (m.grupo && proprio) it.grupo = m.grupo;
+      if (m.unidade && proprio) it.unidade = m.unidade;
       if (m.custo) it.custo = Math.abs(m.custo);
       if (/venda/i.test(m.motivo) && m.qtd < 0) vendas[id] = (vendas[id] || 0) - m.qtd;
       novas++;
@@ -1311,7 +1354,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

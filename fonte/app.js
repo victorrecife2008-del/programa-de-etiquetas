@@ -39,6 +39,68 @@
     clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200);
   }
   let modalAcoes = {};
+  // Prévia da importação da Saipos: mostra a qual item do estoque cada nome do relatório vai, e deixa trocar o vínculo
+  function abrirPreviaImportacao(loja, r, arquivo, suspeito) {
+    const escolhas = {}, abertos = new Set();
+    let filtro = 'conferir';
+    const doc = S.estoqueRel(loja), itens = ((doc && doc.itens) || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const fmt = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
+    const opcoes = (g) => {
+      const sug = g.sugestoes || [], ids = new Set(sug.map((x) => x.id));
+      return '<option value="">' + (itens.some((i) => i.id === g.idProprio) ? 'O próprio item (' + esc(g.nome) + ')' : '➕ Criar item novo: ' + esc(g.nome)) + '</option>' +
+        (sug.length ? '<optgroup label="Parecidos">' + sug.map((x) => '<option value="' + esc(x.id) + '"' + (g.itemId === x.id ? ' selected' : '') + '>' + esc(x.nome) + (x.unidade ? ' · ' + esc(x.unidade) : '') + '</option>').join('') + '</optgroup>' : '') +
+        '<optgroup label="Todos os itens">' + itens.filter((i) => !ids.has(i.id)).map((i) => '<option value="' + esc(i.id) + '"' + (g.itemId === i.id && g.itemId !== g.idProprio ? ' selected' : '') + '>' + esc(i.nome) + (i.unidade ? ' · ' + esc(i.unidade) : '') + '</option>').join('') + '</optgroup>';
+    };
+    const desenhar = (f) => {
+      const p = S.previaImportacao(loja, r.movs, escolhas);
+      const conferir = (g) => !g.itemId || g.unidadeDiferente || g.vinculoSalvo || g.itemId !== g.idProprio || escolhas[g.nome] != null;
+      const nConf = p.grupos.filter(conferir).length;
+      if (filtro === 'conferir' && !nConf) filtro = 'todos';
+      const lista = filtro === 'conferir' ? p.grupos.filter(conferir) : p.grupos;
+      const linha = (g) => {
+        const status = !g.itemId ? '<span class="pill" style="background:#FDECC8;color:#7A4B00">Item novo</span>'
+          : g.itemId !== g.idProprio ? '<span class="pill" style="background:#E3EEFF;color:#1D4E9E">Vinculado</span>'
+          : '<span class="pill" style="background:#E2F3E5;color:#1E6B2F">✓ Mesmo nome</span>';
+        const nums = (g.entra ? '<b style="color:#1E6B2F">+' + fmt(g.entra) + '</b> ' : '') + (g.sai ? '<b style="color:#A8361F">−' + fmt(g.sai) + '</b> ' : '') + esc(g.unidade || '') +
+          (g.jaImportadas ? ' · <span style="color:var(--quiet)">' + g.jaImportadas + ' já importada' + (g.jaImportadas > 1 ? 's' : '') + '</span>' : '') +
+          (g.naContagem ? ' · <span style="color:var(--quiet)">' + g.naContagem + ' dentro da contagem</span>' : '');
+        const trocar = !g.itemId || abertos.has(g.nome) || escolhas[g.nome] != null;
+        return '<div style="border-top:1px solid var(--line,#eee);padding:8px 0">' +
+          '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:600;font-size:13px">' + esc(g.nome) + '</div>' +
+          '<div style="color:var(--quiet);font-size:12px">' + esc(Object.keys(g.motivos).join(', ')) + '</div></div>' + status + '</div>' +
+          (g.itemId ? '<div style="font-size:13px;margin-top:3px">→ <b>' + esc(g.itemNome) + '</b>' + (g.itemUnidade ? ' · ' + esc(g.itemUnidade) : '') + '</div>' : '') +
+          (g.unidadeDiferente ? '<div class="aviso warn" style="margin:4px 0;font-size:12px">Unidade diferente: na Saipos <b>' + esc(g.unidade) + '</b>, no estoque <b>' + esc(g.itemUnidade) + '</b>.</div>' : '') +
+          '<div style="font-size:12px;margin-top:3px">' + (nums || '<span style="color:var(--quiet)">nada novo</span>') + '</div>' +
+          (trocar ? '<select class="inp" data-vinc="' + esc(g.nome) + '" style="margin-top:6px;width:100%;font-size:13px">' + opcoes(g) + '</select>'
+            : '<button class="btn sec2" data-m="trocar" data-v="' + esc(g.nome) + '" style="margin-top:6px;min-height:32px;padding:0 10px;font-size:12px;width:auto">Trocar vínculo</button>') +
+          '</div>';
+      };
+      const html = '<h3>Conferir antes de importar · ' + esc(loja) + '</h3>' +
+        '<p style="margin:4px 0">Relatório de <b>' + esc(r.de || '?') + '</b> a <b>' + esc(r.ate || '?') + '</b> · ' + plural(r.movs.length, 'linha', 'linhas') + ' · ' + plural(p.grupos.length, 'nome', 'nomes') + '</p>' +
+        '<p style="margin:4px 0"><b>' + p.novas + '</b> vão entrar no saldo' + (p.jaImportadas ? ' · ' + p.jaImportadas + ' já importadas' : '') + (p.naContagem ? ' · ' + p.naContagem + ' dentro da contagem' : '') + '</p>' +
+        (suspeito ? '<div class="aviso warn">Este relatório tem transferências <b>para</b> ' + esc(loja) + ' — ele parece ser de <b>outra loja</b>. Confira antes de importar.</div>' : '') +
+        (p.semItem ? '<div class="aviso warn">' + plural(p.semItem, 'nome não existe', 'nomes não existem') + ' no estoque e ' + (p.semItem > 1 ? 'viram itens novos' : 'vira item novo') + '. Se for um item que já existe com outro nome, escolha ele na lista.</div>' : '') +
+        '<div class="chips" style="margin:8px 0"><button class="chip" aria-pressed="' + (filtro === 'conferir') + '" data-m="filtro" data-v="conferir">A conferir · ' + nConf + '</button><button class="chip" aria-pressed="' + (filtro === 'todos') + '" data-m="filtro" data-v="todos">Todos · ' + p.grupos.length + '</button></div>' +
+        '<div id="prev-lista" style="max-height:48vh;overflow:auto;margin-bottom:10px">' + (lista.length ? lista.map(linha).join('') : '<p style="color:var(--quiet)">Tudo vinculado pelo mesmo nome.</p>') + '</div>' +
+        '<p class="dica" style="margin:0 0 8px">Os vínculos que você escolher ficam guardados para as próximas importações desta loja.</p>' +
+        '<button class="btn" data-m="ok">' + (p.novas ? 'Importar ' + plural(p.novas, 'movimento', 'movimentos') : 'Importar') + '</button><button class="btn sec2" data-m="nao">Cancelar</button>';
+      if (f) { const sc = f.querySelector('#prev-lista'), top = sc ? sc.scrollTop : 0; f.querySelector('.modal').innerHTML = html; const sc2 = f.querySelector('#prev-lista'); if (sc2) sc2.scrollTop = top; return f; }
+      return modal(html, acoes);
+    };
+    const acoes = {
+      nao: fecharModal,
+      filtro: (b, f) => { filtro = b.dataset.v; desenhar(f); },
+      trocar: (b, f) => { abertos.add(b.dataset.v); desenhar(f); },
+      input: (el, f) => { if (el.dataset && el.dataset.vinc != null) { escolhas[el.dataset.vinc] = el.value; desenhar(f); } },
+      ok: async (bt) => {
+        if (bt) { bt.disabled = true; bt.textContent = 'Importando…'; }
+        const x = S.importarMovimentos(loja, r.movs, { de: r.de, ate: r.ate, arquivo, vinculos: escolhas }); fecharModal(); ui.movsS = null;
+        const nfs = S.ehAdmin ? custosDaNf(r.movs) : []; if (nfs.length) setTimeout(() => mostrarCustosNf(nfs), 300);
+        toast(x.novas ? plural(x.novas, 'movimento importado', 'movimentos importados') + (x.puladas ? ' (' + x.puladas + ' já estavam)' : '') + '.' : 'Nada novo: esses movimentos já tinham sido importados.'); atualizar();
+      }
+    };
+    desenhar(null);
+  }
   function modal(html, acoes) {
     fecharModal();
     modalAcoes = acoes || {};
@@ -1933,22 +1995,11 @@
           r = movimentosSaipos(linhas);
         } catch (e) { modal('<h3>Não consegui ler o arquivo</h3><p>' + esc(e.message || String(e)) + '</p><button class="btn" data-m="ok">Fechar</button>', { ok: fecharModal }); return; }
         if (!r.movs.length) { toast('O relatório não tem movimentos.'); return; }
-        const nomes = new Set(r.movs.map((m) => m.nome));
         // transferência "para loja destino <esta loja>" indica que o relatório é de outra loja
         const suspeito = r.movs.some((m) => /destino/i.test(m.obs) && S.norm(m.obs).includes(S.norm(loja)));
-        modal('<h3>Importar para ' + esc(loja) + '?</h3><p>Relatório de <b>' + esc(r.de || '?') + '</b> a <b>' + esc(r.ate || '?') + '</b><br>' + plural(r.movs.length, 'movimento', 'movimentos') + ' · ' + plural(nomes.size, 'ingrediente', 'ingredientes') + '</p>' +
-          (suspeito ? '<div class="aviso warn">Este relatório tem transferências <b>para</b> ' + esc(loja) + ' — ele parece ser de <b>outra loja</b>. Confira antes de importar.</div>' : '') +
-          '<p class="dica">Escolha a loja certa na faixa do topo antes de importar. Movimentos que já entraram numa importação anterior são ignorados.</p>' +
-          '<button class="btn" data-m="ok">Importar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
-          nao: fecharModal,
-          ok: async (bt) => {
-            if (bt) { bt.disabled = true; bt.textContent = 'Importando…'; }
-            // carrega as linhas já guardadas desses dias, para reconhecer o que já entrou
-            const ds = r.movs.map((m) => S.diaKey(new Date(m.em))).sort(); if (ds.length) await S.movsSaipos(loja, ds[0], ds[ds.length - 1]);
-            const x = S.importarMovimentos(loja, r.movs, { de: r.de, ate: r.ate, arquivo: f.name }); fecharModal(); ui.movsS = null;
-            const nfs = S.ehAdmin ? custosDaNf(r.movs) : []; if (nfs.length) setTimeout(() => mostrarCustosNf(nfs), 300);
-            toast(x.novas ? plural(x.novas, 'movimento importado', 'movimentos importados') + (x.puladas ? ' (' + x.puladas + ' já estavam)' : '') + '.' : 'Nada novo: esses movimentos já tinham sido importados.'); atualizar(); }
-        });
+        toast('Conferindo os itens…');
+        const ds = r.movs.map((m) => S.diaKey(new Date(m.em))).sort(); if (ds.length) await S.movsSaipos(loja, ds[0], ds[ds.length - 1]);
+        abrirPreviaImportacao(loja, r, f.name, suspeito);
       }
     } };
   };

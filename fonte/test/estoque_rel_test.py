@@ -23,7 +23,7 @@ async def main():
         check('Estoque · Boa Viagem' in await pg.inner_text('body'), 'tela de estoque da loja em uso')
         await pg.set_input_files('#est-arq', 'test/fix/saipos_mov_deflate.xlsx'); await pg.wait_for_selector('.modal')
         t = await pg.inner_text('.modal')
-        check('03/12/2026' in t and '3871 movimentos' in t and '94 ingredientes' in t and 'outra loja' not in t, 'lê o .xlsx compactado e mostra o resumo')
+        check('03/12/2026' in t and '3871 linhas' in t and '94 nomes' in t and 'outra loja' not in t, 'lê o .xlsx compactado e mostra o resumo')
         await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(500)
         d = await pg.evaluate("Store.estoqueRel('Boa Viagem')")
         it = {i['nome']: i for i in d['itens']}
