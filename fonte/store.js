@@ -1142,6 +1142,7 @@ const Store = (() => {
       manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
       lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade, porcoes: num(r.porcoes), porcoesPorEtq: num(r.porcoesPorEtq),
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
+      ...(Array.isArray(r.grupos) && r.grupos.length ? { grupos: r.grupos.map((g) => ({ n: g.n, porc: g.porc })) } : {}),
       registradoPor: perfil ? perfil.nome : '', loja: minhaLoja()
     });
     if (r.soTroca) { // troca de etiqueta: registro só para o QR (não é produção: fica fora do relatório, estoque e custo)

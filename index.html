@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'b558d35faa'; window.__VERSAO_EM = '2026-12-08T13:23:11Z';
+window.__VERSAO = '86c91fe492'; window.__VERSAO_EM = '2026-12-08T20:05:52Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1588,6 +1588,7 @@ const Store = (() => {
       manipulacao: manip.toISOString(), validade: val.toISOString(), dia: diaKey(manip), validadeDia: diaKey(val),
       lote: r.lote.trim(), responsavel: r.responsavel.trim(), qtdProd: num(r.qtdProd), unidade: r.unidade, porcoes: num(r.porcoes), porcoesPorEtq: num(r.porcoesPorEtq),
       etiquetas: etiquetasImpressas, tamanho, status: 'ok', reimpressoes: [],
+      ...(Array.isArray(r.grupos) && r.grupos.length ? { grupos: r.grupos.map((g) => ({ n: g.n, porc: g.porc })) } : {}),
       registradoPor: perfil ? perfil.nome : '', loja: minhaLoja()
     });
     if (r.soTroca) { // troca de etiqueta: registro só para o QR (não é produção: fica fora do relatório, estoque e custo)
@@ -5916,9 +5917,13 @@ const BtPrinter = (() => {
         ins.map((i) => '<option value="' + i.id + '"' + (R.insumoId === i.id ? ' selected' : '') + '>' + esc(i.nome) + (Number((i.fiscal || {}).custo) > 0 ? ' · R$ ' + Number(i.fiscal.custo).toFixed(2).replace('.', ',') + '/' + esc(R.unidade) : ' · sem custo') + '</option>').join('') + '</select>' +
         '<div class="dica" id="custo-porc" style="margin-top:4px">' + custoPorcHtml() + '</div></div>';
     }
+    if (Array.isArray(R.grupos)) html += gruposEtqHtml();
+    else {
     html += '<div class="campo"><label class="lbl" for="por-etq">Porções em cada etiqueta ' + (R.soTroca ? '<span class="dica" style="display:inline">(opcional)</span>' : '<span class="req">*</span>') + '</label><input id="por-etq" class="inp' + (e.porcoesPorEtq ? ' erro' : '') + '" inputmode="numeric"' + ' value="' + esc(R.porcoesPorEtq) + '" placeholder="Ex.: 1" style="font-weight:700;font-size:18px" autocomplete="off">' + err('porcoesPorEtq') +
       '<div id="sug-etq">' + sugestaoEtq() + '</div></div>';
     html += '<div class="card linha" style="padding:6px 6px 6px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">Quantas vão sair na impressora</span></span><div class="step"><button data-a="etq" data-d="-1" aria-label="Menos uma etiqueta">−</button><input class="v" id="etq-n" type="text" inputmode="numeric" aria-label="Quantidade de etiquetas" value="' + R.etiquetas + '" style="width:52px;min-width:0;border:1.5px solid var(--line);border-radius:10px;height:40px;background:var(--card);color:inherit;font-family:inherit"><button data-a="etq" data-d="1" aria-label="Mais uma etiqueta">+</button></div></div>' + err('etiquetas');
+    html += '<button class="lnk" data-a="gruposOn" style="align-self:flex-start;min-height:0;padding:2px 0">Personalizar: etiquetas com quantidades diferentes</button>';
+    }
     html += '</div><div class="rodape-fixo"><button class="btn" data-a="conferir">Conferir e imprimir</button></div>';
 
     const pickerHtml = (busca) => {
@@ -5945,6 +5950,11 @@ const BtPrinter = (() => {
         tipoEtq: (b) => { R.soTroca = b.dataset.v === 'troca'; R.erros = {}; R.loteAnt = ''; R._origId = null; R.manipulacao = new Date().toISOString(); R.lote = S.proximoLote(new Date()); atualizar(); },
         change: (el) => { if (el.id === 'insumo') { R.insumoId = el.value; atualizarRendimento(); } if (el.id === 'manip' && el.value) { const ant = new Date(R.manipulacao), nov = new Date(el.value); if (!R.soTroca && R.lote === S.proximoLote(ant)) R.lote = S.proximoLote(nov); R.manipulacao = nov.toISOString(); delete e.manipulacao; atualizar(); } },
         usarSug: (b) => { R.etiquetas = Number(b.dataset.n); delete R.erros.etiquetas; atualizar(); },
+        gruposOn: (b) => { R.grupos = b && b.dataset.g ? JSON.parse(b.dataset.g) : gruposSugeridos(R); delete R.erros.etiquetas; atualizar(); },
+        gruposOff: () => { const g = R.grupos || []; if (g[0]) { R.porcoesPorEtq = String(g[0].porc || ''); R.etiquetas = Math.max(1, Math.min(99, g.reduce((t, x) => t + (x.n || 0), 0))); } R.grupos = null; atualizar(); },
+        gAdd: () => { const tot = S.num(R.porcoes), soma = R.grupos.reduce((t, x) => t + x.n * x.porc, 0); R.grupos.push({ n: 1, porc: tot > soma ? tot - soma : (R.grupos[R.grupos.length - 1] || {}).porc || 1 }); atualizar(); },
+        gDel: (b) => { R.grupos.splice(Number(b.dataset.i), 1); if (!R.grupos.length) R.grupos.push({ n: 1, porc: 1 }); atualizar(); },
+        gN: (b) => { const g = R.grupos[Number(b.dataset.i)]; g.n = Math.max(1, Math.min(99, g.n + Number(b.dataset.d))); atualizar(); },
         etq: (b) => { R.etiquetas = Math.max(1, Math.min(99, R.etiquetas + Number(b.dataset.d))); atualizar(); },
         input: (el) => {
           if (el.id === 'lote') { R.lote = el.value; delete e.lote; }
@@ -5952,6 +5962,13 @@ const BtPrinter = (() => {
           if (el.id === 'resp') { R.responsavel = el.value; delete e.responsavel; }
           if (el.id === 'qtd') { R.qtdProd = el.value; delete e.qtdProd; atualizarRendimento(); }
           if (el.id === 'pronto') { R.pesoPronto = el.value; const pe = $('#perda'); if (pe) pe.innerHTML = perdaHtml(); }
+          if (el.dataset && el.dataset.g != null) { // linha do personalizado: n etiquetas de p porções
+            const g = R.grupos[Number(el.dataset.i)]; if (!g) return;
+            const max = el.dataset.g === 'n' ? 2 : 4, v = el.value.replace(/\D/g, '').slice(0, max); if (el.value !== v) el.value = v;
+            if (el.dataset.g === 'n') g.n = Math.min(99, Number(v) || 0); else g.porc = Number(v) || 0;
+            const tt = $('#g-tot'); if (tt) tt.innerHTML = totalGruposHtml();
+            return;
+          }
           if (el.id === 'etq-n') {
             const v = el.value.replace(/\D/g, '').slice(0, 2); if (el.value !== v) el.value = v;
             if (Number(v) >= 1) { R.etiquetas = Number(v); delete e.etiquetas; }
@@ -5975,6 +5992,21 @@ const BtPrinter = (() => {
           R.erros = S.validarRascunho(R);
           if (R.soTroca) { const o = loteOriginal(R); if (o) aplicarOrig(R, o); }
           if (Object.keys(R.erros).length) { atualizar(); toast('Falta preencher: ' + Object.keys(R.erros).length + (Object.keys(R.erros).length === 1 ? ' campo.' : ' campos.')); const el = $('.erro'); if (el) el.focus(); return; }
+          if (Array.isArray(R.grupos)) {
+            const gs = R.grupos.filter((g) => g.n > 0 || g.porc > 0);
+            if (!gs.length || gs.some((g) => !(g.n >= 1) || !(g.porc >= 1))) { toast('Em cada linha, preencha quantas etiquetas e quantas porções.'); return; }
+            const tE = gs.reduce((t, g) => t + g.n, 0); if (tE > 200) { toast('No máximo 200 etiquetas de uma vez.'); return; }
+            R.grupos = gs;
+            const princ = gs.slice().sort((a, b) => b.n - a.n)[0];
+            R.porcoesPorEtq = String(princ.porc); R.etiquetas = tE;
+            const tP = gs.reduce((t, g) => t + g.n * g.porc, 0), prod = S.num(R.porcoes);
+            const ir2 = () => { trabalho = { origem: R.soTroca ? 'troca' : 'nova', qtd: tE, grupos: gs.map((g) => ({ n: g.n, porc: g.porc })) }; ir('#/imprimir'); };
+            if (!R.soTroca && prod > 0 && tP !== prod) {
+              modal('<h3>Não bate com a produção</h3><p>As etiquetas somam <b>' + plural(tP, 'porção', 'porções') + '</b> e a produção é de <b>' + plural(prod, 'porção', 'porções') + '</b>.</p><button class="btn sec2" data-m="nao">Voltar e ajustar</button><button class="btn" data-m="sim">Imprimir assim mesmo</button>', { nao: fecharModal, sim: () => { fecharModal(); ir2(); } });
+              return;
+            }
+            ir2(); return;
+          }
           trabalho = { origem: R.soTroca ? 'troca' : 'nova', qtd: R.etiquetas };
           ir('#/imprimir');
         }
@@ -5988,8 +6020,35 @@ const BtPrinter = (() => {
     const tot = S.num(R.porcoes), pe = S.num(R.porcoesPorEtq);
     if (!(tot >= 1 && pe >= 1 && pe <= tot)) return '';
     const n = Math.min(99, Math.ceil(tot / pe));
-    if (n === R.etiquetas) return '<span class="dica">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' ✓</span>';
-    return '<button class="lnk" data-a="usarSug" data-n="' + n + '" style="padding:4px 0;min-height:0">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' · usar ' + n + '</button>';
+    const r = tot % pe, div = r && tot > pe && n <= 99 ? '<button class="lnk" data-a="gruposOn" data-g=\'' + JSON.stringify([{ n: Math.floor(tot / pe), porc: pe }, { n: 1, porc: r }]) + '\' style="padding:4px 0;min-height:0;display:block">ou dividir certinho: ' + Math.floor(tot / pe) + ' de ' + pe + ' + 1 de ' + r + ' = ' + tot + ' porções</button>' : '';
+    if (n === R.etiquetas) return '<span class="dica">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' ✓</span>' + div;
+    return '<button class="lnk" data-a="usarSug" data-n="' + n + '" style="padding:4px 0;min-height:0">' + tot + ' porções ÷ ' + pe + ' = ' + plural(n, 'etiqueta', 'etiquetas') + ' · usar ' + n + '</button>' + div;
+  }
+  // Personalizado: n etiquetas de p porções em cada linha (ex.: 14 de 20 + 1 de 13 = 293)
+  function gruposSugeridos(R) {
+    const tot = S.num(R.porcoes), pe = S.num(R.porcoesPorEtq);
+    if (tot >= 1 && pe >= 1 && pe < tot) { const n = Math.floor(tot / pe), r = tot - n * pe; return r ? [{ n: Math.min(99, n), porc: pe }, { n: 1, porc: r }] : [{ n: Math.min(99, n), porc: pe }]; }
+    return [{ n: Math.max(1, R.etiquetas || 1), porc: pe || 1 }];
+  }
+  function totalGruposHtml() {
+    const R = rascunho; if (!R || !Array.isArray(R.grupos)) return '';
+    const tE = R.grupos.reduce((t, g) => t + (g.n || 0), 0), tP = R.grupos.reduce((t, g) => t + (g.n || 0) * (g.porc || 0), 0), prod = S.num(R.porcoes);
+    const conta = R.grupos.filter((g) => g.n && g.porc).map((g) => g.n + '×' + g.porc).join(' + ');
+    const est = !prod || R.soTroca ? '' : tP === prod ? ' <b style="color:var(--green)">✓ bate com a produção</b>' : tP < prod ? ' <b style="color:#B3261E">faltam ' + (prod - tP) + '</b>' : ' <b style="color:#B3261E">passou ' + (tP - prod) + '</b>';
+    return '<b>' + plural(tE, 'etiqueta', 'etiquetas') + ' · ' + plural(tP, 'porção', 'porções') + '</b>' + (conta ? ' <span style="color:var(--quiet)">(' + conta + ')</span>' : '') + est;
+  }
+  function gruposEtqHtml() {
+    const R = rascunho, inp = 'class="inp" inputmode="numeric" autocomplete="off" style="width:64px;height:40px;text-align:center;font-weight:700;font-size:17px;padding:0 4px"';
+    return '<div class="campo"><span class="lbl">Etiquetas personalizadas</span>' +
+      R.grupos.map((g, i) => '<div class="card linha" style="padding:6px 8px;gap:6px;flex-wrap:wrap">' +
+        '<input ' + inp + ' data-g="n" data-i="' + i + '" value="' + (g.n || '') + '" aria-label="Quantidade de etiquetas da linha ' + (i + 1) + '">' +
+        '<span style="font-size:14px">etiqueta' + (g.n === 1 ? '' : 's') + ' de</span>' +
+        '<input ' + inp + ' data-g="p" data-i="' + i + '" value="' + (g.porc || '') + '" aria-label="Porções por etiqueta da linha ' + (i + 1) + '">' +
+        '<span style="font-size:14px;flex:1">porções</span>' +
+        (R.grupos.length > 1 ? '<button class="lnk perigo" data-a="gDel" data-i="' + i + '" aria-label="Tirar a linha" style="min-height:0;padding:4px 8px">✕</button>' : '') + '</div>').join('') +
+      '<button class="btn sec2 peq" data-a="gAdd">+ Outra quantidade</button>' +
+      '<div class="dica" id="g-tot" style="margin-top:4px">' + totalGruposHtml() + '</div>' +
+      '<button class="lnk" data-a="gruposOff" style="align-self:flex-start;min-height:0;padding:2px 0">Voltar para etiquetas todas iguais</button></div>';
   }
   function perdaHtml() {
     const R = rascunho, cru = S.num(R && R.qtdProd), pr = S.num(R && R.pesoPronto);
@@ -6068,8 +6127,9 @@ const BtPrinter = (() => {
     let html = '<header class="hdr sub"><a class="voltar" href="' + (reimp ? '#/relatorio' : '#/nova?manter=1') + '" aria-label="Voltar">' + I.voltar + '</a><h1>' + (reimp ? 'Reimprimir etiqueta' : trabalho.origem === 'troca' ? 'Troca de etiqueta' : 'Conferir e imprimir') + '</h1></header><div class="sec" style="padding-bottom:16px">' +
       '<div class="previa"><canvas id="previa" role="img" aria-label="Prévia da etiqueta de ' + esc(dados.produtoNome) + '" style="box-shadow:0 2px 8px rgba(0,0,0,.15);border-radius:3px;background:#fff"></canvas><span class="dica">Prévia em escala · ' + t.w + '×' + t.h + ' mm</span></div>' +
       '<div class="campo"><span class="lbl">Tamanho da etiqueta (mm)</span>' + tamanhosHtml('tam', tam) + ((() => { const m = modeloImp(); return m && t.w > m.larg ? '<div class="aviso warn" style="margin-top:6px">A ' + esc(m.nome) + ' imprime até ' + m.larg + ' mm de largura: a etiqueta de ' + t.w + '×' + t.h + ' sai reduzida. Escolha um tamanho menor ou troque o modelo em Ajustes.</div>' : ''; })()) + '</div>' +
+      (trabalho.grupos && !reimp ? '<div class="card" style="padding:10px 14px"><div class="t1" style="font-weight:700">Etiquetas personalizadas</div>' + trabalho.grupos.map((g) => '<div style="font-size:15px;margin-top:2px">' + plural(g.n, 'etiqueta', 'etiquetas') + ' de <b>' + plural(g.porc, 'porção', 'porções') + '</b></div>').join('') + '<div class="dica" style="margin-top:4px">Total: ' + plural(trabalho.grupos.reduce((t, g) => t + g.n * g.porc, 0), 'porção', 'porções') + ' · <a href="#/nova?manter=1">mudar</a></div></div>' : '' +
       '<div class="card linha" style="padding:8px 8px 8px 14px"><span class="tx"><span class="t1">Quantidade de etiquetas</span><span class="t2">todas iguais · de 1 a 99</span></span><div class="step"><button data-a="q" data-d="-1" aria-label="Menos uma">−</button><span class="v" style="min-width:36px">' + q + '</span><button data-a="q" data-d="1" aria-label="Mais uma">+</button></div></div>' +
-      '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>' +
+      '<div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">' + [1, 5, 10, 20].map((n) => '<button class="chip" style="height:44px;border-radius:10px" data-a="qset" data-v="' + n + '" aria-pressed="' + (q === n) + '">' + n + '</button>').join('') + '</div>') +
       (reimp ? '<div class="aviso info">Reimpressão: usa o mesmo lote e validade e não cria uma nova produção no relatório.</div>'
         : trabalho.origem === 'troca' ? '<div class="aviso info">Troca de etiqueta · <b>lote novo ' + esc(dados.lote) + '</b> · validade ' + S.fmtData(dados.validade) + ' ' + S.fmtHora(dados.validade) + (dados.porcoesPorEtq ? ' · ' + plural(dados.porcoesPorEtq, 'porção', 'porções') + ' por etiqueta' : '') + '. Fica registrada para o QR funcionar ao bipar, mas não entra na produção nem no estoque.</div>'
         : '<div class="card linha"><span class="tx"><span class="t1">' + esc(dados.produtoNome) + '</span><span class="t2">Produzido: ' + S.fmtNum(dados.qtdProd) + ' ' + esc(dados.unidade) + (dados.porcoes ? ' → ' + plural(dados.porcoes, 'porção', 'porções') : '') + (dados.porcoesPorEtq ? ' · ' + dados.porcoesPorEtq + ' por etiqueta' : '') + ' · lote ' + esc(dados.lote) + '</span></span></div>') +
@@ -6172,7 +6232,8 @@ const BtPrinter = (() => {
     try {
       if (escolher) await BtPrinter.Web.conectar(true);
       else toast('Enviando para a impressora…');
-      await BtPrinter.Web.imprimir((cv, k) => Label.desenhar(cv, dados, tam, S.config().ajustes, k), t, n);
+      const ps = partesImp(dados, n); n = totalPartes(ps);
+      for (const p of ps) await BtPrinter.Web.imprimir((cv, k) => Label.desenhar(cv, p.d, tam, S.config().ajustes, k), t, p.n);
       if (botao) atualizar();
       confirmarImpressao(n, tam, false);
     } catch (e) {
@@ -6200,8 +6261,8 @@ const BtPrinter = (() => {
   function imprimirSpooler(dados, tam, n) {
     const t0 = S.TAMANHOS.find((x) => x.k === tam), g = Number(pcConfig().girar) || 0;
     const t = g ? { w: t0.h, h: t0.w } : t0;
-    const url = girarCanvas(etiquetaCanvas(dados, tam), g).toDataURL('image/png');
-    prepararImpressao(new Array(n).fill('<img alt="" src="' + url + '" style="width:' + t.w + 'mm;height:' + t.h + 'mm;display:block">').join(''), 'size:' + t.w + 'mm ' + t.h + 'mm;margin:0');
+    const ps = partesImp(dados, n); n = totalPartes(ps);
+    prepararImpressao(ps.map((p) => { const url = girarCanvas(etiquetaCanvas(p.d, tam), g).toDataURL('image/png'); return new Array(p.n).fill('<img alt="" src="' + url + '" style="width:' + t.w + 'mm;height:' + t.h + 'mm;display:block">').join(''); }).join(''), 'size:' + t.w + 'mm ' + t.h + 'mm;margin:0');
     let confirmou = false;
     const depois = () => { if (confirmou) return; confirmou = true; window.removeEventListener('afterprint', depois); confirmarImpressao(n, tam, false); };
     window.addEventListener('afterprint', depois);
@@ -6209,8 +6270,16 @@ const BtPrinter = (() => {
     setTimeout(depois, 1500);
   }
 
+  // Partes da impressão: normal = n etiquetas iguais; personalizado = cada linha com as suas porções (o QR leva "/porções" quando difere)
+  function partesImp(dados, n) {
+    const gs = trabalho && trabalho.origem !== 'reimp' && trabalho.grupos;
+    if (!gs || !gs.length) return [{ d: dados, n }];
+    return gs.map((g) => ({ d: Object.assign({}, dados, { porcoesPorEtq: g.porc, porcoesQr: g.porc !== dados.porcoesPorEtq ? g.porc : 0 }), n: g.n }));
+  }
+  const totalPartes = (ps) => ps.reduce((t, p) => t + p.n, 0);
+  function pdfPartes(ps, t) { const cvs = ps.map((p) => etiquetaCanvas(p.d, p.tam)); return Pdf.gerar(cvs, [].concat(...ps.map((p, i) => Array.from({ length: p.n }, () => ({ img: i, wMm: t.w, hMm: t.h })))), 0.95); }
   async function imprimirEtiquetas(dados, tam, n, botao, semBt) {
-    const t = S.TAMANHOS.find((x) => x.k === tam);
+    const t = S.TAMANHOS.find((x) => x.k === tam), ps = partesImp(dados, n).map((p) => Object.assign(p, { tam })); n = totalPartes(ps);
     if (temBt() && !semBt) return imprimirBluetooth(dados, tam, n, botao);
     if (ehComputador() && pcConfig().sempre && !semBt) {
       if (pcConfig().modo === 'bt' && webBt()) return imprimirWebBt(dados, tam, n, botao, !BtPrinter.Web.cfg().id);
@@ -6219,7 +6288,7 @@ const BtPrinter = (() => {
     const cv = etiquetaCanvas(dados, tam);
     if (downloads) {
       if (botao) { botao.disabled = true; botao.textContent = 'Gerando PDF…'; }
-      const bytes = Pdf.gerar([cv], Array.from({ length: n }, () => ({ img: 0, wMm: t.w, hMm: t.h })), 0.95);
+      const bytes = pdfPartes(ps, t);
       const r = await salvarArquivo('etiquetas-' + nomeArquivo(dados.produtoNome) + '-' + nomeArquivo(dados.lote) + '.pdf', bytes);
       if (botao) atualizar();
       if (r !== 'ok') { if (r === 'recusado') toast('PDF não salvo.'); return; }
@@ -6239,7 +6308,7 @@ const BtPrinter = (() => {
         bt: () => { if ($('#pc-sempre') && $('#pc-sempre').checked) pcSalvar({ sempre: true, modo: 'bt' }); fecharModal(); imprimirWebBt(dados, tam, n, null, !BtPrinter.Web.conectado() && !BtPrinter.Web.cfg().id); },
         pdf: async (b) => {
           b.disabled = true; b.textContent = 'Gerando PDF…';
-          const bytes = Pdf.gerar([cv], Array.from({ length: n }, () => ({ img: 0, wMm: t.w, hMm: t.h })), 0.95);
+          const bytes = pdfPartes(ps, t);
           const r = await salvarArquivo('etiquetas-' + nomeArquivo(dados.produtoNome) + '-' + nomeArquivo(dados.lote) + '.pdf', bytes);
           fecharModal();
           if (r === 'ok') confirmarImpressao(n, tam, true); else if (r === 'recusado') toast('PDF não salvo.'); else toast('Não foi possível gerar o arquivo.');
@@ -6255,15 +6324,14 @@ const BtPrinter = (() => {
       nao: fecharModal,
       pdf: async (b) => {
         b.disabled = true; b.textContent = 'Gerando PDF…';
-        const bytes = Pdf.gerar([cv], Array.from({ length: n }, () => ({ img: 0, wMm: t.w, hMm: t.h })), 0.95);
+        const bytes = pdfPartes(ps, t);
         const r = await salvarArquivo('etiquetas-' + nomeArquivo(dados.produtoNome) + '-' + nomeArquivo(dados.lote) + '.pdf', bytes);
         fecharModal();
         if (r === 'ok') confirmarImpressao(n, tam, true); else if (r === 'recusado') toast('PDF não enviado.'); else toast('Não foi possível gerar o arquivo.');
       },
       direto: () => {
         fecharModal();
-        const url = cv.toDataURL('image/png');
-        prepararImpressao(new Array(n).fill('<img alt="" src="' + url + '" style="width:' + t.w + 'mm;height:' + t.h + 'mm">').join(''), 'size:' + t.w + 'mm ' + t.h + 'mm;margin:0');
+        prepararImpressao(ps.map((p) => { const url = etiquetaCanvas(p.d, tam).toDataURL('image/png'); return new Array(p.n).fill('<img alt="" src="' + url + '" style="width:' + t.w + 'mm;height:' + t.h + 'mm">').join(''); }).join(''), 'size:' + t.w + 'mm ' + t.h + 'mm;margin:0');
         try { window.print(); } catch (e) { toast('Não foi possível abrir a impressão neste navegador.'); }
         setTimeout(() => confirmarImpressao(n, tam, false), 400);
       }
@@ -6275,7 +6343,8 @@ const BtPrinter = (() => {
     const t = S.TAMANHOS.find((x) => x.k === tam);
     if (botao) { botao.disabled = true; botao.textContent = 'Imprimindo…'; }
     try {
-      await BtPrinter.imprimir((cv, k) => Label.desenhar(cv, dados, tam, S.config().ajustes, k), t, n);
+      const ps = partesImp(dados, n); n = totalPartes(ps);
+      for (const p of ps) await BtPrinter.imprimir((cv, k) => Label.desenhar(cv, p.d, tam, S.config().ajustes, k), t, p.n);
       if (botao) atualizar();
       confirmarImpressao(n, tam, false);
     } catch (e) {
