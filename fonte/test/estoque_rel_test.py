@@ -129,7 +129,7 @@ async def main():
         g0 = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual")
         await pg.evaluate("""firebase.firestore().doc('transferencias/te').set({ numero: 'T-E', dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Casa Forte', status: 'separando', recebidos: {}, extras: [],
           itens: [{ chave: 'g', tipo: 'lista', produtoNome: 'Guaraná 1L', unidade: 'un', qtd: 6 }, { chave: 'm', tipo: 'lista', produtoNome: 'Mussarela peça', unidade: 'kg', qtd: 2.5 }] })"""); await pg.wait_for_timeout(400)
-        await ir(pg, '#/transf/te'); await pg.click('[data-a=enviar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
+        await ir(pg, '#/transf/te'); await pg.click('[data-a=enviar]'); await pg.wait_for_timeout(150); (await pg.locator('.modal [data-m=ok]').count()) and await pg.click('.modal [data-m=ok]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
         check(await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual") == g0 - 6, 'ao enviar sai do estoque da origem')
         check('Saiu de Boa Viagem: 2 itens' in await pg.inner_text('body'), 'transferência mostra a saída do estoque')
         await pg.click('[data-a=conferir]'); await pg.wait_for_timeout(200); await pg.click('[data-a=todosOk]'); await pg.wait_for_timeout(200)
@@ -148,7 +148,7 @@ async def main():
         await pg.evaluate("""firebase.firestore().doc('transferencias/tf2').set({ numero: 'T-F2', dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Olinda', status: 'separando', recebidos: {}, extras: [],
           itens: [{ chave: 'm', tipo: 'lista', produtoNome: 'Mussarela', unidade: 'kg', qtd: 1 }] })"""); await pg.wait_for_timeout(300)
         await pg.evaluate("Store.entradaEstoque('Olinda', [{ nome: 'MUSSARELA PEÇA FATIADA', qtd: 3, unidade: 'KG' }], 'Teste', '')")
-        await ir(pg, '#/transf/tf2'); await pg.click('[data-a=enviar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
+        await ir(pg, '#/transf/tf2'); await pg.click('[data-a=enviar]'); await pg.wait_for_timeout(150); (await pg.locator('.modal [data-m=ok]').count()) and await pg.click('.modal [data-m=ok]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
         await pg.click('[data-a=conferir]'); await pg.wait_for_timeout(200); await pg.click('[data-a=todosOk]'); await pg.wait_for_timeout(200)
         await pg.click('[data-a=concluir]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(500)
         orig = await pg.evaluate("(() => { const t = Store.transferencia('tf2'); return t.estq.origem.itens; })()")
@@ -157,7 +157,7 @@ async def main():
         nome_o = list(orig.values())[0]['nome'] if orig else None
         await pg.evaluate("""firebase.firestore().doc('transferencias/tf3').set({ numero: 'T-F3', dia: Store.diaKey(new Date()), criadoEm: new Date().toISOString(), origem: 'Boa Viagem', destino: 'Olinda', status: 'separando', recebidos: {}, extras: [],
           itens: [{ chave: 'b', tipo: 'lista', produtoNome: 'Pote de teste zz', unidade: 'un', qtd: 2 }] })"""); await pg.wait_for_timeout(300)
-        await ir(pg, '#/transf/tf3'); await pg.click('[data-a=enviar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
+        await ir(pg, '#/transf/tf3'); await pg.click('[data-a=enviar]'); await pg.wait_for_timeout(150); (await pg.locator('.modal [data-m=ok]').count()) and await pg.click('.modal [data-m=ok]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
         await pg.click('[data-a=conferir]'); await pg.wait_for_timeout(200); await pg.click('[data-a=todosOk]'); await pg.wait_for_timeout(200)
         await pg.click('[data-a=concluir]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(500)
         b_o = await pg.evaluate("(Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'pote-de-teste-zz') || {}).atual")

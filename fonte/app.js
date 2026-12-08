@@ -567,10 +567,70 @@
 
   // ===== Estoque na transferência: sai da origem ao enviar e entra no destino ao concluir a conferência =====
   const linhaEstq = (i, q) => i.tipo === 'etiqueta' ? { nome: i.produtoNome, qtd: q * (i.porcoesPorEtq || 1), unidade: 'UN' } : i.tipo === 'lista' ? { nome: i.produtoNome, qtd: q, unidade: i.unidade || '' } : { nome: i.produtoNome, qtd: q, unidade: 'UN' };
+  const chaveEstq = (l) => S.norm(l.nome) + '|' + S.unEst(l.unidade);
+  // item escolhido na conferência antes de enviar (t.vinculos[chave].orig / .dest)
+  function comVinc(t, l, lado) { const v = t.vinculos && t.vinculos[chaveEstq(l)]; if (v && v[lado]) l.itemId = v[lado]; return l; }
+  // Conferência antes de enviar: de qual item sai na origem e em qual entra no destino (e trocar o vínculo)
+  function conferirItensTransf(t, depois) {
+    let filtro = 'conferir'; const abertos = new Set();
+    t.vinculos = t.vinculos || {};
+    const linhas = () => { const m = new Map(); t.itens.forEach((i) => { const l = linhaEstq(i, qtdItem(i)), k = chaveEstq(l); if (m.has(k)) m.get(k).qtd += l.qtd; else m.set(k, Object.assign(l, { chave: k })); }); return Array.from(m.values()); };
+    const dO = S.estoqueRel(t.origem), dD = S.estoqueRel(t.destino);
+    const ord = (d) => ((d && d.itens) || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const iO = ord(dO), iD = ord(dD), fmt = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
+    const problema = (p) => (!p.semOrigem && !p.orig) || (!p.semDestino && !p.dest) || p.unidadeDiferente;
+    const sel = (p, lado, itens, sug, atual) => '<select class="inp" data-vt="' + lado + '" data-k="' + esc(p.chave) + '" style="margin-top:4px;width:100%;font-size:13px">' +
+      '<option value="">➕ Criar item novo: ' + esc(String(lado === 'dest' && p.orig ? p.orig.nome : p.nome).toUpperCase()) + '</option>' +
+      (sug.length ? '<optgroup label="Parecidos">' + sug.map((x) => '<option value="' + esc(x.id) + '"' + (atual && atual.id === x.id ? ' selected' : '') + '>' + esc(x.nome) + (x.unidade ? ' · ' + esc(x.unidade) : '') + '</option>').join('') + '</optgroup>' : '') +
+      '<optgroup label="Todos os itens">' + itens.filter((i) => !sug.some((x) => x.id === i.id)).map((i) => '<option value="' + esc(i.id) + '"' + (atual && atual.id === i.id ? ' selected' : '') + '>' + esc(i.nome) + (i.unidade ? ' · ' + esc(i.unidade) : '') + '</option>').join('') + '</optgroup></select>';
+    const lado = (p, qual) => {
+      const loja = qual === 'orig' ? t.origem : t.destino, it = p[qual], sem = qual === 'orig' ? p.semOrigem : p.semDestino;
+      const rot = '<span style="color:var(--quiet);font-size:12px">' + (qual === 'orig' ? 'Sai de ' : 'Entra em ') + esc(loja) + '</span>';
+      if (sem) return '<div style="margin-top:4px">' + rot + '<div style="font-size:13px;color:var(--quiet)">' + esc(loja) + ' ainda não tem estoque no sistema</div></div>';
+      const k = qual + '|' + p.chave, aberto = !it || abertos.has(k) || (qual === 'orig' ? p.escolheuOrig : p.escolheuDest);
+      const cab = it ? '<div style="font-size:13px">→ <b>' + esc(it.nome) + '</b>' + (it.unidade ? ' · ' + esc(it.unidade) : '') + ' <span style="color:var(--quiet)">(saldo ' + fmt(it.atual) + ')</span></div>'
+        : '<div style="font-size:13px;color:#7A4B00"><b>Não achou</b> — vai criar um item novo</div>';
+      return '<div style="margin-top:4px">' + rot + cab + (aberto ? sel(p, qual, qual === 'orig' ? iO : iD, qual === 'orig' ? p.sugOrig : p.sugDest, it)
+        : '<button class="lnk" data-m="abrir" data-v="' + esc(k) + '" style="min-height:0;padding:2px 0;font-size:13px">Trocar</button>') + '</div>';
+    };
+    const desenhar = (f) => {
+      const ps = S.previaTransfEstoque(t.origem, t.destino, linhas(), t.vinculos), nP = ps.filter(problema).length;
+      if (filtro === 'conferir' && !nP) filtro = 'todos';
+      const lista = filtro === 'conferir' ? ps.filter(problema) : ps;
+      const html = '<h3>Conferir itens · ' + esc(t.origem) + ' → ' + esc(t.destino) + '</h3>' +
+        '<p style="margin:4px 0">' + (nP ? '<b>' + plural(nP, 'item precisa', 'itens precisam') + ' de atenção.</b> Escolha o item certo em cada loja; a escolha fica guardada para as próximas.' : '<b>✓ Tudo certo:</b> todos os itens existem nas duas lojas com a mesma unidade.') + '</p>' +
+        '<div class="chips" style="margin:8px 0"><button class="chip" aria-pressed="' + (filtro === 'conferir') + '" data-m="filtro" data-v="conferir">A conferir · ' + nP + '</button><button class="chip" aria-pressed="' + (filtro === 'todos') + '" data-m="filtro" data-v="todos">Todos · ' + ps.length + '</button></div>' +
+        '<div id="vt-lista" style="max-height:52vh;overflow:auto;margin-bottom:10px">' + lista.map((p) => '<div style="border-top:1px solid var(--line);padding:8px 0">' +
+          '<div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(p.nome) + '</b><b style="white-space:nowrap">' + fmt(p.qtd) + ' ' + esc(p.unidade || '') + '</b></div>' +
+          (p.unidadeDiferente ? '<div class="aviso warn" style="margin:4px 0;font-size:12px">Unidade diferente entre as lojas' + (p.orig && p.dest ? ': ' + esc(p.orig.unidade) + ' × ' + esc(p.dest.unidade) : '') + '. Escolha o item certo ou ajuste a unidade no estoque.</div>' : '') +
+          lado(p, 'orig') + lado(p, 'dest') + '</div>').join('') + '</div>' +
+        (depois ? '<button class="btn" data-m="ok">' + (nP ? 'Continuar assim mesmo' : 'Continuar') + '</button>' : '<button class="btn" data-m="nao">Fechar</button>') +
+        (depois ? '<button class="btn sec2" data-m="nao">Voltar</button>' : '');
+      if (f) { const sc = f.querySelector('#vt-lista'), top = sc ? sc.scrollTop : 0; f.querySelector('.modal').innerHTML = html; const sc2 = f.querySelector('#vt-lista'); if (sc2) sc2.scrollTop = top; return f; }
+      return modal(html, acoes);
+    };
+    const acoes = {
+      nao: fecharModal,
+      filtro: (b, f) => { filtro = b.dataset.v; desenhar(f); },
+      abrir: (b, f) => { abertos.add(b.dataset.v); desenhar(f); },
+      input: (el, f) => {
+        if (!el.dataset || !el.dataset.vt) return;
+        const k = el.dataset.k, q = el.dataset.vt, v = t.vinculos[k] = t.vinculos[k] || {}; v[q] = el.value;
+        const l = linhas().find((x) => x.chave === k);
+        if (l) { // guarda o vínculo na loja (vale para as próximas transferências e requisições)
+          const loja = q === 'orig' ? t.origem : t.destino, o = q === 'dest' && S.previaTransfEstoque(t.origem, t.destino, [l], t.vinculos)[0].orig;
+          try { S.salvarVinculo(loja, l.nome, el.value); if (o && S.norm(o.nome) !== S.norm(l.nome)) S.salvarVinculo(loja, o.nome, el.value); } catch (e) { /* sem permissão na outra loja: fica só nesta transferência */ }
+        }
+        S.salvarTransf(t); desenhar(f);
+      },
+      ok: () => { fecharModal(); depois(); }
+    };
+    desenhar(null);
+  }
   function estqSaida(t) {
     t.estq = t.estq || {};
     if (t.estq.origem && t.estq.origem.movs && t.estq.origem.movs.length && !t.estq.origem.desfeita) return;
-    const r = S.baixaEstoque(t.origem, t.itens.map((i) => linhaEstq(i, qtdItem(i))), 'Transferência ' + t.numero, 'para ' + t.destino, true);
+    const r = S.baixaEstoque(t.origem, t.itens.map((i) => comVinc(t, linhaEstq(i, qtdItem(i)), 'orig')), 'Transferência ' + t.numero, 'para ' + t.destino, true);
     t.estq.origem = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram, semEstoque: !!r.semEstoque, itens: r.itens || {}, criados: r.criados || [] };
   }
   function estqEntrada(t) {
@@ -579,7 +639,7 @@
     const rc = t.recebidos || {};
     const daOrigem = (t.estq.origem && !t.estq.origem.desfeita && t.estq.origem.itens) || {};
     const linhas = t.itens.map((i) => linhaEstq(i, rc[i.chave] || 0)).concat((t.extras || []).map((i) => linhaEstq(i, i.qtd || 0))).filter((l) => l.qtd > 0)
-      .map((l) => Object.assign(l, { modelo: daOrigem[S.norm(l.nome) + '|' + S.unEst(l.unidade)] || null }));
+      .map((l) => Object.assign(comVinc(t, l, 'dest'), { modelo: daOrigem[S.norm(l.nome) + '|' + S.unEst(l.unidade)] || null }));
     const r = S.entradaEstoque(t.destino, linhas, 'Transferência ' + t.numero, 'de ' + t.origem);
     t.estq.destino = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram };
   }
@@ -1679,7 +1739,7 @@
     // ações por situação
     if (t.status === 'separando') {
       html += '</div><div class="rodape-fixo"><button class="btn" data-a="enviar"' + (t.itens.length ? '' : ' disabled') + '>Finalizar separação e enviar</button>' +
-        '<button class="lnk" data-a="planilha">Baixar planilha</button>' + (S.ehAdmin || !t.itens.length ? '<button class="lnk perigo" data-a="excluir">Excluir transferência</button>' : '') + '</div>';
+        '<button class="lnk" data-a="conferirItens"' + (t.itens.length ? '' : ' disabled') + '>Conferir itens nas duas lojas</button><button class="lnk" data-a="planilha">Baixar planilha</button>' + (S.ehAdmin || !t.itens.length ? '<button class="lnk perigo" data-a="excluir">Excluir transferência</button>' : '') + '</div>';
     } else if (t.status === 'enviada' && !emConf) {
       html += '<button class="btn" data-a="conferir">✓ Conferir recebimento</button><button class="btn sec2" data-a="romaneio">' + I.pdf + 'Romaneio de entrega (PDF)</button><button class="btn wpp" data-a="wpp">' + I.wpp + 'Enviar pelo WhatsApp</button><button class="btn sec2" data-a="planilha">' + I.share + 'Baixar planilha</button>' +
         '<button class="btn sec2" data-a="reabrir">Editar itens enviados</button></div>';
@@ -1706,7 +1766,9 @@
         if (!it.qtd) t.itens = t.itens.filter((x) => x !== it);
         S.salvarTransf(t); atualizar();
       },
-      enviar: () => modal('<h3>Finalizar e enviar?</h3><p>' + plural(t.itens.length, 'item', 'itens') + ', ' + total + ' volumes para <b>' + esc(t.destino) + '</b>. Depois disso, a lista só muda pela conferência no destino.</p>' +
+      conferirItens: () => conferirItensTransf(t, null),
+      enviar: () => { const ps = S.previaTransfEstoque(t.origem, t.destino, t.itens.map((i) => Object.assign(linhaEstq(i, qtdItem(i)), {})), t.vinculos); if (ps.some((p) => (!p.semOrigem && !p.orig) || (!p.semDestino && !p.dest) || p.unidadeDiferente)) conferirItensTransf(t, () => acoes.enviar2()); else acoes.enviar2(); },
+      enviar2: () => modal('<h3>Finalizar e enviar?</h3><p>' + plural(t.itens.length, 'item', 'itens') + ', ' + total + ' volumes para <b>' + esc(t.destino) + '</b>. Depois disso, a lista só muda pela conferência no destino.</p>' +
         '<button class="btn" data-m="sim">Enviar</button><button class="btn wpp" data-m="wpp">' + I.wpp + 'Enviar e avisar no WhatsApp</button><button class="btn sec2" data-m="plan">Enviar e baixar planilha</button><button class="lnk" data-m="nao">Voltar</button>', {
         wpp: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; estqSaida(t); S.salvarTransf(t); reqAtendida(t); fecharModal(); atualizar(); enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)); },
         sim: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; estqSaida(t); S.salvarTransf(t); reqAtendida(t); fecharModal(); toast('Transferência enviada para ' + t.destino + '.'); atualizar(); },

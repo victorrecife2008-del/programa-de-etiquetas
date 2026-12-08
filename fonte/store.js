@@ -663,6 +663,37 @@ const Store = (() => {
     const ok = (i) => !unidade || !i.unidade || unEst(i.unidade) === unEst(unidade);
     return doc.itens.find((i) => i.id === alvo && ok(i)) || doc.itens.find((i) => (i.id.startsWith(alvo) || alvo.startsWith(i.id)) && ok(i)) || null;
   }
+  // vínculo guardado na loja: nome (de produto, da Saipos ou da outra loja) → item deste estoque
+  function itemVinculado(doc, nome) { const id = doc && doc.vinculos && doc.vinculos[norm(nome)]; return id ? (doc.itens || []).find((i) => i.id === id) || null : null; }
+  function salvarVinculo(loja, nome, itemId) {
+    const atual = estoqueRel(loja); if (!atual) return false;
+    const doc = docEstoque(loja), k = norm(nome); doc.vinculos = doc.vinculos || {};
+    if (!itemId || itemId === idItemEst(nome)) { if (!(k in doc.vinculos)) return true; delete doc.vinculos[k]; } else doc.vinculos[k] = itemId;
+    salvarEstoqueRel(loja, doc); return true;
+  }
+  // Prévia da transferência no estoque: para cada linha, de qual item sai na origem e em qual entra no destino.
+  // escolhas: { [chave]: { orig?: itemId, dest?: itemId } } ('' = item novo com o nome do produto)
+  function previaTransfEstoque(origem, destino, linhas, escolhas) {
+    const dO = estoqueRel(origem), dD = estoqueRel(destino), esc = escolhas || {};
+    const resumo = (i) => i ? { id: i.id, nome: i.nome, unidade: i.unidade || '', atual: Number(i.atual) || 0 } : null;
+    const achar = (doc, l, nomeModelo, e) => {
+      if (!doc) return null;
+      if (e != null) return e ? (doc.itens || []).find((i) => i.id === e) || null : null;
+      // igual à entrada de verdade: com o item da origem, só o mesmo item (nome); sem ele, a busca normal
+      if (nomeModelo) return itemVinculado(doc, nomeModelo) || itemVinculado(doc, l.nome) || (doc.itens || []).find((i) => i.id === idItemEst(nomeModelo)) || null;
+      return itemVinculado(doc, l.nome) || acharItemEstoque(doc, l.nome, l.unidade);
+    };
+    return linhas.map((l) => {
+      const k = l.chave || norm(l.nome) + '|' + unEst(l.unidade), e = esc[k] || {};
+      const o = achar(dO, l, null, e.orig), nomeEnt = o ? o.nome : String(l.nome).toUpperCase();
+      const d = achar(dD, l, o ? o.nome : null, e.dest);
+      const unO = o ? o.unidade : l.unidade, difUn = !!(d && unO && d.unidade && unEst(d.unidade) !== unEst(unO));
+      const novoD = !d && dD && (dD.itens || []).some((i) => i.id === idItemEst(nomeEnt)); // existe com outra unidade
+      return { chave: k, nome: l.nome, qtd: l.qtd, unidade: l.unidade, orig: resumo(o), dest: resumo(d), semOrigem: !dO, semDestino: !dD, unidadeDiferente: difUn || novoD,
+        escolheuOrig: e.orig != null, escolheuDest: e.dest != null,
+        sugOrig: !o && dO ? sugerirItens(dO.itens || [], l.nome) : [], sugDest: !d && dD ? sugerirItens(dD.itens || [], nomeEnt) : [] };
+    });
+  }
   // linhas: [{ nome, qtd, unidade }] → saídas no estoque da loja. Devolve { movs: [ids], feitos: [nomes], faltaram: [nomes] }
   // criar: (transferência) se a loja ainda não tem o item, cria com o nome do produto e deixa o saldo negativo,
   // para a saída e a entrada na outra loja ficarem sempre iguais
@@ -670,7 +701,7 @@ const Store = (() => {
     if (!estoqueRel(loja)) return { movs: [], feitos: [], faltaram: linhas.map((l) => l.nome), semEstoque: true };
     const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [], itens = {}, criados = [];
     linhas.forEach((l) => {
-      let it = acharItemEstoque(doc, l.nome, l.unidade);
+      let it = (l.itemId && doc.itens.find((i) => i.id === l.itemId)) || itemVinculado(doc, l.nome) || acharItemEstoque(doc, l.nome, l.unidade);
       if (!it && criar && Number(l.qtd) > 0 && l.nome) {
         const id = idItemEst(l.nome);
         if (!doc.itens.some((i) => i.id === id)) {
@@ -694,7 +725,8 @@ const Store = (() => {
     linhas.forEach((l) => {
       if (!(Number(l.qtd) > 0) || !l.nome) return;
       const mo = l.modelo; // transferência: o item tem de ser o mesmo da loja de origem (nome, unidade e grupo)
-      let it = mo ? (doc.itens.find((i) => i.id === idItemEst(mo.nome) && (!mo.unidade || !i.unidade || unEst(i.unidade) === unEst(mo.unidade))) || null) : acharItemEstoque(doc, l.nome, l.unidade);
+      let it = (l.itemId && doc.itens.find((i) => i.id === l.itemId)) || (mo && itemVinculado(doc, mo.nome)) || itemVinculado(doc, l.nome);
+      if (!it) it = mo ? (doc.itens.find((i) => i.id === idItemEst(mo.nome) && (!mo.unidade || !i.unidade || unEst(i.unidade) === unEst(mo.unidade))) || null) : acharItemEstoque(doc, l.nome, l.unidade);
       if (!it) {
         const nome = mo ? mo.nome : l.nome, id = idItemEst(nome);
         if (doc.itens.some((i) => i.id === id)) { faltaram.push(l.nome + (mo ? ' (aqui está com outra unidade)' : '')); return; } // existe com outra unidade
@@ -1367,7 +1399,7 @@ const Store = (() => {
   return {
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
