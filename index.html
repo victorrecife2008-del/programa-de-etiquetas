@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'a03bf968b2'; window.__VERSAO_EM = '2026-12-08T22:00:56Z';
+window.__VERSAO = '6cf6d12476'; window.__VERSAO_EM = '2026-12-08T22:07:17Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4217,7 +4217,12 @@ const BtPrinter = (() => {
     const t = S.transferencia(r.arg);
     if (!t || !S.ehAdmin) { setTimeout(() => ir(t ? '#/transf/' + t.id : '#/transf'), 0); return { html: '', semNav: true }; }
     const cfg = S.config().nfe;
-    if (!ui.nfeRasc || ui.nfeRasc.id !== t.id) ui.nfeRasc = { id: t.id, linhas: linhasNota(t) };
+    if (!ui.nfeRasc || ui.nfeRasc.id !== t.id) ui.nfeRasc = { id: t.id, linhas: linhasNota(t), mexidos: {} };
+    else { // os dados fiscais (produtos, config) podem chegar depois de abrir a tela (celular abrindo o app): completa o que a pessoa não mexeu
+      const novas = linhasNota(t), mx = ui.nfeRasc.mexidos = ui.nfeRasc.mexidos || {};
+      if (novas.length !== ui.nfeRasc.linhas.length) ui.nfeRasc.linhas = novas.map((n, i) => { const v = ui.nfeRasc.linhas.find((x) => x.produtoId === n.produtoId && x.descricao === n.descricao); if (!v) return n; ['ncm', 'cfop', 'unidade', 'valor', 'qtd'].forEach((c) => { if (mx[v.descricao + '|' + c]) n[c] = v[c]; }); return n; });
+      else ui.nfeRasc.linhas.forEach((l, i) => { const n = novas[i]; if (!n) return; ['ncm', 'cfop', 'unidade', 'valor', 'fonteValor', 'codigo'].forEach((c) => { if (!mx[l.descricao + '|' + c] && n[c] && n[c] !== l[c]) l[c] = n[c]; }); });
+    }
     const linhas = ui.nfeRasc.linhas, faltas = faltasNota(t, linhas), teste = cfg.ambiente !== 'producao';
     const li = S.lojas(), iEm = li.findIndex((l) => S.norm(l.nome) === S.norm(t.origem)), iDe = li.findIndex((l) => S.norm(l.nome) === S.norm(t.destino));
     const lojaCard = (rot, l, i) => { const fl = faltaFiscalLoja(l), f = (l && l.fiscal) || {};
@@ -4244,6 +4249,7 @@ const BtPrinter = (() => {
       change: (el) => {
         if (!el.dataset.nf) return;
         const l = linhas[Number(el.dataset.i)], c = el.dataset.nf; if (!l) return;
+        ui.nfeRasc.mexidos = ui.nfeRasc.mexidos || {}; ui.nfeRasc.mexidos[l.descricao + '|' + c] = true;
         if (c === 'qtd' || c === 'valor') l[c] = S.num(el.value) || 0;
         else if (c === 'ncm' || c === 'cfop') l[c] = soDig(el.value);
         else l[c] = el.value.trim().toUpperCase();
@@ -7380,7 +7386,7 @@ const BtPrinter = (() => {
     const v = rota().nome;
     if (['inicio', 'produtos', 'relatorio', 'ajustes'].includes(v) || motivo === 'erro') { atualizar(); return; }
     // estoque/inventário: mostra o que outros aparelhos lançaram, mas não enquanto a pessoa digita
-    if ((v === 'estoque' || v === 'inventario') && !document.querySelector('.modal-fundo') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) { atualizar(); return; }
+    if ((v === 'estoque' || v === 'inventario' || v === 'nfe') && !document.querySelector('.modal-fundo') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) { atualizar(); return; }
     // tela da transferência: atualiza sozinha quando o robô responde sobre a nota fiscal
     if (v === 'transf' && rota().arg) {
       const t = S.transferencia(rota().arg), sig = t && t.nfe ? t.nfe.status + '|' + (t.nfe.atualizadoEm || '') + '|' + (t.nfe.mensagem || '') : '';
