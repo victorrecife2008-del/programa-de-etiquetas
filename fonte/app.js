@@ -2293,8 +2293,17 @@
     if (!ui.movsS || ui.movsS.chave !== chaveS) { ui.movsS = { chave: chaveS, lista: null }; S.movsSaipos(loja, deK, ateK).then((ls) => { if (ui.movsS && ui.movsS.chave === chaveS) { ui.movsS.lista = ls; atualizar(); } }); }
     // tipo da linha da Saipos pelo motivo do relatório
     const tipoSaipos = (mo) => { const t = S.norm(mo || ''); return /venda/.test(t) ? 'venda' : /\bnf\b|nota|fiscal|compra/.test(t) ? 'nf' : /perda|desperd|quebra|vencid|avaria|descart|saida manual/.test(t) ? 'perda' : /transfer/.test(t) ? 'transf' : /beneficiamento|produc/.test(t) ? 'benef' : 'outro'; };
-    (ui.movsS.lista || []).forEach((m, i) => todos.push({ id: 's' + i, sk: tipoSaipos(m.motivo), em: m.em, nome: m.nome, qtd: m.qtd, unidade: m.unidade, motivo: m.motivo, obs: m.obs || '', tipo: m.qtd >= 0 ? 'entrada' : 'saida', saipos: true, por: 'Saipos',
-      dia: S.diaKey(new Date(m.em)), cat: String(m.grupo || catDe(m.nome)).trim().toUpperCase() || 'SEM CATEGORIA', og: 'saipos', outra: '' }));
+    // vendas da Saipos: uma linha por item e dia, com o montante (a não ser que peça para ver uma a uma)
+    const agVenda = new Map();
+    (ui.movsS.lista || []).forEach((m) => {
+      if (ui.movVendaUma || tipoSaipos(m.motivo) !== 'venda') return;
+      const k = S.diaKey(new Date(m.em)) + '|' + S.norm(m.nome) + '|' + S.norm(m.motivo) + '|' + (m.unidade || ''), a = agVenda.get(k);
+      if (!a) agVenda.set(k, Object.assign({}, m, { n: 1 }));
+      else { a.qtd = Math.round((a.qtd + m.qtd) * 10000) / 10000; a.n++; if (String(m.em) > String(a.em)) a.em = m.em; }
+    });
+    const listaS = ui.movVendaUma ? (ui.movsS.lista || []) : (ui.movsS.lista || []).filter((m) => tipoSaipos(m.motivo) !== 'venda').concat(Array.from(agVenda.values()).map((a) => Object.assign(a, { obs: 'Total do dia · ' + plural(a.n, 'venda', 'vendas') })));
+    listaS.forEach((m, i) => todos.push({ id: 's' + i, sk: tipoSaipos(m.motivo), em: m.em, nome: m.nome, qtd: m.qtd, unidade: m.unidade, motivo: m.motivo, obs: m.obs || '', tipo: m.qtd >= 0 ? 'entrada' : 'saida', saipos: true, por: 'Saipos',
+      dia: S.diaKey(new Date(m.em)), cat: String(m.grupo || catDe(m.nome)).trim().toUpperCase() || 'SEM CATEGORIA', og: 'saipos', outra: '', n: m.n || 0 }));
     todos.sort((a, b) => String(b.em).localeCompare(String(a.em)));
     if (ui.movOg == null) ui.movOg = '';
     if (ui.movLoja == null) ui.movLoja = '';
@@ -2329,17 +2338,19 @@
         return '<details class="card" style="padding:10px 14px"><summary style="font-weight:700;cursor:pointer">Total por item (' + Object.keys(tot).length + ')</summary><div style="display:flex;flex-direction:column;gap:3px;margin-top:8px">' +
           top.map(([k, q]) => { const [n, u] = k.split('|'); return '<span style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>' + esc(n) + '</span><b style="color:' + (q < 0 ? '#9A3412' : 'var(--green)') + '">' + (q > 0 ? '+' : q < 0 ? '−' : '') + fmtQ(Math.abs(Math.round(q * 1000) / 1000), u) + '</b></span>'; }).join('') +
           (Object.keys(tot).length > 12 ? '<span class="dica">… e mais ' + (Object.keys(tot).length - 12) + ' itens na planilha.</span>' : '') + '</div></details>'; })() : '') +
+      ((ui.movsS && (ui.movsS.lista || []).some((m) => tipoSaipos(m.motivo) === 'venda')) && (!ui.movOg || /^s:venda$|^saipos$/.test(ui.movOg)) ? '<button class="lnk" data-a="movVendaUma" style="align-self:flex-start;min-height:0;padding:2px 0">' + (ui.movVendaUma ? 'Vendas: mostrar o total do dia por item' : 'Vendas: mostrar uma a uma') + '</button>' : '') +
       (lista.length ? '<button class="btn sec2 peq" data-a="movPlan">' + I.pdf + 'Baixar planilha</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
     const MAXL = 300, visL = lista.slice(0, MAXL);
     html += lista.length ? visL.map((m) => { const d = new Date(m.em), cor = m.qtd > 0 ? 'var(--green)' : m.qtd < 0 ? '#9A3412' : 'var(--quiet)';
       return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:4px' + (m.estornado ? ';opacity:.55' : '') + '"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(m.nome) + '</b><b style="color:' + cor + ';white-space:nowrap">' + (m.qtd > 0 ? '+' : m.qtd < 0 ? '−' : '') + fmtQ(Math.abs(m.qtd), m.unidade) + '</b></span>' +
-        '<span class="dica" style="margin:0">' + (m.saipos ? '<span class="pill" style="font-size:11px;padding:1px 6px;margin-right:4px">Saipos</span>' : '') + esc(m.cat) + ' · ' + (m.saipos ? esc(m.motivo || (m.qtd < 0 ? 'Saída' : 'Entrada')) : m.og === 'manual' || m.tipo === 'ajuste' || m.tipo === 'estorno' ? TIT_MOV[m.tipo] : (m.qtd < 0 ? 'Saída' : 'Entrada')) + (m.og === 'transf' && m.outra ? (m.qtd < 0 ? ' para ' : ' de ') + '<b>' + esc(m.outra) + '</b>' : '') + (m.motivo && !m.saipos ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (m.por ? ' · ' + esc(m.por) : '') + (m.saipos ? '' : ' · saldo ficou ' + fmtQ(m.saldo, m.unidade)) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
+        '<span class="dica" style="margin:0">' + (m.saipos ? '<span class="pill" style="font-size:11px;padding:1px 6px;margin-right:4px">Saipos</span>' : '') + esc(m.cat) + ' · ' + (m.saipos ? esc(m.motivo || (m.qtd < 0 ? 'Saída' : 'Entrada')) : m.og === 'manual' || m.tipo === 'ajuste' || m.tipo === 'estorno' ? TIT_MOV[m.tipo] : (m.qtd < 0 ? 'Saída' : 'Entrada')) + (m.og === 'transf' && m.outra ? (m.qtd < 0 ? ' para ' : ' de ') + '<b>' + esc(m.outra) + '</b>' : '') + (m.motivo && !m.saipos ? ' · ' + esc(m.motivo) : '') + (m.obs ? ' · ' + esc(m.obs) : '') + '<br>' + S.fmtData(d, true) + (m.n ? '' : ' ' + S.fmtHora(d)) + (m.por ? ' · ' + esc(m.por) : '') + (m.saipos ? '' : ' · saldo ficou ' + fmtQ(m.saldo, m.unidade)) + (m.estornado ? ' · <b>estornada</b>' : '') + '</span>' +
         (S.ehAdmin && !m.saipos && !m.estornado && m.tipo !== 'estorno' ? '<button class="lnk perigo" data-a="estornar" data-v="' + esc(m.id) + '" style="align-self:flex-start;min-height:0;padding:2px 0">Desfazer</button>' : '') + '</div>'; }).join('')
       : '<div class="vazio">Nenhuma movimentação nesse filtro.</div>';
     if (lista.length > MAXL) html += '<p class="dica" style="text-align:center">Mostrando as ' + MAXL + ' mais recentes de ' + lista.length + '. Use os filtros ou baixe a planilha para ver todas.</p>';
     html += '</div></div>';
     return { html, semNav: true, acoes: {
       movT: (b) => { ui.movTipo = b.dataset.v; atualizar(); },
+      movVendaUma: () => { ui.movVendaUma = !ui.movVendaUma; atualizar(); },
       movD: (b) => { ui.movData = b.dataset.v; atualizar(); },
       movLimpar: () => { ui.movCat = ''; ui.movItem = ''; ui.movOg = ''; ui.movLoja = ''; atualizar(); },
       input: (el) => { if (el.id === 'mov-item') { ui.movItem = el.value; atualizar(); } },
