@@ -27,6 +27,9 @@
           if (!nw) return;
           nw.addEventListener('statechange', () => {
             if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              // sem nada sendo digitado ou aberto: atualiza sozinho; senão avisa
+              const ocupado = () => document.querySelector('.modal-fundo') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) || /#\/(nova|imprimir)/.test(location.hash);
+              if (!ocupado()) { location.reload(); return; }
               const t = document.createElement('div');
               t.className = 'toast'; t.setAttribute('role', 'status');
               t.innerHTML = 'Nova versão disponível. <button class="lnk" style="color:#F0C8A8;min-height:0;padding:0 4px">Atualizar</button>';
@@ -35,6 +38,10 @@
             }
           });
         });
+        // procura versão nova ao voltar para o app e a cada 15 minutos (o celular deixa o app aberto por dias)
+        const checar = () => { reg.update().catch(() => {}); };
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checar(); });
+        setInterval(checar, 15 * 60 * 1000);
       }).catch(() => { /* sem modo offline */ });
     });
   }

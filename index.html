@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '05f93c7c38'; window.__VERSAO_EM = '2026-12-08T22:44:40Z';
+window.__VERSAO = '1b768ad178'; window.__VERSAO_EM = '2026-12-09T00:54:11Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -213,6 +213,9 @@ window.__VERSAO = '05f93c7c38'; window.__VERSAO_EM = '2026-12-08T22:44:40Z';
           if (!nw) return;
           nw.addEventListener('statechange', () => {
             if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              // sem nada sendo digitado ou aberto: atualiza sozinho; senão avisa
+              const ocupado = () => document.querySelector('.modal-fundo') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) || /#\/(nova|imprimir)/.test(location.hash);
+              if (!ocupado()) { location.reload(); return; }
               const t = document.createElement('div');
               t.className = 'toast'; t.setAttribute('role', 'status');
               t.innerHTML = 'Nova versão disponível. <button class="lnk" style="color:#F0C8A8;min-height:0;padding:0 4px">Atualizar</button>';
@@ -221,6 +224,10 @@ window.__VERSAO = '05f93c7c38'; window.__VERSAO_EM = '2026-12-08T22:44:40Z';
             }
           });
         });
+        // procura versão nova ao voltar para o app e a cada 15 minutos (o celular deixa o app aberto por dias)
+        const checar = () => { reg.update().catch(() => {}); };
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checar(); });
+        setInterval(checar, 15 * 60 * 1000);
       }).catch(() => { /* sem modo offline */ });
     });
   }
