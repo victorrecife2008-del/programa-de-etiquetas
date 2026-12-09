@@ -935,6 +935,10 @@ const Store = (() => {
   // ---------- lojas ----------
   const lojas = () => mem.config.lojas.slice();
   const lojaPorNome = (n) => mem.config.lojas.find((l) => norm(l.nome) === norm(n)) || null;
+  const cnpjDe = (n) => String((lojaPorNome(n) || {}).cnpj || '').replace(/\D/g, '');
+  // duas "lojas" com o mesmo CNPJ (ex.: CD e loja de Boa Viagem): transferência interna, sem nota fiscal
+  const mesmoCnpj = (a, b) => { const x = cnpjDe(a), y = cnpjDe(b); return !!x && x === y; };
+  const ehDeposito = (n) => !!(lojaPorNome(n) || {}).deposito;
   const matriz = () => mem.config.lojas.find((l) => l.matriz) || mem.config.lojas[0] || null;
   function lojaDoCadastro() {
     const eu = perfil && mem.usuarios.find((u) => u.uid === perfil.uid);
@@ -972,6 +976,9 @@ const Store = (() => {
     const fmt = cnpj ? cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : '';
     const antigo = i >= 0 ? ls[i].nome : null;
     const l = Object.assign({}, i >= 0 ? ls[i] : {}, { nome, cnpj: fmt, matriz: i >= 0 ? !!ls[i].matriz : !ls.length });
+    if ('deposito' in dados) l.deposito = !!dados.deposito;
+    // mesmo CNPJ de outra loja (ex.: depósito da matriz): copia os dados fiscais dela, para a nota sair certa
+    if (fmt && !l.fiscal) { const irma = ls.find((x, j) => j !== i && x.cnpj === fmt && x.fiscal); if (irma) l.fiscal = JSON.parse(JSON.stringify(irma.fiscal)); }
     if (i >= 0) ls[i] = l; else ls.push(l);
     // renomeou: leva junto as pessoas e o nome nas lojas da Saipos
     if (antigo && norm(antigo) !== norm(nome)) {
@@ -1396,7 +1403,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return {
+  return { mesmoCnpj, ehDeposito,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,

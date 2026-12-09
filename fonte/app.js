@@ -78,6 +78,7 @@
       const html = '<h3>Conferir antes de importar · ' + esc(loja) + '</h3>' +
         '<p style="margin:4px 0">Relatório de <b>' + esc(r.de || '?') + '</b> a <b>' + esc(r.ate || '?') + '</b> · ' + plural(r.movs.length, 'linha', 'linhas') + ' · ' + plural(p.grupos.length, 'nome', 'nomes') + '</p>' +
         '<p style="margin:4px 0"><b>' + p.novas + '</b> vão entrar no saldo' + (p.jaImportadas ? ' · ' + p.jaImportadas + ' já importadas' : '') + (p.naContagem ? ' · ' + p.naContagem + ' dentro da contagem' : '') + '</p>' +
+        (S.ehDeposito(loja) ? '<div class="aviso warn"><b>' + esc(loja) + ' é depósito.</b> O relatório da Saipos (vendas) deve ir para a loja que vende. Troque a loja na faixa do topo antes de importar.</div>' : '') +
         (suspeito ? '<div class="aviso warn">Este relatório tem transferências <b>para</b> ' + esc(loja) + ' — ele parece ser de <b>outra loja</b>. Confira antes de importar.</div>' : '') +
         (p.semItem ? '<div class="aviso warn">' + plural(p.semItem, 'nome não existe', 'nomes não existem') + ' no estoque e ' + (p.semItem > 1 ? 'viram itens novos' : 'vira item novo') + '. Se for um item que já existe com outro nome, escolha ele na lista.</div>' : '') +
         '<div class="chips" style="margin:8px 0"><button class="chip" aria-pressed="' + (filtro === 'conferir') + '" data-m="filtro" data-v="conferir">A conferir · ' + nConf + '</button><button class="chip" aria-pressed="' + (filtro === 'todos') + '" data-m="filtro" data-v="todos">Todos · ' + p.grupos.length + '</button></div>' +
@@ -1537,6 +1538,7 @@
   const prazoCancelar = (n) => { const a = new Date(n.autorizadoEm || 0).getTime(); return a ? a + 24 * 3600e3 - Date.now() : 0; };
   function nfeBlocoHtml(t) {
     const n = t.nfe;
+    if (!n && S.mesmoCnpj(t.origem, t.destino)) return '<div class="aviso info" style="margin:0">Transferência interna (mesmo CNPJ): não precisa de nota fiscal.</div>';
     if (!n) return S.ehAdmin && t.itens.length ? '<button class="btn sec2" data-a="nfe">' + I.pdf + 'Emitir NF-e e DANFE</button>' : '';
     const st = NFE_ST[n.status] || [n.status, 'info'], teste = n.ambiente !== 'producao';
     let h = '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (n.status === 'autorizado' ? 'var(--green)' : n.status === 'erro' ? '#B3261E' : 'var(--line)') + '">' +
@@ -1589,7 +1591,7 @@
   // Tela de conferência da nota antes de emitir
   VIEWS.nfe = (r) => {
     const t = S.transferencia(r.arg);
-    if (!t || !S.ehAdmin) { setTimeout(() => ir(t ? '#/transf/' + t.id : '#/transf'), 0); return { html: '', semNav: true }; }
+    if (!t || !S.ehAdmin || (!t.nfe && S.mesmoCnpj(t.origem, t.destino))) { setTimeout(() => ir(t ? '#/transf/' + t.id : '#/transf'), 0); return { html: '', semNav: true }; }
     const cfg = S.config().nfe;
     if (!ui.nfeRasc || ui.nfeRasc.id !== t.id) ui.nfeRasc = { id: t.id, linhas: linhasNota(t), mexidos: {} };
     else { // os dados fiscais (produtos, config) podem chegar depois de abrir a tela (celular abrindo o app): completa o que a pessoa não mexeu
@@ -4728,7 +4730,8 @@
     return '<h2 style="margin:14px 0 0;font-size:17px">Lojas</h2><p class="dica" style="margin:0">Cada pessoa é de uma loja, e cada transferência sai de uma loja para outra. A planilha da transferência mostra o CNPJ das duas.</p>' +
       '<div class="card" style="padding:4px 12px">' + ls.map((l, i) =>
         '<div class="loja-linha"><input id="lj-n-' + i + '" class="inp" maxlength="40" value="' + esc(l.nome) + '" aria-label="Nome da loja"><input id="lj-c-' + i + '" class="inp" inputmode="numeric" maxlength="18" value="' + esc(l.cnpj) + '" placeholder="CNPJ" aria-label="CNPJ de ' + esc(l.nome) + '">' +
-        '<span class="loja-info">' + (l.matriz ? '<span class="pill r">● Matriz</span>' : (S.ehAdmin ? '<button class="lnk" data-a="matriz" data-i="' + i + '" style="padding:0;min-height:0">Tornar matriz</button>' : '')) + '<span class="dica">' + plural(ativos(l.nome), 'ativo', 'ativos') + '</span></span>' +
+        '<span class="loja-info">' + (l.matriz ? '<span class="pill r">● Matriz</span>' : (S.ehAdmin ? '<button class="lnk" data-a="matriz" data-i="' + i + '" style="padding:0;min-height:0">Tornar matriz</button>' : '')) + '<span class="dica">' + plural(ativos(l.nome), 'ativo', 'ativos') + '</span>' +
+          (S.ehAdmin ? '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" data-a="deposito" data-i="' + i + '"' + (l.deposito ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--green)">Depósito (não vende)</label>' : '') + '</span>' +
         '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="salvarLoja" data-i="' + i + '">Salvar</button></div>').join('') +
       '<div class="loja-linha"><input id="lj-n-novo" class="inp" maxlength="40" placeholder="Nova loja" aria-label="Nome da nova loja"><input id="lj-c-novo" class="inp" inputmode="numeric" maxlength="18" placeholder="CNPJ" aria-label="CNPJ da nova loja"><span class="loja-info"></span><button class="btn peq" style="width:auto;padding:0 14px" data-a="salvarLoja" data-i="-1">Adicionar</button></div></div>';
   }
@@ -4744,7 +4747,8 @@
       if (!r.ok) { toast(r.erro); return; }
       toast(i < 0 ? 'Loja adicionada.' : 'Loja salva.'); atualizar();
     },
-    matriz: (b) => { S.tornarMatriz(Number(b.dataset.i)); toast('Matriz alterada.'); atualizar(); }
+    matriz: (b) => { S.tornarMatriz(Number(b.dataset.i)); toast('Matriz alterada.'); atualizar(); },
+    deposito: (el) => { const i = Number(el.dataset.i), l = S.lojas()[i]; if (!l) return; const r = S.salvarLoja(i, { nome: l.nome, cnpj: l.cnpj, deposito: el.checked }); if (!r.ok) { toast(r.erro); return; } toast(l.nome + (el.checked ? ' é depósito: não recebe vendas da Saipos.' : ' voltou a ser loja.')); atualizar(); }
   };
 
   // ---------- relatório diário por e-mail ----------
