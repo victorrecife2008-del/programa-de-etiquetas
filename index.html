@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'dacc801250'; window.__VERSAO_EM = '2026-12-09T16:26:24Z';
+window.__VERSAO = '7aa2cfcafd'; window.__VERSAO_EM = '2026-12-09T16:43:56Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -758,9 +758,9 @@ const Store = (() => {
       else rdb.collection('transferencias').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot(transfOk, transfErro);
       // Estoque das lojas (vem da Saipos pelo robô do Google): a matriz vê todas; a loja, só o dela
       const estoqueOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); }); if (mem.pronto) emitir('dados'); };
-      if (naMatriz) rdb.collection('estoqueSaipos').onSnapshot(estoqueOk, () => {});
+      if (naMatriz) rdb.collection('estoqueSaipos').onSnapshot((s) => { mem.estoqueTodos = true; estoqueOk(s); }, () => { mem.estoqueTodos = true; });
       else {
-        const um = (id) => rdb.doc('estoqueSaipos/' + id).onSnapshot((d) => { if (d.exists) mem.estoque.set(id, Object.assign(clone(d.data()), { id })); else mem.estoque.delete(id); if (mem.pronto) emitir('dados'); }, () => {});
+        const um = (id) => rdb.doc('estoqueSaipos/' + id).onSnapshot((d) => { (mem.estoqueVisto = mem.estoqueVisto || new Set()).add(id); if (d.exists) mem.estoque.set(id, Object.assign(clone(d.data()), { id })); else mem.estoque.delete(id); if (mem.pronto) emitir('dados'); }, () => {});
         um('_status');
         Object.entries((mem.config.saipos || {}).lojas || {}).filter(([, n]) => LS.some((L) => norm(n) === norm(L))).forEach(([id]) => um(id));
       }
@@ -933,6 +933,40 @@ const Store = (() => {
   // Um documento por loja: estoqueSaipos/rel-<loja>. Saldo = contagem (quando houver) + movimentos importados.
   const idEstoqueRel = (nome) => 'rel-' + norm(nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const estoqueRel = (nome) => mem.estoque.get(idEstoqueRel(nome)) || null;
+  const estoqueCarregado = (nome) => modo !== 'nuvem' || !!mem.estoqueTodos || !!(mem.estoqueVisto && mem.estoqueVisto.has(idEstoqueRel(nome))) || !!estoqueRel(nome);
+  // ----- Contagem diária às cegas: antes de usar o app, o responsável do estoque conta alguns itens sorteados do dia -----
+  const CONTAGEM_PADRAO = { ativo: true, grupos: [{ nome: 'Porções', busca: 'porc', n: 3 }, { nome: 'Bebidas', busca: 'bebida', n: 2 }] };
+  const cfgContagem = () => Object.assign({}, CONTAGEM_PADRAO, mem.config.contagemDiaria || {});
+  function sorteio(seed) { let h = 2166136261; for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; }; }
+  // itens do dia: sorteados pela loja + dia (os mesmos em qualquer aparelho), só de itens que a loja controla
+  function itensContagemDia(loja, dia) {
+    const doc = estoqueRel(loja); if (!doc) return [];
+    const d = dia || diaKey(new Date()), rnd = sorteio(norm(loja) + '|' + d), out = [];
+    cfgContagem().grupos.forEach((g) => {
+      const b = norm(g.busca || g.nome);
+      const cand = (doc.itens || []).filter((i) => i.controla !== false && norm(i.grupo).includes(b)).sort((x, y) => String(x.id).localeCompare(String(y.id)));
+      for (let k = 0; k < g.n && cand.length; k++) { const it = cand.splice(Math.floor(rnd() * cand.length), 1)[0]; out.push({ id: it.id, nome: it.nome, unidade: it.unidade || '', grupo: g.nome }); }
+    });
+    return out;
+  }
+  const contagemDoDia = (loja, dia) => { const doc = estoqueRel(loja); return (doc && doc.contagensDia && doc.contagensDia[dia || diaKey(new Date())]) || null; };
+  // registra a contagem: guarda sistema × contado, ajusta o saldo para o contado (vale como contagem do item)
+  function registrarContagemDiaria(loja, contados) {
+    const doc = docEstoque(loja), dia = diaKey(new Date()), agora = new Date().toISOString(), por = perfil ? perfil.nome : '';
+    const itens = itensContagemDia(loja, dia).map((x) => {
+      const it = (doc.itens || []).find((i) => i.id === x.id); if (!it) return null;
+      const sistema = Math.round((Number(it.atual) || 0) * 1000) / 1000, contado = Math.round(Number(contados[x.id]) * 1000) / 1000;
+      const dif = Math.round((contado - sistema) * 1000) / 1000;
+      it.atual = contado; it.contadoEm = agora; it.contadoPor = por;
+      if (dif) registrarMov(doc, it, 'ajuste', dif, 'Contagem diária', '');
+      return { id: it.id, nome: it.nome, grupo: x.grupo, unidade: it.unidade || '', sistema, contado, dif, custo: Number(it.custo) || 0 };
+    }).filter(Boolean);
+    doc.contagensDia = doc.contagensDia || {};
+    doc.contagensDia[dia] = { por, em: agora, itens };
+    const lim = diaKey(addDias(new Date(), -90)); Object.keys(doc.contagensDia).forEach((k) => { if (k < lim) delete doc.contagensDia[k]; });
+    salvarEstoqueRel(loja, doc);
+    return doc.contagensDia[dia];
+  }
   const idItemEst = (nome) => norm(nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
   function salvarEstoqueRel(nome, doc) {
     const id = idEstoqueRel(nome);
@@ -1849,7 +1883,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return {
+  return { estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
@@ -2909,7 +2943,7 @@ const BtPrinter = (() => {
     const r = rota();
     if (r.nome === 'nova' && !r.q.get('manter')) rascunho = null;
     if (r.nome === 'produto') formProd = null;
-    const v = VIEWS[r.nome] || VIEWS.inicio;
+    const v = travaContagem() || VIEWS[r.nome] || VIEWS.inicio;
     const out = v(r);
     acoes = out.acoes || {};
     const comNav = !out.semNav;
@@ -2924,14 +2958,84 @@ const BtPrinter = (() => {
     const ativo = document.activeElement && document.activeElement.id;
     const sel = ativo && document.activeElement.selectionStart;
     const r = rota();
-    const out = (VIEWS[r.nome] || VIEWS.inicio)(r);
+    const trava = travaContagem(), out = (trava || VIEWS[r.nome] || VIEWS.inicio)(r);
     acoes = out.acoes || {};
+    if (!!trava !== !!ui.travado) { ui.travado = !!trava; $('#nav').innerHTML = out.semNav ? '' : navHtml(out.aba || r.nome); root().className = 'app' + (out.semNav ? ' sem-nav' : ''); }
     root().innerHTML = avisoHtml() + (out.semNav ? '' : lojaBarHtml()) + out.html;
     if (out.depois) out.depois();
     window.scrollTo(0, y);
     if (ativo) { const el = document.getElementById(ativo); if (el) { el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (e) {} } }
   }
   // Multiloja: faixa no topo com a loja em uso. Dono/administrador troca de loja; responsável só vê a dele.
+  // ===== Contagem diária às cegas: o responsável do estoque (nome com "estoque") conta 3 porções e 2 bebidas sorteadas;
+  // até isso acontecer, o app fica travado para os outros responsáveis da loja. Administradores não travam. =====
+  function travaContagem() {
+    if (S.ehAdmin || S.modo !== 'nuvem' || !S.perfil) return null;
+    if (!S.cfgContagem().ativo) return null;
+    const loja = S.minhaLoja();
+    if (!S.estoqueCarregado(loja)) return () => ({ html: TELA_ABERTURA, semNav: true });
+    if (S.contagemDoDia(loja)) return null;
+    if (!S.itensContagemDia(loja).length) return null;
+    return /estoque/.test(S.norm(S.perfil.nome || '')) ? viewContagemDia : viewTravadoContagem;
+  }
+  function viewContagemDia() {
+    const loja = S.minhaLoja(), itens = S.itensContagemDia(loja);
+    ui.cdVal = ui.cdVal || {};
+    let html = lojaBarHtml() + '<div class="sec" style="padding-top:18px"><div style="text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center">' + (window.EMBLEMA_MATUTA ? '<img src="' + window.EMBLEMA_MATUTA + '" alt="" style="width:64px;height:64px">' : '') +
+      '<h1 style="margin:0;font-size:22px">Contagem do dia</h1><p class="dica" style="margin:0">' + esc(loja) + ' · ' + S.fmtData(new Date()) + '</p></div>' +
+      '<p style="margin:6px 0 0">Antes de começar, conte estes <b>' + itens.length + ' itens</b> e digite quanto tem de cada um. Depois disso o app libera para a equipe.</p>';
+    let g = null;
+    itens.forEach((it) => {
+      if (it.grupo !== g) { g = it.grupo; html += '<div class="dica" style="margin:10px 0 0;font-weight:700">' + esc(g) + '</div>'; }
+      html += '<label class="card linha" style="padding:10px 10px 10px 14px"><span class="tx"><span class="t1">' + esc(it.nome) + '</span><span class="t2">em ' + esc(String(it.unidade || 'un').toLowerCase()) + '</span></span>' +
+        '<input class="inp" data-cd="' + esc(it.id) + '" inputmode="decimal" autocomplete="off" placeholder="Qtd" value="' + esc(ui.cdVal[it.id] != null ? ui.cdVal[it.id] : '') + '" style="width:96px;height:46px;text-align:center;font-size:18px;font-weight:700" aria-label="Quantidade de ' + esc(it.nome) + '"></label>';
+    });
+    html += '<button class="btn" data-a="cdSalvar">Confirmar contagem</button><button class="lnk" data-a="sair" style="align-self:center">Sair da conta</button></div>';
+    return { html, semNav: true, acoes: {
+      input: (el) => { if (el.dataset.cd) ui.cdVal[el.dataset.cd] = el.value; },
+      sair: () => modal('<h3>Sair da conta?</h3><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal }),
+      cdSalvar: () => {
+        const vals = {}, falta = [];
+        itens.forEach((it) => { const v = String(ui.cdVal[it.id] == null ? '' : ui.cdVal[it.id]).trim().replace(',', '.'); if (v === '' || isNaN(Number(v)) || Number(v) < 0) falta.push(it.nome); else vals[it.id] = Number(v); });
+        if (falta.length) { toast('Falta contar: ' + falta.join(', ')); return; }
+        modal('<h3>Confirmar a contagem?</h3><p>' + itens.map((it) => esc(it.nome) + ': <b>' + S.fmtNum(vals[it.id]) + ' ' + esc(String(it.unidade || 'un').toLowerCase()) + '</b>').join('<br>') + '</p><p class="dica">Depois de confirmar não dá para mudar.</p><button class="btn" data-m="sim">Confirmar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+          nao: fecharModal,
+          sim: () => { S.registrarContagemDiaria(loja, vals); ui.cdVal = {}; fecharModal(); toast('Contagem registrada. Bom trabalho!'); render(); }
+        });
+      }
+    } };
+  }
+  function viewTravadoContagem() {
+    const loja = S.minhaLoja();
+    return { html: lojaBarHtml() + '<div class="sec" style="padding-top:40px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center">' + (window.EMBLEMA_MATUTA ? '<img src="' + window.EMBLEMA_MATUTA + '" alt="" style="width:72px;height:72px">' : '') +
+      '<h1 style="margin:0;font-size:22px">Aguardando a contagem do dia</h1><p style="margin:0">O app de <b>' + esc(loja) + '</b> libera depois que o <b>responsável do estoque</b> fizer a contagem de hoje.</p>' +
+      '<p class="dica" style="margin:0">Assim que a contagem for feita, esta tela libera sozinha.</p><button class="btn sec2" data-a="cdRecarregar" style="max-width:280px">Verificar de novo</button><button class="lnk" data-a="sair">Sair da conta</button></div>', semNav: true, acoes: {
+      cdRecarregar: () => render(),
+      sair: () => modal('<h3>Sair da conta?</h3><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal })
+    } };
+  }
+  // relatório do admin: contagens diárias de cada loja (sistema × contado)
+  VIEWS.contagens = () => {
+    if (!S.ehAdmin) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
+    const lojas = S.lojas().map((l) => l.nome).filter((n) => S.estoqueRel(n));
+    if (!ui.cdLoja || !lojas.includes(ui.cdLoja)) ui.cdLoja = lojas.includes(S.minhaLoja()) ? S.minhaLoja() : lojas[0] || '';
+    const doc = S.estoqueRel(ui.cdLoja), cs = Object.entries((doc && doc.contagensDia) || {}).sort((a, b) => b[0].localeCompare(a[0]));
+    const hoje = S.diaKey(new Date()), feitaHoje = !!S.contagemDoDia(ui.cdLoja);
+    let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Contagem do dia</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0">Todo dia o responsável do estoque de cada loja (usuário com <b>"estoque"</b> no nome) conta às cegas 3 porções e 2 bebidas sorteadas, antes de a loja usar o app. O saldo é ajustado para o contado.</p>' +
+      '<div class="chips">' + lojas.map((n) => '<button class="chip" data-a="cdL" data-v="' + esc(n) + '" aria-pressed="' + (n === ui.cdLoja) + '">' + esc(n) + (S.contagemDoDia(n) ? ' ✓' : '') + '</button>').join('') + '</div>' +
+      (!feitaHoje && ui.cdLoja ? '<div class="aviso warn">Hoje ainda não foi feita em ' + esc(ui.cdLoja) + '. Itens sorteados: ' + esc(S.itensContagemDia(ui.cdLoja).map((x) => x.nome).join(', ') || '—') + '.</div>' : '');
+    cs.forEach(([dia, c]) => {
+      const difs = c.itens.filter((x) => x.dif), val = c.itens.reduce((a, x) => a + (x.dif || 0) * (x.custo || 0), 0);
+      html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:4px"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + S.fmtData(S.deKey(dia)) + (dia === hoje ? ' · hoje' : '') + '</b><span class="dica" style="margin:0">' + esc(c.por || '') + ' · ' + S.fmtHora(new Date(c.em)) + '</span></div>' +
+        c.itens.map((x) => '<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>' + esc(x.nome) + '</span><span style="white-space:nowrap">sistema ' + S.fmtNum(x.sistema) + ' · contou <b>' + S.fmtNum(x.contado) + '</b>' +
+          (x.dif ? ' · <b style="color:' + (x.dif < 0 ? '#B3261E' : '#1D4ED8') + '">' + (x.dif > 0 ? '+' : '−') + S.fmtNum(Math.abs(x.dif)) + '</b>' : ' · <b style="color:var(--green)">✓</b>') + '</span></div>').join('') +
+        '<span class="dica" style="margin:0">' + (difs.length ? plural(difs.length, 'item com diferença', 'itens com diferença') + (val ? ' · ' + (val < 0 ? '−' : '+') + 'R$ ' + Math.abs(val).toFixed(2).replace('.', ',') : '') : 'Tudo bateu') + '</span></div>';
+    });
+    if (!cs.length) html += '<div class="vazio">Nenhuma contagem ainda nesta loja.</div>';
+    html += '</div>';
+    return { html, semNav: true, acoes: { cdL: (b) => { ui.cdLoja = b.dataset.v; atualizar(); } } };
+  };
   function lojaBarHtml() {
     const ls = S.lojas(); if (ls.length < 2) return '';
     const atual = S.minhaLoja();
@@ -4843,6 +4947,7 @@ const BtPrinter = (() => {
       '<a class="btn sec2" href="#/inventario">' + (doc && doc.inventario && doc.inventario.base === 'produtos' ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + S.produtos().length + ' contados' : 'Inventário') + '</a>' +
       (() => { const n = prodPendentes().length; return '<a class="btn sec2" href="#/estoque/producao">Conferir produção' + (n ? ' · <b style="color:var(--warn)">' + n + ' pendente' + (n > 1 ? 's' : '') + '</b>' : '') + '</a>'; })() +
       '<a class="btn sec2" href="#/estoque/dia">' + I.pdf + 'Estoque de um dia (abertura ou fechamento)</a>' +
+      (S.ehAdmin && S.cfgContagem().ativo ? '<a class="btn sec2" href="#/contagens">Contagem do dia' + (S.contagemDoDia(loja) ? ' · <b style="color:var(--green)">feita ✓</b>' : ' · <b style="color:var(--warn)">pendente</b>') + '</a>' : '') +
       '<a class="btn sec2" href="#/estoque/movs">Movimentações feitas no app' + (manuais ? ' · ' + manuais + ' hoje' : '') + '</a>' +
       '<label class="btn sec2" style="cursor:pointer">' + I.share + 'Importar relatório da Saipos<input type="file" id="est-arq" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
       '<p class="dica" style="margin:0">Na Saipos: <b>Estoque › Movimentação de estoque</b>, escolha o período, <b>Todos</b> os ingredientes e motivos, e exporte em Excel. Importe sempre de onde parou — movimentos já importados são ignorados.</p>' +
@@ -7453,6 +7558,13 @@ const BtPrinter = (() => {
   }
 
   // ---------- lojas (nome, CNPJ, matriz, quantos ativos) ----------
+  function contagemAjustesHtml() {
+    if (!S.ehAdmin || S.modo !== 'nuvem') return '';
+    const c = S.cfgContagem();
+    return '<h2 style="margin:14px 0 0;font-size:17px">Contagem do dia</h2><p class="dica" style="margin:0">Antes de a loja usar o app, o responsável do estoque (usuário com <b>"estoque"</b> no nome) conta às cegas ' + c.grupos.map((g) => g.n + ' ' + g.nome.toLowerCase()).join(' e ') + ' sorteados. Até lá, o app fica travado para os outros responsáveis. Administradores não travam.</p>' +
+      '<label class="card linha" style="padding:10px 14px"><span class="tx"><span class="t1">Exigir a contagem do dia</span></span><input type="checkbox" data-a="cdAtivo"' + (c.ativo ? ' checked' : '') + ' style="width:24px;height:24px;accent-color:var(--green)"></label>' +
+      '<a class="btn sec2 peq" href="#/contagens">Ver as contagens</a>';
+  }
   function lojasHtml() {
     const ls = S.lojas(), us = S.usuarios().filter((u) => u.ativo !== false);
     const ativos = (n) => us.filter((u) => S.norm(u.loja || S.matriz().nome) === S.norm(n)).length;
@@ -7475,7 +7587,8 @@ const BtPrinter = (() => {
       if (!r.ok) { toast(r.erro); return; }
       toast(i < 0 ? 'Loja adicionada.' : 'Loja salva.'); atualizar();
     },
-    matriz: (b) => { S.tornarMatriz(Number(b.dataset.i)); toast('Matriz alterada.'); atualizar(); }
+    matriz: (b) => { S.tornarMatriz(Number(b.dataset.i)); toast('Matriz alterada.'); atualizar(); },
+    cdAtivo: (el) => { S.config().contagemDiaria = Object.assign({}, S.config().contagemDiaria || {}, { ativo: el.checked }); S.salvarConfig(); toast(el.checked ? 'Contagem do dia ligada.' : 'Contagem do dia desligada.'); }
   };
 
   // ---------- relatório diário por e-mail ----------
@@ -7598,7 +7711,7 @@ const BtPrinter = (() => {
       '<li>Volte aqui e confirme quantas saíram: só então a produção entra no relatório.</li></ol></details>' +
       '<h2 style="margin:14px 0 0;font-size:17px">Temperaturas na etiqueta</h2>' +
       ['r', 'c', 'a'].map((k) => '<div class="campo"><label class="lbl" for="a-t' + k + '">' + S.CONS[k].nome + '</label><input id="a-t' + k + '" class="inp" value="' + esc(a.temp[k]) + '" maxlength="30"></div>').join('') +
-      atualizacaoHtml() + contaHtml() + gruposEtiquetaHtml() + emailHtml() + avisoPedidosHtml() + lojasHtml() + nfeAjustesHtml() + saiposHtml() +
+      atualizacaoHtml() + contaHtml() + gruposEtiquetaHtml() + emailHtml() + avisoPedidosHtml() + lojasHtml() + contagemAjustesHtml() + nfeAjustesHtml() + saiposHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Dados e cópia de segurança</h2><p class="dica" style="margin:0">' + ondeDados + ' Último backup: <b>' + bk + '</b>.</p>' +
       '<div class="campo"><span class="lbl">Lembrete para salvar o backup fora do celular</span><div class="seg" style="grid-template-columns:repeat(3,1fr)" role="group" aria-label="Lembrete de backup">' +
       [['diario', 'Todo dia'], ['semanal', 'Toda semana'], ['off', 'Desligado']].map(([k, t]) => '<button data-a="lembrete" data-v="' + k + '" aria-pressed="' + ((a.lembreteBackup || 'semanal') === k) + '">' + t + '</button>').join('') + '</div>' +
