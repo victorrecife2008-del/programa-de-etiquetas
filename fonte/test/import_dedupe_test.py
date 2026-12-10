@@ -33,6 +33,11 @@ async def main():
         check(r['b'] == [1, 0], 'relatório de NF do mesmo dia, com horário anterior, também entra')
         check(r['c'] == [0, 4], 'importar tudo de novo não desconta duas vezes')
         check(r['saldo'] == 6 and r['linhas'] == 4 and r['hist'] == 6, f'saldo, linhas guardadas e histórico do dia certos')
+        u = await pg.evaluate("""(async () => { const L = 'Boa Viagem', it = Store.estoqueRel(L).itens.find(i => i.nome === 'QUEIJO X'); const doc = JSON.parse(JSON.stringify(Store.estoqueRel(L))); 
+          Store.padronizarUnidade(it.id, 'KG'); await new Promise((ok) => setTimeout(ok, 300));
+          Store.importarMovimentos(L, [{ em: new Date(2026, 11, 8, 20).toISOString(), nome: 'QUEIJO X', grupo: 'OUTRO GRUPO', motivo: 'Saída de venda', qtd: -1, unidade: 'UN', ident: 'P77' }], {});
+          await new Promise((ok) => setTimeout(ok, 300)); const j = Store.estoqueRel(L).itens.find(i => i.nome === 'QUEIJO X'); return [j.unidade, j.grupo !== 'OUTRO GRUPO', j.atual]; })()""")
+        check(u[0] == 'KG' and u[2] == 5, f'a Saipos não troca a unidade nem o grupo do nosso sistema: {u}')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

@@ -608,9 +608,9 @@ const Store = (() => {
       if (it.contadoEm && m.em <= it.contadoEm) { puladas++; return; } // já está dentro da contagem
       hd.i[id] = Math.round(((hd.i[id] || 0) + m.qtd) * 10000) / 10000; // histórico por dia (estoque de um dia que já passou)
       it.atual = Math.round((Number(it.atual) + m.qtd) * 10000) / 10000;
-      const proprio = id === idItemEst(m.nome);
-      if (m.grupo && proprio) it.grupo = m.grupo;
-      if (m.unidade && proprio) it.unidade = m.unidade;
+      // a unidade e o grupo são os do nosso sistema: a Saipos só preenche quando o item ainda não tem
+      if (m.grupo && !it.grupo) it.grupo = m.grupo;
+      if (m.unidade && !it.unidade) it.unidade = m.unidade;
       if (m.custo) it.custo = Math.abs(m.custo);
       if (/venda/i.test(m.motivo) && m.qtd < 0) vendas[id] = (vendas[id] || 0) - m.qtd;
       novas++;
