@@ -784,6 +784,29 @@ const Store = (() => {
     doc.vinculos = doc.vinculos || {}; if (itemId !== idItemEst(nome)) doc.vinculos[norm(nome)] = itemId;
     salvarEstoqueRel(loja, doc); return mv;
   }
+  // itens com a mesma identificação em várias lojas, mas unidade diferente (ex.: KG numa, UN na outra)
+  function diferencasUnidade() {
+    const por = new Map(), ls = lojas().map((l) => l.nome).filter((n) => estoqueRel(n)), mz = (matriz() || {}).nome;
+    ls.forEach((loja) => (estoqueRel(loja).itens || []).forEach((i) => { if (i.controla === false) return; const u = unEst(i.unidade) || ''; let x = por.get(i.id); if (!x) por.set(i.id, x = { id: i.id, nome: i.nome, grupo: i.grupo || '', lojas: {} }); x.lojas[loja] = { un: u, atual: Number(i.atual) || 0 }; }));
+    return Array.from(por.values()).filter((x) => new Set(Object.values(x.lojas).map((v) => v.un).filter(Boolean)).size > 1).map((x) => {
+      const cont = {}; Object.values(x.lojas).forEach((v) => { if (v.un) cont[v.un] = (cont[v.un] || 0) + 1; });
+      const padrao = (mz && x.lojas[mz] && x.lojas[mz].un) || Object.entries(cont).sort((a, b) => b[1] - a[1])[0][0];
+      return Object.assign(x, { padrao, unidades: Object.keys(cont) });
+    }).sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  }
+  // deixa o item com a mesma unidade em todas as lojas (o saldo não muda; fator opcional converte o saldo das lojas que estavam diferentes)
+  function padronizarUnidade(id, un, fatores) {
+    const U = unEst(un); let n = 0;
+    lojas().map((l) => l.nome).filter((l) => estoqueRel(l)).forEach((loja) => {
+      const atual = estoqueRel(loja), it0 = (atual.itens || []).find((i) => i.id === id); if (!it0 || unEst(it0.unidade) === U) return;
+      const doc = docEstoque(loja), it = doc.itens.find((i) => i.id === id), de = unEst(it.unidade), f = fatores && Number(fatores[de]) > 0 ? Number(fatores[de]) : 1;
+      it.unidade = U;
+      if (f !== 1) { const antes = Number(it.atual) || 0, novo = r4(antes * f); it.atual = novo; registrarMov(doc, it, 'ajuste', r4(novo - antes), 'Unidade padronizada ' + de + ' → ' + U + ' (×' + String(f).replace('.', ',') + ')', ''); if (Number(it.custo) > 0) it.custo = Math.round(Number(it.custo) / f * 10000) / 10000; }
+      else registrarMov(doc, it, 'ajuste', 0, 'Unidade padronizada ' + de + ' → ' + U, '');
+      salvarEstoqueRel(loja, doc); n++;
+    });
+    return n;
+  }
   // junta um item criado sem querer com o item certo: passa o saldo e deixa o criado sem controle
   function juntarItens(loja, deId, paraId) {
     const doc = docEstoque(loja), de = doc.itens.find((i) => i.id === deId), para = doc.itens.find((i) => i.id === paraId); if (!de || !para || de === para) return false;
@@ -1452,7 +1475,7 @@ const Store = (() => {
   return { estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

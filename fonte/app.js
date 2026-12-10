@@ -261,6 +261,39 @@
     } };
   }
   // relatório do admin: contagens diárias de cada loja (sistema × contado)
+  // ===== Unidades iguais em todas as lojas =====
+  VIEWS['unidades-lojas'] = () => {
+    if (!S.ehAdmin) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
+    const ds = S.diferencasUnidade(), mz = (S.matriz() || {}).nome;
+    ui.unEsc = ui.unEsc || {};
+    let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Unidades entre as lojas</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0">Itens que estão com <b>unidade diferente</b> de uma loja para outra (ex.: KG numa, UN na outra). Assim a transferência não acha o item. Escolha a unidade certa e o app deixa igual em todas as lojas.</p>';
+    if (!ds.length) html += '<div class="vazio">Tudo igual: todos os itens têm a mesma unidade em todas as lojas.</div>';
+    else html += '<button class="btn" data-a="unTodos">Padronizar todos pela ' + (mz ? esc(mz) : 'unidade mais usada') + ' (' + ds.length + ')</button><p class="dica" style="margin:0">O saldo não muda, só a unidade. Se precisar converter (ex.: 1 KG = 10 UN), faça item por item.</p>';
+    ds.forEach((d, i) => {
+      const esc0 = ui.unEsc[d.id] || d.padrao;
+      html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:6px"><div><b>' + esc(d.nome) + '</b> <span class="dica">' + esc(d.grupo || '') + '</span></div>' +
+        '<div style="font-size:13px">' + Object.entries(d.lojas).map(([l, v]) => esc(l) + ': <b style="color:' + (v.un === esc0 ? 'var(--green)' : '#B3261E') + '">' + esc(v.un || '—') + '</b> (' + S.fmtNum(v.atual) + ')').join(' · ') + '</div>' +
+        '<div class="chips">' + d.unidades.map((u) => '<button class="chip" data-a="unEsc" data-id="' + esc(d.id) + '" data-v="' + esc(u) + '" aria-pressed="' + (u === esc0) + '">' + esc(u) + (u === d.padrao && mz && d.lojas[mz] && d.lojas[mz].un === u ? ' · matriz' : '') + '</button>').join('') + '</div>' +
+        '<div class="grid2"><button class="btn peq" data-a="unAplicar" data-i="' + i + '">Deixar tudo em ' + esc(esc0) + '</button><button class="btn sec2 peq" data-a="unConv" data-i="' + i + '">Converter saldo…</button></div></div>';
+    });
+    html += '</div>';
+    return { html, semNav: true, acoes: {
+      unEsc: (b) => { ui.unEsc[b.dataset.id] = b.dataset.v; atualizar(); },
+      unAplicar: (b) => { const d = ds[Number(b.dataset.i)], u = ui.unEsc[d.id] || d.padrao; const n = S.padronizarUnidade(d.id, u); toast(d.nome + ': ' + u + ' em ' + plural(n, 'loja ajustada', 'lojas ajustadas') + '.'); atualizar(); },
+      unConv: (b) => {
+        const d = ds[Number(b.dataset.i)], u = ui.unEsc[d.id] || d.padrao, outras = d.unidades.filter((x) => x !== u);
+        modal('<h3>Converter ' + esc(d.nome) + '</h3><p class="dica" style="margin:0">Quanto vale 1 unidade antiga em ' + esc(u) + '? O saldo das lojas que estão diferentes é multiplicado por esse número.</p>' +
+          outras.map((o) => '<div class="campo"><label class="lbl">1 ' + esc(o) + ' = quantos ' + esc(u) + '?</label><input class="inp" data-fat="' + esc(o) + '" inputmode="decimal" value="1"></div>').join('') +
+          '<button class="btn" data-m="ok">Converter e padronizar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          nao: fecharModal,
+          ok: (bb, m) => { const f = {}; m.querySelectorAll('[data-fat]').forEach((el) => { f[el.dataset.fat] = Number(String(el.value).replace(',', '.')) || 1; }); fecharModal(); const n = S.padronizarUnidade(d.id, u, f); toast(d.nome + ': convertido em ' + plural(n, 'loja', 'lojas') + '.'); atualizar(); }
+        });
+      },
+      unTodos: () => modal('<h3>Padronizar ' + plural(ds.length, 'item', 'itens') + '?</h3><p>Cada item fica com a unidade ' + (mz ? 'de ' + esc(mz) : 'mais usada') + ' em todas as lojas (ou a que você escolheu na lista). O saldo não muda.</p><button class="btn" data-m="sim">Padronizar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        nao: fecharModal, sim: () => { fecharModal(); let n = 0; ds.forEach((d) => { n += S.padronizarUnidade(d.id, ui.unEsc[d.id] || d.padrao); }); toast('Pronto: ' + plural(n, 'ajuste', 'ajustes') + '.'); atualizar(); } })
+    } };
+  };
   VIEWS.contagens = () => {
     if (!S.ehAdmin) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
     const lojas = S.lojas().map((l) => l.nome).filter((n) => S.estoqueRel(n));
@@ -2256,6 +2289,7 @@
       '<a class="btn sec2" href="#/inventario">' + (doc && doc.inventario && doc.inventario.base === 'produtos' ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + S.produtos().length + ' contados' : 'Inventário') + '</a>' +
       (() => { const n = prodPendentes().length; return '<a class="btn sec2" href="#/estoque/producao">Conferir produção' + (n ? ' · <b style="color:var(--warn)">' + n + ' pendente' + (n > 1 ? 's' : '') + '</b>' : '') + '</a>'; })() +
       '<a class="btn sec2" href="#/estoque/dia">' + I.pdf + 'Estoque de um dia (abertura ou fechamento)</a>' +
+      (S.ehAdmin ? (() => { const n = S.diferencasUnidade().length; return n ? '<a class="btn sec2" href="#/unidades-lojas"><b style="color:var(--warn)">⚠ ' + plural(n, 'item com unidade diferente', 'itens com unidade diferente') + '</b>&nbsp;entre as lojas</a>' : ''; })() : '') +
       (S.ehAdmin && S.cfgContagem().ativo ? '<a class="btn sec2" href="#/contagens">Contagem do dia' + (S.contagemDoDia(loja) ? ' · <b style="color:var(--green)">feita ✓</b>' : ' · <b style="color:var(--warn)">pendente</b>') + '</a>' : '') +
       '<a class="btn sec2" href="#/estoque/movs">Movimentações feitas no app' + (manuais ? ' · ' + manuais + ' hoje' : '') + '</a>' +
       '<label class="btn sec2" style="cursor:pointer">' + I.share + 'Importar relatório da Saipos<input type="file" id="est-arq" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
