@@ -2630,7 +2630,7 @@
     [/calabresa|linguica|salame|pepperoni/, '16010000'], [/presunto/, '16024100'], [/peito de peru|\bperu\b/, '16023100'], [/bacon/, '02101200'],
     [/frango|galinha/, '16023220'], [/carne de sol|carne seca|charque|jerked/, '02102000'], [/lombo/, '16024900'],
     [/atum/, '16041410'], [/sardinha/, '16041310'], [/anchova|alici/, '16041600'],
-    [/ketchup/, '21032010'], [/molho de tomate|molho pizza|molho de pizza|molho/, '21032090'], [/tomate pelado|pelati/, '20021000'], [/polpa de tomate|extrato de tomate|passata/, '20029090'],
+    [/ketchup/, '21032010'], [/molho de tomate|molho pizza|molho de pizza|molho/, '21032090'], [/tomate pelado|pelati/, '20021000'], [/polpa de tomate|extrato de tomate|passata/, '20029000'],
     [/milho/, '20058000'], [/ervilha/, '20054000'], [/palmito/, '20089100'], [/azeitona/, '20057000'], [/champignon|cogumelo/, '20031000'], [/alcaparra/, '20019000'], [/picles|pepino em conserva/, '20011000'],
     [/oregano/, '12119090'], [/canela/, '09062000'], [/pimenta do reino/, '09041200'], [/paprica|colorau/, '09042200'], [/cominho/, '09093200'],
     [/farinha de trigo|\btrigo\b/, '11010010'], [/fuba|farinha de milho/, '11022000'], [/acucar/, '17019900'], [/\bsal\b/, '25010020'], [/fermento biologico|fermento seco|levedura/, '21021090'], [/fermento quimico|fermento em po/, '21023000'],
@@ -2638,8 +2638,8 @@
     [/chocolate|nutella|creme de avela|ganache|granulado/, '18069000'], [/doce de leite/, '19019090'], [/goiabada/, '20079990'],
     [/tomate/, '07020000'], [/cebola/, '07031019'], [/\balho\b/, '07032090'], [/pimentao/, '07096000'], [/banana/, '08039000'], [/batata/, '07019000'], [/limao/, '08055000'], [/rucula|alface|manjericao/, '07099990'],
     [/refrigerante|coca|guarana|fanta|sprite/, '22021000'], [/agua mineral|agua com gas|agua sem gas/, '22011000'], [/cerveja/, '22030000'],
-    [/caixa de pizza|caixa da pizza|caixa pizza|caixa de papelao|caixa da matuta|caixa da cidade/, '48191000'], [/massa de pizza|disco de pizza|massa pizza|massa crua/, '19012000'], [/guardanapo/, '48183000'], [/copo descartavel|copo plastico/, '39241000'], [/sacola|saco de lixo|saco plastico/, '39232190'],
-    [/papel aluminio|aluminio/, '76071990'], [/luva/, '40151900'], [/touca/, '65050090'], [/detergente/, '34025000'], [/agua sanitaria|hipoclorito|cloro/, '28289011'], [/\bgas\b|glp/, '27111910'], [/gergelim/, '12074090'], [/\balcool\b/, '22072019']
+    [/caixa de pizza|caixa da pizza|caixa pizza|caixa de papelao|caixa da matuta|caixa da cidade/, '48191000'], [/massa de pizza|disco de pizza|massa pizza|massa crua/, '19012090'], [/guardanapo/, '48183000'], [/copo descartavel|copo plastico/, '39241000'], [/sacola|saco de lixo|saco plastico/, '39232190'],
+    [/papel aluminio|aluminio/, '76071990'], [/luva/, '40151900'], [/touca/, '65050090'], [/detergente/, '34025000'], [/agua sanitaria|hipoclorito|cloro/, '28289011'], [/\bgas\b|glp/, '27111910'], [/gergelim/, '12074090'], [/\balcool\b/, '22072019'], [/bobina|saco de porcionamento/, '39232190'], [/bombril|la de aco|palha de aco/, '73231000'], [/esponja/, '39249000'], [/caldo de/, '21041011'], [/camarao/, '03061790'], [/cereja/, '20086010'], [/heineken|corona|budweiser|stella|long neck/, '22030000'], [/creme de goiaba/, '20079990'], [/fermento saf/, '21021090'], [/file mignon|alcatra|picanha|contra file|patinho/, '02013000'], [/lombinho|lombo defumado/, '02101900'], [/peperone|pepperoni/, '16010000'], [/pote descartavel|pote/, '39241000'], [/sabao/, '34025000'], [/suco de uva/, '20096100'], [/tempero|fondor|sazon/, '21039021'], [/\bh2o\b/, '22021000']
   ];
   const semAcento = (t) => S.norm(t).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ');
   // ===== Pesquisa de NCM na internet (tabelasfiscais.com.br: tabela oficial, grátis, sem chave; até 30 buscas por minuto) =====
