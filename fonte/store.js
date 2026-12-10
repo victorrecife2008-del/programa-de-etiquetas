@@ -755,7 +755,7 @@ const Store = (() => {
   }
   // linhas: [{ nome, qtd, unidade }] → entradas no estoque da loja (cria o item se a loja ainda não tem)
   function entradaEstoque(loja, linhas, motivo, obs) {
-    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [];
+    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [], criados = [];
     linhas.forEach((l) => {
       if (!(Number(l.qtd) > 0) || !l.nome) return;
       const mo = l.modelo; // transferência: o item tem de ser o mesmo da loja de origem (nome, unidade e grupo)
@@ -765,14 +765,33 @@ const Store = (() => {
         const nome = mo ? mo.nome : l.nome, id = idItemEst(nome);
         if (doc.itens.some((i) => i.id === id)) { faltaram.push(l.nome + (mo ? ' (aqui está com outra unidade)' : '')); return; } // existe com outra unidade
         it = { id, nome: String(nome).trim().toUpperCase(), grupo: (mo ? mo.grupo : l.grupo) || '', unidade: unEst(mo ? mo.unidade : l.unidade) || 'UN', atual: 0, minimo: 0, custo: mo ? Number(mo.custo) || 0 : 0, controla: true, contadoEm: new Date().toISOString() };
-        doc.itens.push(it);
+        doc.itens.push(it); criados.push({ id: it.id, nome: it.nome, qtd: Number(l.qtd), de: l.nome });
       } else if (mo) { if (!it.grupo && mo.grupo) it.grupo = mo.grupo; if (!(Number(it.custo) > 0) && mo.custo) it.custo = mo.custo; }
       it.atual = r4((Number(it.atual) || 0) + Number(l.qtd));
       movs.push(registrarMov(doc, it, 'entrada', Number(l.qtd), motivo, obs)); feitos.push(it.nome);
     });
     doc.itens.sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     if (movs.length) salvarEstoqueRel(loja, doc);
-    return { movs, feitos, faltaram };
+    return { movs, feitos, faltaram, criados };
+  }
+  // corrige uma pendência de transferência: lança a quantidade no item escolhido (entrada ou saída) e guarda o vínculo
+  function lancarPendencia(loja, tipo, nome, itemId, qtd, motivo, obs) {
+    if (!estoqueRel(loja)) return null;
+    const doc = docEstoque(loja), it = doc.itens.find((i) => i.id === itemId); if (!it || !(qtd > 0)) return null;
+    const q = tipo === 'saida' ? -qtd : qtd;
+    it.atual = r4((Number(it.atual) || 0) + q);
+    const mv = registrarMov(doc, it, tipo === 'saida' ? 'saida' : 'entrada', q, motivo, obs);
+    doc.vinculos = doc.vinculos || {}; if (itemId !== idItemEst(nome)) doc.vinculos[norm(nome)] = itemId;
+    salvarEstoqueRel(loja, doc); return mv;
+  }
+  // junta um item criado sem querer com o item certo: passa o saldo e deixa o criado sem controle
+  function juntarItens(loja, deId, paraId) {
+    const doc = docEstoque(loja), de = doc.itens.find((i) => i.id === deId), para = doc.itens.find((i) => i.id === paraId); if (!de || !para || de === para) return false;
+    const q = r4(Number(de.atual) || 0);
+    if (q) { de.atual = 0; registrarMov(doc, de, 'ajuste', -q, 'Juntado com ' + para.nome, ''); para.atual = r4((Number(para.atual) || 0) + q); registrarMov(doc, para, 'ajuste', q, 'Juntado de ' + de.nome, ''); }
+    de.controla = false; de.juntadoEm = para.id;
+    doc.vinculos = doc.vinculos || {}; doc.vinculos[norm(de.nome)] = para.id;
+    salvarEstoqueRel(loja, doc); return true;
   }
   // desfaz várias movimentações de uma vez (ex.: requisição reaberta ou excluída)
   function estornarLote(loja, ids, motivo) {
@@ -1433,7 +1452,7 @@ const Store = (() => {
   return { estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '7aa2cfcafd'; window.__VERSAO_EM = '2026-12-09T16:43:56Z';
+window.__VERSAO = '771f53104a'; window.__VERSAO_EM = '2026-12-10T13:57:05Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1208,7 +1208,7 @@ const Store = (() => {
   }
   // linhas: [{ nome, qtd, unidade }] → entradas no estoque da loja (cria o item se a loja ainda não tem)
   function entradaEstoque(loja, linhas, motivo, obs) {
-    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [];
+    const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [], criados = [];
     linhas.forEach((l) => {
       if (!(Number(l.qtd) > 0) || !l.nome) return;
       const mo = l.modelo; // transferência: o item tem de ser o mesmo da loja de origem (nome, unidade e grupo)
@@ -1218,14 +1218,33 @@ const Store = (() => {
         const nome = mo ? mo.nome : l.nome, id = idItemEst(nome);
         if (doc.itens.some((i) => i.id === id)) { faltaram.push(l.nome + (mo ? ' (aqui está com outra unidade)' : '')); return; } // existe com outra unidade
         it = { id, nome: String(nome).trim().toUpperCase(), grupo: (mo ? mo.grupo : l.grupo) || '', unidade: unEst(mo ? mo.unidade : l.unidade) || 'UN', atual: 0, minimo: 0, custo: mo ? Number(mo.custo) || 0 : 0, controla: true, contadoEm: new Date().toISOString() };
-        doc.itens.push(it);
+        doc.itens.push(it); criados.push({ id: it.id, nome: it.nome, qtd: Number(l.qtd), de: l.nome });
       } else if (mo) { if (!it.grupo && mo.grupo) it.grupo = mo.grupo; if (!(Number(it.custo) > 0) && mo.custo) it.custo = mo.custo; }
       it.atual = r4((Number(it.atual) || 0) + Number(l.qtd));
       movs.push(registrarMov(doc, it, 'entrada', Number(l.qtd), motivo, obs)); feitos.push(it.nome);
     });
     doc.itens.sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     if (movs.length) salvarEstoqueRel(loja, doc);
-    return { movs, feitos, faltaram };
+    return { movs, feitos, faltaram, criados };
+  }
+  // corrige uma pendência de transferência: lança a quantidade no item escolhido (entrada ou saída) e guarda o vínculo
+  function lancarPendencia(loja, tipo, nome, itemId, qtd, motivo, obs) {
+    if (!estoqueRel(loja)) return null;
+    const doc = docEstoque(loja), it = doc.itens.find((i) => i.id === itemId); if (!it || !(qtd > 0)) return null;
+    const q = tipo === 'saida' ? -qtd : qtd;
+    it.atual = r4((Number(it.atual) || 0) + q);
+    const mv = registrarMov(doc, it, tipo === 'saida' ? 'saida' : 'entrada', q, motivo, obs);
+    doc.vinculos = doc.vinculos || {}; if (itemId !== idItemEst(nome)) doc.vinculos[norm(nome)] = itemId;
+    salvarEstoqueRel(loja, doc); return mv;
+  }
+  // junta um item criado sem querer com o item certo: passa o saldo e deixa o criado sem controle
+  function juntarItens(loja, deId, paraId) {
+    const doc = docEstoque(loja), de = doc.itens.find((i) => i.id === deId), para = doc.itens.find((i) => i.id === paraId); if (!de || !para || de === para) return false;
+    const q = r4(Number(de.atual) || 0);
+    if (q) { de.atual = 0; registrarMov(doc, de, 'ajuste', -q, 'Juntado com ' + para.nome, ''); para.atual = r4((Number(para.atual) || 0) + q); registrarMov(doc, para, 'ajuste', q, 'Juntado de ' + de.nome, ''); }
+    de.controla = false; de.juntadoEm = para.id;
+    doc.vinculos = doc.vinculos || {}; doc.vinculos[norm(de.nome)] = para.id;
+    salvarEstoqueRel(loja, doc); return true;
   }
   // desfaz várias movimentações de uma vez (ex.: requisição reaberta ou excluída)
   function estornarLote(loja, ids, motivo) {
@@ -1886,7 +1905,7 @@ const Store = (() => {
   return { estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
@@ -3491,7 +3510,7 @@ const BtPrinter = (() => {
     const linhas = t.itens.map((i) => linhaEstq(i, rc[i.chave] || 0)).concat((t.extras || []).map((i) => linhaEstq(i, i.qtd || 0))).filter((l) => l.qtd > 0)
       .map((l) => Object.assign(comVinc(t, l, 'dest'), { modelo: daOrigem[S.norm(l.nome) + '|' + S.unEst(l.unidade)] || null }));
     const r = S.entradaEstoque(t.destino, linhas, 'Transferência ' + t.numero, 'de ' + t.origem);
-    t.estq.destino = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram };
+    t.estq.destino = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram, criados: r.criados || [] };
   }
   function estqDesfazer(t, lado, mot) {
     const e = t.estq && t.estq[lado]; if (!e || !e.movs || !e.movs.length || e.desfeita) return;
@@ -4112,7 +4131,69 @@ const BtPrinter = (() => {
   }
   VIEWS.pedidos = (r) => (!r.arg ? viewListaPedidos() : r.arg === 'novo' ? viewFormPedido(null) : r.q.get('editar') ? viewFormPedido(r.arg) : viewPedido(r.arg));
 
-  VIEWS.transf = (r) => (r.arg === 'notas' ? viewNotasTransf() : r.arg ? viewTransf(r.arg) : viewListaTransf());
+  // ===== Itens de transferência que não acharam o item no estoque (não entraram ou não saíram) e itens criados novos =====
+  function pendenciasTransf() {
+    const out = [];
+    S.transferencias().filter((t) => t.estq).forEach((t) => {
+      const res = t.estq.resolvidos || {};
+      [['origem', t.origem, 'saida'], ['destino', t.destino, 'entrada']].forEach(([lado, loja, tipo]) => {
+        const e = t.estq[lado]; if (!e || e.desfeita || e.semEstoque) return;
+        (e.faltaram || []).forEach((f) => {
+          const nome = String(f).replace(/\s*\(aqui está com outra unidade\)$/, ''), k = lado + '|' + nome; if (res[k]) return;
+          const linhas = t.itens.map((i) => linhaEstq(i, lado === 'origem' ? qtdItem(i) : ((t.recebidos || {})[i.chave] || 0))).concat(lado === 'destino' ? (t.extras || []).map((i) => linhaEstq(i, i.qtd || 0)) : []);
+          const l = linhas.find((x) => x.nome === nome) || linhas.find((x) => S.norm(x.nome) === S.norm(nome)) || { nome, qtd: 0, unidade: '' };
+          out.push({ t, lado, loja, tipo, k, nome, qtd: l.qtd, unidade: l.unidade, outraUn: /outra unidade/.test(f) });
+        });
+        (e.criados || []).forEach((c) => { const k = 'novo|' + c.id; if (res[k]) return; out.push({ t, lado, loja, tipo: 'novo', k, nome: c.nome, qtd: c.qtd, unidade: '', criado: c }); });
+      });
+    });
+    return out.sort((a, b) => String(b.t.criadoEm).localeCompare(String(a.t.criadoEm)));
+  }
+  function viewPendenciasTransf() {
+    if (!S.ehAdmin) { setTimeout(() => ir('#/transf'), 0); return { html: '', semNav: true }; }
+    const ps = pendenciasTransf();
+    let html = '<header class="hdr sub"><a class="voltar" href="#/transf" aria-label="Voltar">' + I.voltar + '</a><h1>Itens não encontrados</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0">Itens de transferência que <b>não acharam</b> o item no estoque da loja (por isso não entraram ou não saíram), e itens que foram <b>criados novos</b> na loja de destino. Escolha o item certo: o app lança a quantidade nele e guarda o vínculo para as próximas.</p>';
+    if (!ps.length) html += '<div class="vazio">Nada pendente. Todos os itens das transferências acharam o item certo.</div>';
+    ps.forEach((p, i) => {
+      const doc = S.estoqueRel(p.loja), sug = doc ? sugerirParecidos(doc.itens || [], p.nome, p.criado && p.criado.id) : [];
+      html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:4px">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(p.nome) + '</b><span style="white-space:nowrap">' + (p.qtd ? S.fmtNum(p.qtd) + ' ' + esc(String(p.unidade || '').toLowerCase()) : '') + '</span></div>' +
+        '<span class="dica" style="margin:0"><a href="#/transf/' + p.t.id + '">' + esc(p.t.numero) + '</a> · ' + esc(p.t.origem) + ' → ' + esc(p.t.destino) + ' · ' + S.fmtData(new Date(p.t.criadoEm), true) + '</span>' +
+        '<span style="font-size:13px;color:' + (p.tipo === 'novo' ? '#7A4B00' : '#B3261E') + '">' + (p.tipo === 'novo' ? 'Criado como item novo em ' + esc(p.loja) + ' (entrou ' + S.fmtNum(p.qtd) + ')' : p.outraUn ? 'Em ' + esc(p.loja) + ' o item existe com outra unidade: não ' + (p.tipo === 'saida' ? 'saiu' : 'entrou') : 'Não achou em ' + esc(p.loja) + ': não ' + (p.tipo === 'saida' ? 'saiu' : 'entrou')) + '</span>' +
+        (doc ? '<select class="inp" data-pend="' + i + '" style="font-size:13px"><option value="">' + (p.tipo === 'novo' ? 'Está certo (manter o item novo)' : 'Escolha o item de ' + esc(p.loja)) + '</option>' +
+          (sug.length ? '<optgroup label="Parecidos">' + sug.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.nome) + (x.unidade ? ' · ' + esc(x.unidade) : '') + '</option>').join('') + '</optgroup>' : '') +
+          '<optgroup label="Todos">' + (doc.itens || []).filter((x) => x.controla !== false && !(p.criado && x.id === p.criado.id)).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')).map((x) => '<option value="' + esc(x.id) + '">' + esc(x.nome) + (x.unidade ? ' · ' + esc(x.unidade) : '') + '</option>').join('') + '</optgroup></select>' : '<span class="dica">' + esc(p.loja) + ' não tem estoque no sistema.</span>') +
+        '<div class="grid2">' + (p.tipo === 'novo' ? '<button class="btn peq" data-a="pendOk" data-i="' + i + '">Confirmar</button>' : '<button class="btn peq" data-a="pendOk" data-i="' + i + '">Lançar ' + (p.tipo === 'saida' ? 'saída' : 'entrada') + '</button>') +
+        '<button class="btn sec2 peq" data-a="pendIgn" data-i="' + i + '">Ignorar</button></div></div>';
+    });
+    html += '</div>';
+    const marcar = (p, v) => { const t = S.transferencia(p.t.id); if (!t) return; t.estq.resolvidos = Object.assign({}, t.estq.resolvidos || {}, { [p.k]: v }); S.salvarTransf(t); };
+    return { html, semNav: true, acoes: {
+      pendOk: (b) => {
+        const p = ps[Number(b.dataset.i)], sel = document.querySelector('[data-pend="' + b.dataset.i + '"]'), id = sel ? sel.value : '';
+        if (p.tipo === 'novo') {
+          if (id) { S.juntarItens(p.loja, p.criado.id, id); toast(p.nome + ' juntado com o item certo.'); }
+          marcar(p, { em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '', item: id || p.criado.id });
+          atualizar(); return;
+        }
+        if (!id) { toast('Escolha o item de ' + p.loja + '.'); return; }
+        pedirQtd(p.nome, 'Quanto ' + (p.tipo === 'saida' ? 'saiu de ' : 'entrou em ') + esc(p.loja) + '?', p.qtd || 0, 1, (v) => {
+          if (!(v > 0)) { toast('Quantidade inválida.'); return; }
+          S.lancarPendencia(p.loja, p.tipo, p.nome, id, v, 'Transferência ' + p.t.numero + ' (corrigida)', (p.tipo === 'saida' ? 'para ' + p.t.destino : 'de ' + p.t.origem));
+          marcar(p, { em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '', item: id, qtd: v }); toast('Lançado.'); atualizar();
+        });
+      },
+      pendIgn: (b) => { const p = ps[Number(b.dataset.i)]; marcar(p, { em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '', ignorado: true }); atualizar(); }
+    } };
+  }
+  function sugerirParecidos(itens, nome, fora) {
+    const pal = (t) => new Set(S.norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1));
+    const a = pal(nome); if (!a.size) return [];
+    return itens.filter((i) => i.id !== fora && i.controla !== false).map((i) => { const b = pal(i.nome); let c = 0; a.forEach((w) => { if (b.has(w)) c++; }); return { id: i.id, nome: i.nome, unidade: i.unidade || '', s: c / Math.max(a.size, b.size) }; })
+      .filter((x) => x.s >= 0.34).sort((x, y) => y.s - x.s).slice(0, 4);
+  }
+  VIEWS.transf = (r) => (r.arg === 'pendencias' ? viewPendenciasTransf() : r.arg === 'notas' ? viewNotasTransf() : r.arg ? viewTransf(r.arg) : viewListaTransf());
   // ===== Relatório das notas fiscais de transferência: lista, totais, reimpressão da DANFE, planilha =====
   const NFE_ROT = { autorizado: ['Autorizada', 'var(--green)'], erro: ['Recusada', '#B3261E'], pedido: ['Enviando', 'var(--quiet)'], processando: ['Aguardando SEFAZ', 'var(--quiet)'], cancelando: ['Cancelando', 'var(--quiet)'], cancelado: ['Cancelada', '#B3261E'] };
   const valorNota = (t) => { const n = t.nfe || {}; if (n.total != null) return Number(n.total) || 0; try { return Number(JSON.parse(n.json || '{}').valor_total) || 0; } catch (e) { return 0; } };
@@ -4215,6 +4296,7 @@ const BtPrinter = (() => {
     let html = '<header class="hdr"><h1><span class="sup">Separação e recebimento</span>Transferências</h1></header><div class="sec">' +
       (S.transfBloqueada ? '<div class="aviso warn" role="alert">As transferências ainda não foram liberadas no banco de dados (Firebase). Até isso ser feito, elas não ficam salvas. Peça ao administrador para atualizar as regras.</div>' : '') +
       '<button class="btn" data-a="novaT">' + I.mais + 'Nova transferência</button>' +
+      (S.ehAdmin ? (() => { const n = pendenciasTransf().length; return n ? '<a class="btn sec2" href="#/transf/pendencias" style="border-color:var(--warn)"><b style="color:var(--warn)">⚠ ' + plural(n, 'item não encontrado', 'itens não encontrados') + '</b>&nbsp;nas transferências</a>' : ''; })() : '') +
       '<a class="btn sec2" href="#/req/saipos">Requisição pelo estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
       ((() => { const comNota = S.transferencias().filter((t) => t.nfe && t.nfe.status); const rec = comNota.filter((t) => t.nfe.status === 'erro').length;
         return comNota.length || (S.ehAdmin && S.modo === 'nuvem') ? '<a class="btn sec2" href="#/transf/notas">' + I.pdf + 'Notas fiscais emitidas' + (comNota.length ? ' · ' + comNota.length : '') + (rec ? ' · ' + rec + ' recusada(s)' : '') + '</a>' : ''; })()) +

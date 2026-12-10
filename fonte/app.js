@@ -737,7 +737,7 @@
     const linhas = t.itens.map((i) => linhaEstq(i, rc[i.chave] || 0)).concat((t.extras || []).map((i) => linhaEstq(i, i.qtd || 0))).filter((l) => l.qtd > 0)
       .map((l) => Object.assign(comVinc(t, l, 'dest'), { modelo: daOrigem[S.norm(l.nome) + '|' + S.unEst(l.unidade)] || null }));
     const r = S.entradaEstoque(t.destino, linhas, 'Transferência ' + t.numero, 'de ' + t.origem);
-    t.estq.destino = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram };
+    t.estq.destino = { em: new Date().toISOString(), movs: r.movs, feitos: r.feitos.length, faltaram: r.faltaram, criados: r.criados || [] };
   }
   function estqDesfazer(t, lado, mot) {
     const e = t.estq && t.estq[lado]; if (!e || !e.movs || !e.movs.length || e.desfeita) return;
@@ -1358,7 +1358,69 @@
   }
   VIEWS.pedidos = (r) => (!r.arg ? viewListaPedidos() : r.arg === 'novo' ? viewFormPedido(null) : r.q.get('editar') ? viewFormPedido(r.arg) : viewPedido(r.arg));
 
-  VIEWS.transf = (r) => (r.arg === 'notas' ? viewNotasTransf() : r.arg ? viewTransf(r.arg) : viewListaTransf());
+  // ===== Itens de transferência que não acharam o item no estoque (não entraram ou não saíram) e itens criados novos =====
+  function pendenciasTransf() {
+    const out = [];
+    S.transferencias().filter((t) => t.estq).forEach((t) => {
+      const res = t.estq.resolvidos || {};
+      [['origem', t.origem, 'saida'], ['destino', t.destino, 'entrada']].forEach(([lado, loja, tipo]) => {
+        const e = t.estq[lado]; if (!e || e.desfeita || e.semEstoque) return;
+        (e.faltaram || []).forEach((f) => {
+          const nome = String(f).replace(/\s*\(aqui está com outra unidade\)$/, ''), k = lado + '|' + nome; if (res[k]) return;
+          const linhas = t.itens.map((i) => linhaEstq(i, lado === 'origem' ? qtdItem(i) : ((t.recebidos || {})[i.chave] || 0))).concat(lado === 'destino' ? (t.extras || []).map((i) => linhaEstq(i, i.qtd || 0)) : []);
+          const l = linhas.find((x) => x.nome === nome) || linhas.find((x) => S.norm(x.nome) === S.norm(nome)) || { nome, qtd: 0, unidade: '' };
+          out.push({ t, lado, loja, tipo, k, nome, qtd: l.qtd, unidade: l.unidade, outraUn: /outra unidade/.test(f) });
+        });
+        (e.criados || []).forEach((c) => { const k = 'novo|' + c.id; if (res[k]) return; out.push({ t, lado, loja, tipo: 'novo', k, nome: c.nome, qtd: c.qtd, unidade: '', criado: c }); });
+      });
+    });
+    return out.sort((a, b) => String(b.t.criadoEm).localeCompare(String(a.t.criadoEm)));
+  }
+  function viewPendenciasTransf() {
+    if (!S.ehAdmin) { setTimeout(() => ir('#/transf'), 0); return { html: '', semNav: true }; }
+    const ps = pendenciasTransf();
+    let html = '<header class="hdr sub"><a class="voltar" href="#/transf" aria-label="Voltar">' + I.voltar + '</a><h1>Itens não encontrados</h1></header><div class="sec">' +
+      '<p class="dica" style="margin:0">Itens de transferência que <b>não acharam</b> o item no estoque da loja (por isso não entraram ou não saíram), e itens que foram <b>criados novos</b> na loja de destino. Escolha o item certo: o app lança a quantidade nele e guarda o vínculo para as próximas.</p>';
+    if (!ps.length) html += '<div class="vazio">Nada pendente. Todos os itens das transferências acharam o item certo.</div>';
+    ps.forEach((p, i) => {
+      const doc = S.estoqueRel(p.loja), sug = doc ? sugerirParecidos(doc.itens || [], p.nome, p.criado && p.criado.id) : [];
+      html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:4px">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(p.nome) + '</b><span style="white-space:nowrap">' + (p.qtd ? S.fmtNum(p.qtd) + ' ' + esc(String(p.unidade || '').toLowerCase()) : '') + '</span></div>' +
+        '<span class="dica" style="margin:0"><a href="#/transf/' + p.t.id + '">' + esc(p.t.numero) + '</a> · ' + esc(p.t.origem) + ' → ' + esc(p.t.destino) + ' · ' + S.fmtData(new Date(p.t.criadoEm), true) + '</span>' +
+        '<span style="font-size:13px;color:' + (p.tipo === 'novo' ? '#7A4B00' : '#B3261E') + '">' + (p.tipo === 'novo' ? 'Criado como item novo em ' + esc(p.loja) + ' (entrou ' + S.fmtNum(p.qtd) + ')' : p.outraUn ? 'Em ' + esc(p.loja) + ' o item existe com outra unidade: não ' + (p.tipo === 'saida' ? 'saiu' : 'entrou') : 'Não achou em ' + esc(p.loja) + ': não ' + (p.tipo === 'saida' ? 'saiu' : 'entrou')) + '</span>' +
+        (doc ? '<select class="inp" data-pend="' + i + '" style="font-size:13px"><option value="">' + (p.tipo === 'novo' ? 'Está certo (manter o item novo)' : 'Escolha o item de ' + esc(p.loja)) + '</option>' +
+          (sug.length ? '<optgroup label="Parecidos">' + sug.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.nome) + (x.unidade ? ' · ' + esc(x.unidade) : '') + '</option>').join('') + '</optgroup>' : '') +
+          '<optgroup label="Todos">' + (doc.itens || []).filter((x) => x.controla !== false && !(p.criado && x.id === p.criado.id)).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')).map((x) => '<option value="' + esc(x.id) + '">' + esc(x.nome) + (x.unidade ? ' · ' + esc(x.unidade) : '') + '</option>').join('') + '</optgroup></select>' : '<span class="dica">' + esc(p.loja) + ' não tem estoque no sistema.</span>') +
+        '<div class="grid2">' + (p.tipo === 'novo' ? '<button class="btn peq" data-a="pendOk" data-i="' + i + '">Confirmar</button>' : '<button class="btn peq" data-a="pendOk" data-i="' + i + '">Lançar ' + (p.tipo === 'saida' ? 'saída' : 'entrada') + '</button>') +
+        '<button class="btn sec2 peq" data-a="pendIgn" data-i="' + i + '">Ignorar</button></div></div>';
+    });
+    html += '</div>';
+    const marcar = (p, v) => { const t = S.transferencia(p.t.id); if (!t) return; t.estq.resolvidos = Object.assign({}, t.estq.resolvidos || {}, { [p.k]: v }); S.salvarTransf(t); };
+    return { html, semNav: true, acoes: {
+      pendOk: (b) => {
+        const p = ps[Number(b.dataset.i)], sel = document.querySelector('[data-pend="' + b.dataset.i + '"]'), id = sel ? sel.value : '';
+        if (p.tipo === 'novo') {
+          if (id) { S.juntarItens(p.loja, p.criado.id, id); toast(p.nome + ' juntado com o item certo.'); }
+          marcar(p, { em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '', item: id || p.criado.id });
+          atualizar(); return;
+        }
+        if (!id) { toast('Escolha o item de ' + p.loja + '.'); return; }
+        pedirQtd(p.nome, 'Quanto ' + (p.tipo === 'saida' ? 'saiu de ' : 'entrou em ') + esc(p.loja) + '?', p.qtd || 0, 1, (v) => {
+          if (!(v > 0)) { toast('Quantidade inválida.'); return; }
+          S.lancarPendencia(p.loja, p.tipo, p.nome, id, v, 'Transferência ' + p.t.numero + ' (corrigida)', (p.tipo === 'saida' ? 'para ' + p.t.destino : 'de ' + p.t.origem));
+          marcar(p, { em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '', item: id, qtd: v }); toast('Lançado.'); atualizar();
+        });
+      },
+      pendIgn: (b) => { const p = ps[Number(b.dataset.i)]; marcar(p, { em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '', ignorado: true }); atualizar(); }
+    } };
+  }
+  function sugerirParecidos(itens, nome, fora) {
+    const pal = (t) => new Set(S.norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1));
+    const a = pal(nome); if (!a.size) return [];
+    return itens.filter((i) => i.id !== fora && i.controla !== false).map((i) => { const b = pal(i.nome); let c = 0; a.forEach((w) => { if (b.has(w)) c++; }); return { id: i.id, nome: i.nome, unidade: i.unidade || '', s: c / Math.max(a.size, b.size) }; })
+      .filter((x) => x.s >= 0.34).sort((x, y) => y.s - x.s).slice(0, 4);
+  }
+  VIEWS.transf = (r) => (r.arg === 'pendencias' ? viewPendenciasTransf() : r.arg === 'notas' ? viewNotasTransf() : r.arg ? viewTransf(r.arg) : viewListaTransf());
   // ===== Relatório das notas fiscais de transferência: lista, totais, reimpressão da DANFE, planilha =====
   const NFE_ROT = { autorizado: ['Autorizada', 'var(--green)'], erro: ['Recusada', '#B3261E'], pedido: ['Enviando', 'var(--quiet)'], processando: ['Aguardando SEFAZ', 'var(--quiet)'], cancelando: ['Cancelando', 'var(--quiet)'], cancelado: ['Cancelada', '#B3261E'] };
   const valorNota = (t) => { const n = t.nfe || {}; if (n.total != null) return Number(n.total) || 0; try { return Number(JSON.parse(n.json || '{}').valor_total) || 0; } catch (e) { return 0; } };
@@ -1461,6 +1523,7 @@
     let html = '<header class="hdr"><h1><span class="sup">Separação e recebimento</span>Transferências</h1></header><div class="sec">' +
       (S.transfBloqueada ? '<div class="aviso warn" role="alert">As transferências ainda não foram liberadas no banco de dados (Firebase). Até isso ser feito, elas não ficam salvas. Peça ao administrador para atualizar as regras.</div>' : '') +
       '<button class="btn" data-a="novaT">' + I.mais + 'Nova transferência</button>' +
+      (S.ehAdmin ? (() => { const n = pendenciasTransf().length; return n ? '<a class="btn sec2" href="#/transf/pendencias" style="border-color:var(--warn)"><b style="color:var(--warn)">⚠ ' + plural(n, 'item não encontrado', 'itens não encontrados') + '</b>&nbsp;nas transferências</a>' : ''; })() : '') +
       '<a class="btn sec2" href="#/req/saipos">Requisição pelo estoque (Saipos)' + (S.requisicoes().filter((r) => r.status === 'aberta').length ? ' · ' + S.requisicoes().filter((r) => r.status === 'aberta').length + ' aberta(s)' : '') + '</a>' +
       ((() => { const comNota = S.transferencias().filter((t) => t.nfe && t.nfe.status); const rec = comNota.filter((t) => t.nfe.status === 'erro').length;
         return comNota.length || (S.ehAdmin && S.modo === 'nuvem') ? '<a class="btn sec2" href="#/transf/notas">' + I.pdf + 'Notas fiscais emitidas' + (comNota.length ? ' · ' + comNota.length : '') + (rec ? ' · ' + rec + ' recusada(s)' : '') + '</a>' : ''; })()) +
