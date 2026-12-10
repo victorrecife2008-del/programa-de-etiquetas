@@ -1412,7 +1412,7 @@
           const l = linhas.find((x) => x.nome === nome) || linhas.find((x) => S.norm(x.nome) === S.norm(nome)) || { nome, qtd: 0, unidade: '' };
           out.push({ t, lado, loja, tipo, k, nome, qtd: l.qtd, unidade: l.unidade, outraUn: /outra unidade/.test(f) });
         });
-        (e.criados || []).forEach((c) => { const k = 'novo|' + c.id; if (res[k]) return; out.push({ t, lado, loja, tipo: 'novo', k, nome: c.nome, qtd: c.qtd, unidade: '', criado: c }); });
+        (e.criados || []).forEach((c0) => { const c = typeof c0 === 'string' ? { id: S.idItemEst(c0), nome: c0, qtd: 0 } : c0; const k = 'novo|' + c.id; if (!c.id || res[k] || (typeof c0 === 'string' && res['novo|undefined'])) return; out.push({ t, lado, loja, tipo: 'novo', k, nome: c.nome, qtd: c.qtd, unidade: '', criado: c }); });
       });
     });
     return out.sort((a, b) => String(b.t.criadoEm).localeCompare(String(a.t.criadoEm)));
