@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'd39f127669'; window.__VERSAO_EM = '2026-12-10T14:29:01Z';
+window.__VERSAO = '49dd6f14fc'; window.__VERSAO_EM = '2026-12-10T14:32:50Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -3314,7 +3314,7 @@ const BtPrinter = (() => {
       input: (el, m) => { if (el.id === 'm-busca') $('#m-lista', m).innerHTML = lista(el.value); },
       pick: (b) => {
         const x = S.produto(b.dataset.id); if (!x) return;
-        const un = String((x.fiscal || {}).unidade || x.unidadeEstoque || 'un').toLowerCase(), ch = 'M:' + x.id + ':' + un, it = t.itens.find((i) => i.chave === ch);
+        const un = unidadeDoProduto(x), ch = 'M:' + x.id + ':' + un, it = t.itens.find((i) => i.chave === ch);
         pedirQtd(x.nome, 'Quanto vai (' + esc(un) + ')?', it ? it.qtd : 1, /kg|^l$|lt/i.test(un) ? 0.5 : 1, (v) => {
           if (it) { if (v > 0) it.qtd = v; else t.itens = t.itens.filter((i) => i !== it); }
           else if (v > 0) t.itens.push({ chave: ch, tipo: 'lista', produtoId: x.id, produtoNome: x.nome, qtd: v, unidade: un, codigo: (x.codigos || [])[0] || '', lidoEm: new Date().toISOString() });
@@ -3618,7 +3618,12 @@ const BtPrinter = (() => {
     }
     t = t.replace(/[;:\t,–-]+$/, '').trim();
     const n = qtd != null ? Number(String(qtd).replace(',', '.')) : 1;
-    return { texto: t, qtd: n > 0 ? n : 1, unidade: (un || 'un').toLowerCase() };
+    return { texto: t, qtd: n > 0 ? n : 1, unidade: (un || 'un').toLowerCase(), unTipada: !!un };
+  }
+  // unidade em que o produto é controlado no estoque: a do item na matriz (ou na loja), senão a do cadastro
+  function unidadeDoProduto(p) {
+    const mz = (S.matriz() || {}).nome, it = (mz && itemEstoqueDo(p.nome, S.estoqueRel(mz))) || itemEstoqueDo(p.nome, S.estoqueRel(S.minhaLoja()));
+    return String((it && it.unidade) || p.unidadeEstoque || (p.fiscal || {}).unidade || 'un').toLowerCase();
   }
   // Tela de conferência comum (lista e nota): cada linha com o produto achado e a quantidade.
   function conferirVinculos(titulo, linhas, info, aoCriar, botao) {
@@ -3650,7 +3655,8 @@ const BtPrinter = (() => {
         fecharModal();
         aoCriar(linhas.map((l) => {
           const p = l.produtoId && l.produtoId !== '_avulso' ? S.produto(l.produtoId) : null;
-          return { nome: p ? p.nome : l.texto, produtoId: p ? p.id : '', qtd: l.qtd, unidade: l.unidade, codigo: l.codigo || '', textoOriginal: l.texto };
+          // sem unidade escrita: usa a unidade do item no estoque (ex.: bisnaga em KG), para a baixa/transferência achar o item
+          return { nome: p ? p.nome : l.texto, produtoId: p ? p.id : '', qtd: l.qtd, unidade: l.unTipada === false && p ? unidadeDoProduto(p) : l.unidade, codigo: l.codigo || '', textoOriginal: l.texto };
         }));
       }
     });
