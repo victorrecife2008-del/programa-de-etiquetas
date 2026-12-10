@@ -697,6 +697,8 @@ const Store = (() => {
     const ok = (i) => !unidade || !i.unidade || unEst(i.unidade) === unEst(unidade);
     return doc.itens.find((i) => i.id === alvo && ok(i)) || doc.itens.find((i) => (i.id.startsWith(alvo) || alvo.startsWith(i.id)) && ok(i)) || null;
   }
+  // o mesmo item pelo nome, qualquer que seja a unidade (a unidade que vale é a do nosso estoque)
+  function mesmoItem(doc, nome) { const id = idItemEst(nome); return (doc.itens || []).find((i) => i.id === id && i.controla !== false) || (doc.itens || []).find((i) => i.id === id) || null; }
   // vínculo guardado na loja: nome (de produto, da Saipos ou da outra loja) → item deste estoque
   function itemVinculado(doc, nome) { const id = doc && doc.vinculos && doc.vinculos[norm(nome)]; return id ? (doc.itens || []).find((i) => i.id === id) || null : null; }
   function salvarVinculo(loja, nome, itemId) {
@@ -714,8 +716,8 @@ const Store = (() => {
       if (!doc) return null;
       if (e != null) return e ? (doc.itens || []).find((i) => i.id === e) || null : null;
       // igual à entrada de verdade: com o item da origem, só o mesmo item (nome); sem ele, a busca normal
-      if (nomeModelo) return itemVinculado(doc, nomeModelo) || itemVinculado(doc, l.nome) || (doc.itens || []).find((i) => i.id === idItemEst(nomeModelo)) || null;
-      return itemVinculado(doc, l.nome) || acharItemEstoque(doc, l.nome, l.unidade);
+      if (nomeModelo) return itemVinculado(doc, nomeModelo) || itemVinculado(doc, l.nome) || (doc.itens || []).find((i) => i.id === idItemEst(nomeModelo)) || mesmoItem(doc, l.nome) || null;
+      return itemVinculado(doc, l.nome) || acharItemEstoque(doc, l.nome, l.unidade) || mesmoItem(doc, l.nome);
     };
     return linhas.map((l) => {
       const k = l.chave || norm(l.nome) + '|' + unEst(l.unidade), e = esc[k] || {};
@@ -735,7 +737,7 @@ const Store = (() => {
     if (!estoqueRel(loja)) return { movs: [], feitos: [], faltaram: linhas.map((l) => l.nome), semEstoque: true };
     const doc = docEstoque(loja), movs = [], feitos = [], faltaram = [], itens = {}, criados = [];
     linhas.forEach((l) => {
-      let it = (l.itemId && doc.itens.find((i) => i.id === l.itemId)) || itemVinculado(doc, l.nome) || acharItemEstoque(doc, l.nome, l.unidade);
+      let it = (l.itemId && doc.itens.find((i) => i.id === l.itemId)) || itemVinculado(doc, l.nome) || acharItemEstoque(doc, l.nome, l.unidade) || mesmoItem(doc, l.nome);
       if (!it && criar && Number(l.qtd) > 0 && l.nome) {
         const id = idItemEst(l.nome);
         if (!doc.itens.some((i) => i.id === id)) {
@@ -763,7 +765,10 @@ const Store = (() => {
       if (!it) it = mo ? (doc.itens.find((i) => i.id === idItemEst(mo.nome) && (!mo.unidade || !i.unidade || unEst(i.unidade) === unEst(mo.unidade))) || null) : acharItemEstoque(doc, l.nome, l.unidade);
       if (!it) {
         const nome = mo ? mo.nome : l.nome, id = idItemEst(nome);
-        if (doc.itens.some((i) => i.id === id)) { faltaram.push(l.nome + (mo ? ' (aqui está com outra unidade)' : '')); return; } // existe com outra unidade
+        it = doc.itens.find((i) => i.id === id) || mesmoItem(doc, l.nome) || null; // existe com outra unidade: vale o item (e a unidade) desta loja
+      }
+      if (!it) {
+        const nome = mo ? mo.nome : l.nome, id = idItemEst(nome);
         it = { id, nome: String(nome).trim().toUpperCase(), grupo: (mo ? mo.grupo : l.grupo) || '', unidade: unEst(mo ? mo.unidade : l.unidade) || 'UN', atual: 0, minimo: 0, custo: mo ? Number(mo.custo) || 0 : 0, controla: true, contadoEm: new Date().toISOString() };
         doc.itens.push(it); criados.push({ id: it.id, nome: it.nome, qtd: Number(l.qtd), de: l.nome });
       } else if (mo) { if (!it.grupo && mo.grupo) it.grupo = mo.grupo; if (!(Number(it.custo) > 0) && mo.custo) it.custo = mo.custo; }

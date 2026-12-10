@@ -33,17 +33,12 @@ async def main():
         print(e)
         await ir(pg, '#/transf')
         t = await pg.inner_text('body')
-        check('2 itens não encontrados' in t, 'lista de transferências avisa dos itens não encontrados')
+        check('1 item não encontrado' in t, 'lista de transferências avisa do item criado novo')
+        ol0 = await pg.evaluate("Store.estoqueRel('Olinda').itens.find(i => i.id === 'calabresa').atual")
+        check(ol0 == 5, f'calabresa com outra unidade entra no item da loja (vale a unidade daqui): {ol0}')
         await ir(pg, '#/transf/pendencias'); t = await pg.inner_text('body'); print(t[:900])
-        check('existe com outra unidade' in t and 'Criado como item novo' in t, 'mostra o que não entrou e o que foi criado novo')
+        check('existe com outra unidade' not in t and 'Criado como item novo' in t, 'só sobra o item criado novo')
         await pg.screenshot(path='test/shots/pend-transf.png', full_page=True)
-        # calabresa: escolher o item certo (CALABRESA UN) e lançar 2
-        cards = pg.locator('.card')
-        i_cal = 0 if 'Calabresa' in await cards.nth(0).inner_text() or 'CALABRESA' in await cards.nth(0).inner_text() else 1
-        await pg.select_option(f'[data-pend="{i_cal}"]', 'calabresa'); await pg.click(f'[data-a=pendOk][data-i="{i_cal}"]'); await pg.wait_for_timeout(200)
-        await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(400)
-        ol = await pg.evaluate("Object.fromEntries(Store.estoqueRel('Olinda').itens.map(i => [i.id, [i.atual, i.controla]]))")
-        check(ol['calabresa'][0] == 5, f'calabresa lançada no item certo: {ol.get("calabresa")}')
         # bacon criado: juntar com BACON PORCAO FATIADO
         await pg.select_option('[data-pend="0"]', 'bacon-porcao-fatiado'); await pg.click('[data-a=pendOk][data-i="0"]'); await pg.wait_for_timeout(400)
         ol = await pg.evaluate("Object.fromEntries(Store.estoqueRel('Olinda').itens.map(i => [i.id, [i.atual, i.controla]]))")
