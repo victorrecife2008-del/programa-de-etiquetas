@@ -709,7 +709,8 @@
     const dO = S.estoqueRel(t.origem), dD = S.estoqueRel(t.destino);
     const ord = (d) => ((d && d.itens) || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     const iO = ord(dO), iD = ord(dD), fmt = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
-    const problema = (p) => (!p.semOrigem && !p.orig) || (!p.semDestino && !p.dest) || p.unidadeDiferente;
+    // item que a loja ainda não tem é criado igual ao da origem (normal); só é problema se lá existe um parecido (pode ser o mesmo com outro nome)
+    const problema = (p) => (!p.semOrigem && !p.orig) || (!p.semDestino && !p.dest && (p.sugDest || []).some((x) => x.forte)) || p.unidadeDiferente;
     const sel = (p, lado, itens, sug, atual) => '<select class="inp" data-vt="' + lado + '" data-k="' + esc(p.chave) + '" style="margin-top:4px;width:100%;font-size:13px">' +
       '<option value="">➕ Criar item novo: ' + esc(String(lado === 'dest' && p.orig ? p.orig.nome : p.nome).toUpperCase()) + '</option>' +
       (sug.length ? '<optgroup label="Parecidos">' + sug.map((x) => '<option value="' + esc(x.id) + '"' + (atual && atual.id === x.id ? ' selected' : '') + '>' + esc(x.nome) + (x.unidade ? ' · ' + esc(x.unidade) : '') + '</option>').join('') + '</optgroup>' : '') +
@@ -720,7 +721,8 @@
       if (sem) return '<div style="margin-top:4px">' + rot + '<div style="font-size:13px;color:var(--quiet)">' + esc(loja) + ' ainda não tem estoque no sistema</div></div>';
       const k = qual + '|' + p.chave, aberto = !it || abertos.has(k) || (qual === 'orig' ? p.escolheuOrig : p.escolheuDest);
       const cab = it ? '<div style="font-size:13px">→ <b>' + esc(it.nome) + '</b>' + (it.unidade ? ' · ' + esc(it.unidade) : '') + ' <span style="color:var(--quiet)">(saldo ' + fmt(it.atual) + ')</span></div>'
-        : '<div style="font-size:13px;color:#7A4B00"><b>Não achou</b> — vai criar um item novo</div>';
+        : qual === 'dest' && !(p.sugDest || []).some((x) => x.forte) ? '<div style="font-size:13px;color:var(--green)"><b>Primeira vez em ' + esc(loja) + '</b> — o item é criado igual ao da origem</div>'
+        : '<div style="font-size:13px;color:#7A4B00"><b>Não achou</b> — vai criar um item novo (veja se não é um dos parecidos)</div>';
       return '<div style="margin-top:4px">' + rot + cab + (aberto ? sel(p, qual, qual === 'orig' ? iO : iD, qual === 'orig' ? p.sugOrig : p.sugDest, it)
         : '<button class="lnk" data-m="abrir" data-v="' + esc(k) + '" style="min-height:0;padding:2px 0;font-size:13px">Trocar</button>') + '</div>';
     };
@@ -1412,7 +1414,8 @@
           const l = linhas.find((x) => x.nome === nome) || linhas.find((x) => S.norm(x.nome) === S.norm(nome)) || { nome, qtd: 0, unidade: '' };
           out.push({ t, lado, loja, tipo, k, nome, qtd: l.qtd, unidade: l.unidade, outraUn: /outra unidade/.test(f) });
         });
-        (e.criados || []).forEach((c0) => { const c = typeof c0 === 'string' ? { id: S.idItemEst(c0), nome: c0, qtd: 0 } : c0; const k = 'novo|' + c.id; if (!c.id || res[k] || (typeof c0 === 'string' && res['novo|undefined'])) return; out.push({ t, lado, loja, tipo: 'novo', k, nome: c.nome, qtd: c.qtd, unidade: '', criado: c }); });
+        (e.criados || []).forEach((c0) => { const c = typeof c0 === 'string' ? { id: S.idItemEst(c0), nome: c0, qtd: 0 } : c0; const k = 'novo|' + c.id; if (!c.id || res[k] || (typeof c0 === 'string' && res['novo|undefined'])) return;
+          { const dd = S.estoqueRel(loja); if (!dd || !sugerirParecidos(dd.itens || [], c.nome, c.id).some((x) => x.forte)) return; } /* criado e sem parecido na loja: é item novo mesmo */ out.push({ t, lado, loja, tipo: 'novo', k, nome: c.nome, qtd: c.qtd, unidade: '', criado: c }); });
       });
     });
     return out.sort((a, b) => String(b.t.criadoEm).localeCompare(String(a.t.criadoEm)));
@@ -1458,7 +1461,7 @@
   function sugerirParecidos(itens, nome, fora) {
     const pal = (t) => new Set(S.norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1));
     const a = pal(nome); if (!a.size) return [];
-    return itens.filter((i) => i.id !== fora && i.controla !== false).map((i) => { const b = pal(i.nome); let c = 0; a.forEach((w) => { if (b.has(w)) c++; }); return { id: i.id, nome: i.nome, unidade: i.unidade || '', s: c / Math.max(a.size, b.size) }; })
+    return itens.filter((i) => i.id !== fora && i.controla !== false).map((i) => { const b = pal(i.nome); let c = 0; a.forEach((w) => { if (b.has(w)) c++; }); const sc = c / Math.max(a.size, b.size); return { id: i.id, nome: i.nome, unidade: i.unidade || '', s: sc, forte: sc >= 0.75 || (c > 0 && (c === a.size || c === b.size)) }; })
       .filter((x) => x.s >= 0.34).sort((x, y) => y.s - x.s).slice(0, 4);
   }
   VIEWS.transf = (r) => (r.arg === 'pendencias' ? viewPendenciasTransf() : r.arg === 'notas' ? viewNotasTransf() : r.arg ? viewTransf(r.arg) : viewListaTransf());
@@ -2048,7 +2051,7 @@
         S.salvarTransf(t); atualizar();
       },
       conferirItens: () => conferirItensTransf(t, null),
-      enviar: () => { const ps = S.previaTransfEstoque(t.origem, t.destino, t.itens.map((i) => Object.assign(linhaEstq(i, qtdItem(i)), {})), t.vinculos); if (ps.some((p) => (!p.semOrigem && !p.orig) || (!p.semDestino && !p.dest) || p.unidadeDiferente)) conferirItensTransf(t, () => acoes.enviar2()); else acoes.enviar2(); },
+      enviar: () => { const ps = S.previaTransfEstoque(t.origem, t.destino, t.itens.map((i) => Object.assign(linhaEstq(i, qtdItem(i)), {})), t.vinculos); if (ps.some((p) => (!p.semOrigem && !p.orig) || (!p.semDestino && !p.dest && (p.sugDest || []).some((x) => x.forte)) || p.unidadeDiferente)) conferirItensTransf(t, () => acoes.enviar2()); else acoes.enviar2(); },
       enviar2: () => modal('<h3>Finalizar e enviar?</h3><p>' + plural(t.itens.length, 'item', 'itens') + ', ' + total + ' volumes para <b>' + esc(t.destino) + '</b>. Depois disso, a lista só muda pela conferência no destino.</p>' +
         '<button class="btn" data-m="sim">Enviar</button><button class="btn wpp" data-m="wpp">' + I.wpp + 'Enviar e avisar no WhatsApp</button><button class="btn sec2" data-m="plan">Enviar e baixar planilha</button><button class="lnk" data-m="nao">Voltar</button>', {
         wpp: () => { t.status = 'enviada'; t.enviadaEm = new Date().toISOString(); t.enviadoPor = S.perfil ? S.perfil.nome : ''; estqSaida(t); S.salvarTransf(t); reqAtendida(t); fecharModal(); atualizar(); enviarWhatsApp('transferencia-' + t.numero + '-' + nomeArquivo(t.destino) + '.csv', planilhaTransf(t), textoTransf(t)); },

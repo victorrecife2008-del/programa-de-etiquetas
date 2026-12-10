@@ -565,7 +565,7 @@ const Store = (() => {
   function sugerirItens(itens, nome) {
     const pal = (t) => new Set(norm(t).normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 1));
     const a = pal(nome); if (!a.size) return [];
-    return itens.map((i) => { const b = pal(i.nome); let c = 0; a.forEach((w) => { if (b.has(w)) c++; }); return { id: i.id, nome: i.nome, unidade: i.unidade || '', s: c / Math.max(a.size, b.size) }; })
+    return itens.map((i) => { const b = pal(i.nome); let c = 0; a.forEach((w) => { if (b.has(w)) c++; }); const sc = c / Math.max(a.size, b.size); return { id: i.id, nome: i.nome, unidade: i.unidade || '', s: sc, forte: sc >= 0.75 || (c > 0 && (c === a.size || c === b.size)) }; })
       .filter((x) => x.s >= 0.34).sort((x, y) => y.s - x.s).slice(0, 3);
   }
   function importarMovimentos(nome, movs, info) {
