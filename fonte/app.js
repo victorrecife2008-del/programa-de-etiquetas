@@ -224,10 +224,10 @@
     if (!S.itensContagemDia(loja).length) return null;
     return /estoque/.test(S.norm(S.perfil.nome || '')) ? viewContagemDia : viewTravadoContagem;
   }
-  function viewContagemDia() {
-    const loja = S.minhaLoja(), itens = S.itensContagemDia(loja);
+  function viewContagemDia(lojaAdm) {
+    const loja = typeof lojaAdm === 'string' ? lojaAdm : S.minhaLoja(), itens = S.itensContagemDia(loja), adm = typeof lojaAdm === 'string';
     ui.cdVal = ui.cdVal || {};
-    let html = lojaBarHtml() + '<div class="sec" style="padding-top:18px"><div style="text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center">' + (window.EMBLEMA_MATUTA ? '<img src="' + window.EMBLEMA_MATUTA + '" alt="" style="width:64px;height:64px">' : '') +
+    let html = (adm ? '<header class="hdr sub"><a class="voltar" href="#/contagens" aria-label="Voltar">' + I.voltar + '</a><h1>Contar ' + esc(loja) + '</h1></header>' : lojaBarHtml()) + '<div class="sec" style="padding-top:18px"><div style="text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center">' + (window.EMBLEMA_MATUTA ? '<img src="' + window.EMBLEMA_MATUTA + '" alt="" style="width:64px;height:64px">' : '') +
       '<h1 style="margin:0;font-size:22px">Contagem do dia</h1><p class="dica" style="margin:0">' + esc(loja) + ' · ' + S.fmtData(new Date()) + '</p></div>' +
       '<p style="margin:6px 0 0">Antes de começar, conte estes <b>' + itens.length + ' itens</b> e digite quanto tem de cada um. Depois disso o app libera para a equipe.</p>';
     let g = null;
@@ -236,7 +236,7 @@
       html += '<label class="card linha" style="padding:10px 10px 10px 14px"><span class="tx"><span class="t1">' + esc(it.nome) + '</span><span class="t2">em ' + esc(String(it.unidade || 'un').toLowerCase()) + '</span></span>' +
         '<input class="inp" data-cd="' + esc(it.id) + '" inputmode="decimal" autocomplete="off" placeholder="Qtd" value="' + esc(ui.cdVal[it.id] != null ? ui.cdVal[it.id] : '') + '" style="width:96px;height:46px;text-align:center;font-size:18px;font-weight:700" aria-label="Quantidade de ' + esc(it.nome) + '"></label>';
     });
-    html += '<button class="btn" data-a="cdSalvar">Confirmar contagem</button><button class="lnk" data-a="sair" style="align-self:center">Sair da conta</button></div>';
+    html += '<button class="btn" data-a="cdSalvar">Confirmar contagem</button>' + (adm ? '' : '<button class="lnk" data-a="sair" style="align-self:center">Sair da conta</button>') + '</div>';
     return { html, semNav: true, acoes: {
       input: (el) => { if (el.dataset.cd) ui.cdVal[el.dataset.cd] = el.value; },
       sair: () => modal('<h3>Sair da conta?</h3><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal }),
@@ -246,7 +246,7 @@
         if (falta.length) { toast('Falta contar: ' + falta.join(', ')); return; }
         modal('<h3>Confirmar a contagem?</h3><p>' + itens.map((it) => esc(it.nome) + ': <b>' + S.fmtNum(vals[it.id]) + ' ' + esc(String(it.unidade || 'un').toLowerCase()) + '</b>').join('<br>') + '</p><p class="dica">Depois de confirmar não dá para mudar.</p><button class="btn" data-m="sim">Confirmar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
           nao: fecharModal,
-          sim: () => { S.registrarContagemDiaria(loja, vals); ui.cdVal = {}; fecharModal(); toast('Contagem registrada. Bom trabalho!'); render(); }
+          sim: () => { S.registrarContagemDiaria(loja, vals); ui.cdVal = {}; fecharModal(); toast('Contagem registrada. Bom trabalho!'); if (adm) ir('#/contagens'); else render(); }
         });
       }
     } };
@@ -294,8 +294,9 @@
         nao: fecharModal, sim: () => { fecharModal(); let n = 0; ds.forEach((d) => { n += S.padronizarUnidade(d.id, ui.unEsc[d.id] || d.padrao); }); toast('Pronto: ' + plural(n, 'ajuste', 'ajustes') + '.'); atualizar(); } })
     } };
   };
-  VIEWS.contagens = () => {
+  VIEWS.contagens = (rt) => {
     if (!S.ehAdmin) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
+    if (rt && rt.arg === 'contar' && ui.cdLoja) { if (S.contagemDoDia(ui.cdLoja)) { setTimeout(() => ir('#/contagens'), 0); return { html: '', semNav: true }; } return viewContagemDia(ui.cdLoja); }
     const lojas = S.lojas().map((l) => l.nome).filter((n) => S.estoqueRel(n));
     if (!ui.cdLoja || !lojas.includes(ui.cdLoja)) ui.cdLoja = lojas.includes(S.minhaLoja()) ? S.minhaLoja() : lojas[0] || '';
     const doc = S.estoqueRel(ui.cdLoja), cs = Object.entries((doc && doc.contagensDia) || {}).sort((a, b) => b[0].localeCompare(a[0]));
@@ -303,7 +304,8 @@
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Contagem do dia</h1></header><div class="sec">' +
       '<p class="dica" style="margin:0">Todo dia o responsável do estoque de cada loja (usuário com <b>"estoque"</b> no nome) conta às cegas 3 porções e 2 bebidas sorteadas, antes de a loja usar o app. O saldo é ajustado para o contado.</p>' +
       '<div class="chips">' + lojas.map((n) => '<button class="chip" data-a="cdL" data-v="' + esc(n) + '" aria-pressed="' + (n === ui.cdLoja) + '">' + esc(n) + (S.contagemDoDia(n) ? ' ✓' : '') + '</button>').join('') + '</div>' +
-      (!feitaHoje && ui.cdLoja ? '<div class="aviso warn">Hoje ainda não foi feita em ' + esc(ui.cdLoja) + '. Itens sorteados: ' + esc(S.itensContagemDia(ui.cdLoja).map((x) => x.nome).join(', ') || '—') + '.</div>' : '');
+      (!feitaHoje && ui.cdLoja ? '<div class="aviso warn">Hoje ainda não foi feita em ' + esc(ui.cdLoja) + '. Itens sorteados: ' + esc(S.itensContagemDia(ui.cdLoja).map((x) => x.nome).join(', ') || '—') + '.</div>' +
+        (S.itensContagemDia(ui.cdLoja).length ? '<a class="btn" href="#/contagens/contar">Fazer a contagem de ' + esc(ui.cdLoja) + ' agora</a>' : '') : '');
     cs.forEach(([dia, c]) => {
       const difs = c.itens.filter((x) => x.dif), val = c.itens.reduce((a, x) => a + (x.dif || 0) * (x.custo || 0), 0);
       html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:4px"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + S.fmtData(S.deKey(dia)) + (dia === hoje ? ' · hoje' : '') + '</b><span class="dica" style="margin:0">' + esc(c.por || '') + ' · ' + S.fmtHora(new Date(c.em)) + '</span></div>' +

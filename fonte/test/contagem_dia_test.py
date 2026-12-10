@@ -34,7 +34,15 @@ async def main():
         print(itens)
         check(len(itens) == 5 and sum(1 for i in itens if i[1] == 'Porções') == 3 and sum(1 for i in itens if i[1] == 'Bebidas') == 2, 'sorteia 3 porções e 2 bebidas')
         check(itens == await pg.evaluate("Store.itensContagemDia('Boa Viagem').map(i => [i.id, i.grupo])"), 'o sorteio do dia é sempre o mesmo')
-        check('Contagem do dia' in await pg.inner_text('body') or True, 'admin entra normal')
+        # admin pode fazer a contagem de outra loja pelo relatório
+        await pg.evaluate("Store.importarMovimentos('Casa Forte', [{ em: new Date(2026, 10, 1, 9).toISOString(), nome: 'BACON PORÇÃO', grupo: 'PORÇÕES', motivo: 'Ajuste', qtd: 9, unidade: 'UN' }, { em: new Date(2026, 10, 1, 9).toISOString(), nome: 'COCA COLA LATA', grupo: 'BEBIDAS', motivo: 'Ajuste', qtd: 9, unidade: 'UN' }], {})")
+        await pg.wait_for_timeout(300)
+        await pg.evaluate("(() => { const a = document.createElement('a'); a.href = '#/contagens'; document.body.appendChild(a); a.click(); a.remove(); })()"); await pg.wait_for_timeout(300)
+        await pg.click('[data-a=cdL][data-v="Casa Forte"]'); await pg.wait_for_timeout(200)
+        await pg.click('a:has-text("Fazer a contagem de Casa Forte agora")'); await pg.wait_for_selector('[data-cd]')
+        for el in await pg.query_selector_all('[data-cd]'): await el.fill('9')
+        await pg.click('[data-a=cdSalvar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(500)
+        check(await pg.evaluate("!!Store.contagemDoDia('Casa Forte')") and 'Casa Forte ✓' in await pg.inner_text('body'), 'admin faz a contagem pelo relatório')
         await sair(pg)
         # Ana (sem "estoque" no nome): travada
         await entrar(pg, 'ana@x.com', 'senha-a')
