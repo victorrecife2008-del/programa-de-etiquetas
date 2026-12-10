@@ -807,6 +807,21 @@ const Store = (() => {
     });
     return n;
   }
+  // deixa os itens das outras lojas iguais aos da loja de referência (nome, grupo e unidade; o saldo não muda)
+  function igualarItensA(ref) {
+    const R = estoqueRel(ref); if (!R) return 0; const B = new Map((R.itens || []).map((i) => [i.id, i])); let n = 0;
+    lojas().map((l) => l.nome).filter((l) => l !== ref && estoqueRel(l)).forEach((loja) => {
+      const doc = docEstoque(loja); let mud = 0;
+      doc.itens.forEach((it) => { const b = B.get(it.id); if (!b) return;
+        const de = [];
+        if ((b.grupo || '') && it.grupo !== b.grupo) { it.grupo = b.grupo; de.push('grupo'); }
+        if (b.unidade && unEst(it.unidade) !== unEst(b.unidade)) { de.push('unidade ' + it.unidade + ' → ' + b.unidade); it.unidade = b.unidade; }
+        if (b.nome && it.nome !== b.nome) { it.nome = b.nome; de.push('nome'); }
+        if (de.length) { registrarMov(doc, it, 'ajuste', 0, 'Igualado a ' + ref + ': ' + de.join(', '), ''); mud++; } });
+      if (mud) { salvarEstoqueRel(loja, doc); n += mud; }
+    });
+    return n;
+  }
   // junta um item criado sem querer com o item certo: passa o saldo e deixa o criado sem controle
   function juntarItens(loja, deId, paraId) {
     const doc = docEstoque(loja), de = doc.itens.find((i) => i.id === deId), para = doc.itens.find((i) => i.id === paraId); if (!de || !para || de === para) return false;
@@ -1475,7 +1490,7 @@ const Store = (() => {
   return { estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
