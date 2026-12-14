@@ -1963,9 +1963,11 @@
   const NFE_ST = { pedido: ['Enviando para a SEFAZ…', 'info'], processando: ['Aguardando a SEFAZ…', 'info'], autorizado: ['Autorizada', 'ok'], erro: ['Não autorizada', 'warn'], cancelando: ['Cancelando na SEFAZ…', 'info'], cancelado: ['Cancelada', 'warn'] };
   // A SEFAZ só aceita cancelar a NF-e até 24 horas depois da autorização
   const prazoCancelar = (n) => { const a = new Date(n.autorizadoEm || 0).getTime(); return a ? a + 24 * 3600e3 - Date.now() : 0; };
+  // NF-e da transferência: o admin emite quando quiser; os demais só depois de apertar "Conferir recebimento"
+  const podeNfe = (t) => S.ehAdmin || !!t.confIniciadaEm || t.status === 'recebida' || t.status === 'divergente';
   function nfeBlocoHtml(t) {
     const n = t.nfe;
-    if (!n) return S.ehAdmin && t.itens.length ? '<button class="btn sec2" data-a="nfe">' + I.pdf + 'Emitir NF-e e DANFE</button>' : '';
+    if (!n) return podeNfe(t) && t.itens.length ? '<button class="btn sec2" data-a="nfe">' + I.pdf + 'Emitir NF-e e DANFE</button>' : '';
     const st = NFE_ST[n.status] || [n.status, 'info'], teste = n.ambiente !== 'producao';
     let h = '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (n.status === 'autorizado' ? 'var(--green)' : n.status === 'erro' ? '#B3261E' : 'var(--line)') + '">' +
       '<span style="font-weight:700">NF-e de transferência · ' + esc(st[0]) + (teste ? ' <span class="tag">TESTE · sem valor fiscal</span>' : '') + '</span>';
@@ -1983,7 +1985,7 @@
         '<div class="grid2">' + (n.danfe ? '<a class="btn sec2 peq" href="' + esc(n.danfe) + '" target="_blank" rel="noopener">DANFE</a>' : '') + (n.xmlCancelamento ? '<a class="btn sec2 peq" href="' + esc(n.xmlCancelamento) + '" target="_blank" rel="noopener">XML do cancelamento</a>' : '') + '</div>' +
         (S.ehAdmin ? '<button class="btn sec2 peq" data-a="nfe">Emitir nova nota</button>' : '');
     } else if (n.status === 'erro') {
-      h += '<span style="color:#B3261E;font-size:14px">' + esc(n.mensagem || 'A nota foi recusada.') + '</span>' + (S.ehAdmin ? '<button class="btn sec2 peq" data-a="nfe">Corrigir e emitir de novo</button>' : '');
+      h += '<span style="color:#B3261E;font-size:14px">' + esc(n.mensagem || 'A nota foi recusada.') + '</span>' + (podeNfe(t) ? '<button class="btn sec2 peq" data-a="nfe">Corrigir e emitir de novo</button>' : '');
     } else if (n.status === 'pedido' || n.status === 'processando') {
       h += '<span class="dica" style="margin:0">' + esc(n.mensagem || 'O robô manda a nota em até 1 minuto, e a SEFAZ costuma responder logo depois. Esta tela atualiza sozinha.') + '</span>';
     } else h += '<span class="dica" style="margin:0">' + esc(n.mensagem || '') + '</span>';
@@ -2017,7 +2019,7 @@
   // Tela de conferência da nota antes de emitir
   VIEWS.nfe = (r) => {
     const t = S.transferencia(r.arg);
-    if (!t || !S.ehAdmin) { setTimeout(() => ir(t ? '#/transf/' + t.id : '#/transf'), 0); return { html: '', semNav: true }; }
+    if (!t || !podeNfe(t)) { setTimeout(() => ir(t ? '#/transf/' + t.id : '#/transf'), 0); return { html: '', semNav: true }; }
     const cfg = S.config().nfe;
     if (!ui.nfeRasc || ui.nfeRasc.id !== t.id) ui.nfeRasc = { id: t.id, linhas: linhasNota(t), mexidos: {} };
     else { // os dados fiscais (produtos, config) podem chegar depois de abrir a tela (celular abrindo o app): completa o que a pessoa não mexeu
@@ -2333,7 +2335,7 @@
       excluir: () => modal('<h3>Excluir ' + esc(t.numero) + '?</h3><p>A lista de itens desta transferência será apagada.</p><button class="btn perigo" data-m="sim">Excluir</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
         sim: () => { estqDesfazer(t, 'destino', 'Excluída: transferência'); estqDesfazer(t, 'origem', 'Excluída: transferência'); S.excluirTransf(t.id); fecharModal(); toast('Transferência excluída.'); ir('#/transf'); }, nao: fecharModal }),
       reabrir: () => { estqDesfazer(t, 'origem', 'Reaberta: transferência'); t.status = 'separando'; delete t.enviadaEm; S.salvarTransf(t); atualizar(); },
-      conferir: () => { conferindo = t.id; atualizar(); },
+      conferir: () => { conferindo = t.id; if (!t.confIniciadaEm) { t.confIniciadaEm = new Date().toISOString(); S.salvarTransf(t); } atualizar(); },
       marca: (b) => {
         const k = b.dataset.k, it = t.itens.find((x) => x.chave === k); if (!it) return;
         t.marcas = t.marcas || {}; t.recebidos = t.recebidos || {};
