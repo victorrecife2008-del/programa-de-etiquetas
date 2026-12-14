@@ -40,7 +40,8 @@ service cloud.firestore {
     }
     match /config/{id} {
       allow read: if ativo();
-      allow write: if admin();
+      // config/assinatura (plano do app) só é gravado pelo robô do Asaas
+      allow write: if admin() && id != 'assinatura';
     }
     match /lancamentos/{id} {
       allow get: if ativo(); // a etiqueta (QR) é lida em outra loja na transferência

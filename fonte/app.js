@@ -195,7 +195,7 @@
     if (r.nome === 'nova' && !r.q.get('manter')) rascunho = null;
     if (r.nome === 'produto') formProd = null;
     const area = AREA_TELA[r.nome];
-    const v = travaContagem() || (area && !S.temAcesso(area) ? telaSemAcesso(area) : null) || VIEWS[r.nome] || VIEWS.inicio;
+    const v = travaPlano() || travaContagem() || (area && !S.temAcesso(area) ? telaSemAcesso(area) : null) || VIEWS[r.nome] || VIEWS.inicio;
     const out = v(r);
     acoes = out.acoes || {};
     const comNav = !out.semNav;
@@ -210,7 +210,7 @@
     const ativo = document.activeElement && document.activeElement.id;
     const sel = ativo && document.activeElement.selectionStart;
     const r = rota();
-    const trava = travaContagem(), out = (trava || VIEWS[r.nome] || VIEWS.inicio)(r);
+    const trava = travaPlano() || travaContagem(), out = (trava || VIEWS[r.nome] || VIEWS.inicio)(r);
     acoes = out.acoes || {};
     if (!!trava !== !!ui.travado) { ui.travado = !!trava; $('#nav').innerHTML = out.semNav ? '' : navHtml(out.aba || r.nome); root().className = 'app' + (out.semNav ? ' sem-nav' : ''); }
     root().innerHTML = avisoHtml() + (out.semNav ? '' : lojaBarHtml()) + out.html;
@@ -340,8 +340,42 @@
       ? '<label for="loja-ativa">Loja</label><select id="loja-ativa" class="inp" aria-label="Loja que você está vendo">' + ls.filter((l) => ok.some((n) => S.norm(n) === S.norm(l.nome))).map((l) => '<option' + (S.norm(l.nome) === S.norm(atual) ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select>'
       : '<span>Loja <b>' + esc(atual) + '</b></span>') + '</div>';
   }
+  // ===== Plano do app (cobrança mensal pelo Asaas) =====
+  const R$p = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+  function avisoPlanoHtml() {
+    const sp = S.situacaoPlano(); if (!S.perfil || !['vence', 'atrasado'].includes(sp.nivel)) return '';
+    if (sp.nivel === 'vence' && !S.ehAdmin) return '';
+    const txt = sp.nivel === 'vence' ? 'Plano do app: ' + R$p(sp.p.valor) + ' vence ' + (sp.dias === 0 ? 'hoje' : 'em ' + S.fmtData(S.deKey(sp.p.vencimento))) + '.'
+      : 'Plano do app em atraso desde ' + S.fmtData(S.deKey(sp.p.vencimento)) + '. O app trava em ' + plural(sp.restam, 'dia', 'dias') + (S.ehAdmin ? '.' : '. Avise o administrador.');
+    return '<div class="sec" style="padding-top:12px"><div class="aviso ' + (sp.nivel === 'vence' ? 'info' : 'warn') + '" role="status" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:180px">' + esc(txt) + '</span>' +
+      (S.ehAdmin && sp.p.link ? '<a class="btn peq" href="' + esc(sp.p.link) + '" target="_blank" rel="noopener" style="width:auto;padding:0 14px;text-decoration:none">Pagar</a>' : '') + '</div></div>';
+  }
+  function travaPlano() {
+    if (S.modo !== 'nuvem' || !S.perfil || S.ehDono) return null; // quem criou o app nunca trava
+    const sp = S.situacaoPlano(); if (sp.nivel !== 'bloqueado') return null;
+    return () => ({ html: '<div class="sec" style="padding-top:40px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center">' + (window.EMBLEMA_MATUTA ? '<img src="' + window.EMBLEMA_MATUTA + '" alt="" style="width:72px;height:72px">' : '') +
+      '<h1 style="margin:0;font-size:22px">Plano do app em atraso</h1><p style="margin:0">A mensalidade de <b>' + R$p(sp.p.valor) + '</b> venceu em <b>' + S.fmtData(S.deKey(sp.p.vencimento)) + '</b>. O app volta a funcionar assim que o pagamento for confirmado (Pix confirma em minutos).</p>' +
+      (S.ehAdmin && sp.p.link ? '<a class="btn" href="' + esc(sp.p.link) + '" target="_blank" rel="noopener" style="max-width:320px;text-decoration:none">Pagar agora (Pix, boleto ou cartão)</a>' : '<p class="dica" style="margin:0">Avise um administrador para fazer o pagamento.</p>') +
+      '<button class="btn sec2" data-a="plRecarregar" style="max-width:320px">Já paguei · verificar de novo</button><button class="lnk" data-a="sair">Sair da conta</button></div>', semNav: true, acoes: {
+        plRecarregar: () => { toast('A confirmação chega em até 1 hora depois do pagamento.'); render(); },
+        sair: () => modal('<h3>Sair da conta?</h3><button class="btn perigo" data-m="sim">Sair</button><button class="btn sec2" data-m="nao">Cancelar</button>', { sim: () => FirebaseSync.sair(), nao: fecharModal })
+      } });
+  }
+  function planoAjustesHtml() {
+    if (!S.ehAdmin) return '';
+    const sp = S.situacaoPlano();
+    if (sp.nivel === 'livre') return '';
+    const a = sp.a, st = { em_dia: ['Em dia', '#E2F3E5', '#1E6B2F'], vence: ['Fatura aberta', '#FDECC8', '#7A4B00'], atrasado: ['Em atraso', '#FBE3E1', '#B3261E'], bloqueado: ['Bloqueado', '#FBE3E1', '#B3261E'] }[sp.nivel];
+    return '<h2 style="margin:14px 0 0;font-size:17px">Plano do app</h2><div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>' + R$p(a.valor) + ' por mês</b><span class="pill" style="background:' + st[1] + ';color:' + st[2] + '">' + st[0] + '</span></div>' +
+      (sp.p ? '<span class="dica" style="margin:0">Próxima fatura: ' + R$p(sp.p.valor) + ' · vence ' + S.fmtData(S.deKey(sp.p.vencimento)) + '</span>' : '') +
+      (a.ultimoPagamento ? '<span class="dica" style="margin:0">Último pagamento: ' + R$p(a.ultimoPagamento.valor) + (a.ultimoPagamento.pagoEm ? ' em ' + S.fmtData(S.deKey(a.ultimoPagamento.pagoEm)) : '') + '</span>' : '') +
+      (a.ambiente === 'sandbox' ? '<span class="tag">TESTE · sem cobrança de verdade</span>' : '') +
+      (sp.p && sp.p.link ? '<a class="btn peq" href="' + esc(sp.p.link) + '" target="_blank" rel="noopener" style="text-decoration:none">Pagar (Pix, boleto ou cartão)</a>' : '') +
+      '<span class="dica" style="margin:0">Pagamento atrasado: o app avisa por ' + plural(a.carenciaDias != null ? a.carenciaDias : 5, 'dia', 'dias') + ' e depois trava até pagar.</span></div>';
+  }
   function avisoHtml() {
-    return S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '';
+    return avisoPlanoHtml() + (S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '');
   }
   function navHtml(aba) {
     const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['estoque', 'Estoque'], ['pedidos', 'Pedidos'], ['cotacoes', 'Cotação'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
@@ -5631,7 +5665,7 @@
     const ondeDados = S.modo === 'nuvem'
       ? 'Os dados ficam guardados online e são os mesmos em todos os celulares conectados.'
       : 'Os dados ficam guardados só neste celular. Faça backup com frequência e guarde o arquivo no Drive ou no WhatsApp.';
-    let html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' +
+    let html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + planoAjustesHtml() +
       '<h2 style="margin:6px 0 0;font-size:17px">Estabelecimento</h2><p class="dica" style="margin:0">Sai no rodapé das etiquetas a partir de 60×40 e no relatório.</p>' +
       '<div class="campo"><label class="lbl" for="a-nome">Nome</label><input id="a-nome" class="inp" value="' + esc(a.nome) + '" maxlength="40" placeholder="Ex.: Restaurante Sabor da Casa"></div>' +
       '<div class="campo"><label class="lbl" for="a-cnpj">CNPJ</label><input id="a-cnpj" class="inp" inputmode="numeric" value="' + esc(a.cnpj) + '" placeholder="00.000.000/0000-00"><div class="msg-erro" id="cnpj-err" hidden>CNPJ precisa ter 14 números.</div></div>' +
