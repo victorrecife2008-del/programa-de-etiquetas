@@ -1140,7 +1140,7 @@ const Store = (() => {
   // ===== Pedidos de fornecedores (entregas da semana) =====
   // O romaneio (PDF ou foto) vai na coleção "anexos", cortado em partes de até ~700 mil caracteres (limite do documento).
   const PARTE = 700000;
-  const pedidos = () => Array.from(mem.pedidos.values()).filter((p) => ehDaLoja(p.loja)).sort((a, b) => String(a.dia).localeCompare(String(b.dia)) || String(a.criadoEm).localeCompare(String(b.criadoEm)));
+  const pedidos = () => Array.from(mem.pedidos.values()).filter((p) => p.tipo !== 'cotacao' && ehDaLoja(p.loja)).sort((a, b) => String(a.dia).localeCompare(String(b.dia)) || String(a.criadoEm).localeCompare(String(b.criadoEm)));
   const pedido = (id) => mem.pedidos.get(id) || null;
   function salvarPedido(p) {
     p.atualizadoEm = new Date().toISOString();
@@ -1149,6 +1149,13 @@ const Store = (() => {
     emitir('dados');
     return escrever('pedidos/' + id, corpo);
   }
+  // ===== Cotações (pedido da semana): itens com estoque e quanto pedir, preços de cada fornecedor e os pedidos gerados =====
+  // (guardadas na coleção dos pedidos, com tipo 'cotacao': mesmas permissões das lojas)
+  const cotacoes = () => Array.from(mem.pedidos.values()).filter((c) => c.tipo === 'cotacao' && ehDaLoja(c.loja)).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const cotacao = (id) => { const c = mem.pedidos.get(id); return c && c.tipo === 'cotacao' ? c : null; };
+  function salvarCotacao(c) { c.tipo = 'cotacao'; c.atualizadoEm = new Date().toISOString(); mem.pedidos.set(c.id, c); const { id, ...corpo } = c; emitir('dados'); return escrever('pedidos/' + id, corpo); }
+  function novaCotacao(loja) { const c = { id: uid(), loja, dia: diaKey(new Date()), criadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', status: 'aberta', itens: [], fornecedores: [], escolhas: {} }; salvarCotacao(c); return c; }
+  function excluirCotacao(id) { mem.pedidos.delete(id); emitir('dados'); return escrever('pedidos/' + id, null); }
   // Número sequencial do pedido de compra (um contador só para todas as lojas, no banco)
   const maiorSeq = () => Array.from(mem.pedidos.values()).reduce((a, p) => Math.max(a, Number(p.seq) || 0), 0);
   async function proximoNumeroPedido() {
@@ -1164,7 +1171,7 @@ const Store = (() => {
   let numerando = false;
   async function numerarPedidosAntigos() {
     if (numerando || modo !== 'nuvem' || !(!perfil || perfil.papel === 'admin')) return 0;
-    const sem = Array.from(mem.pedidos.values()).filter((p) => !p.seq).sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+    const sem = Array.from(mem.pedidos.values()).filter((p) => !p.seq && p.tipo !== 'cotacao').sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
     if (!sem.length) return 0;
     numerando = true;
     try { for (const p of sem) { p.seq = await proximoNumeroPedido(); salvarPedido(p); } } finally { numerando = false; }
@@ -1492,7 +1499,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,

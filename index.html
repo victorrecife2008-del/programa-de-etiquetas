@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'e5e284db3c'; window.__VERSAO_EM = '2026-12-14T12:21:41Z';
+window.__VERSAO = '13674e75ff'; window.__VERSAO_EM = '2026-12-14T13:00:03Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1593,7 +1593,7 @@ const Store = (() => {
   // ===== Pedidos de fornecedores (entregas da semana) =====
   // O romaneio (PDF ou foto) vai na coleção "anexos", cortado em partes de até ~700 mil caracteres (limite do documento).
   const PARTE = 700000;
-  const pedidos = () => Array.from(mem.pedidos.values()).filter((p) => ehDaLoja(p.loja)).sort((a, b) => String(a.dia).localeCompare(String(b.dia)) || String(a.criadoEm).localeCompare(String(b.criadoEm)));
+  const pedidos = () => Array.from(mem.pedidos.values()).filter((p) => p.tipo !== 'cotacao' && ehDaLoja(p.loja)).sort((a, b) => String(a.dia).localeCompare(String(b.dia)) || String(a.criadoEm).localeCompare(String(b.criadoEm)));
   const pedido = (id) => mem.pedidos.get(id) || null;
   function salvarPedido(p) {
     p.atualizadoEm = new Date().toISOString();
@@ -1602,6 +1602,13 @@ const Store = (() => {
     emitir('dados');
     return escrever('pedidos/' + id, corpo);
   }
+  // ===== Cotações (pedido da semana): itens com estoque e quanto pedir, preços de cada fornecedor e os pedidos gerados =====
+  // (guardadas na coleção dos pedidos, com tipo 'cotacao': mesmas permissões das lojas)
+  const cotacoes = () => Array.from(mem.pedidos.values()).filter((c) => c.tipo === 'cotacao' && ehDaLoja(c.loja)).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const cotacao = (id) => { const c = mem.pedidos.get(id); return c && c.tipo === 'cotacao' ? c : null; };
+  function salvarCotacao(c) { c.tipo = 'cotacao'; c.atualizadoEm = new Date().toISOString(); mem.pedidos.set(c.id, c); const { id, ...corpo } = c; emitir('dados'); return escrever('pedidos/' + id, corpo); }
+  function novaCotacao(loja) { const c = { id: uid(), loja, dia: diaKey(new Date()), criadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', status: 'aberta', itens: [], fornecedores: [], escolhas: {} }; salvarCotacao(c); return c; }
+  function excluirCotacao(id) { mem.pedidos.delete(id); emitir('dados'); return escrever('pedidos/' + id, null); }
   // Número sequencial do pedido de compra (um contador só para todas as lojas, no banco)
   const maiorSeq = () => Array.from(mem.pedidos.values()).reduce((a, p) => Math.max(a, Number(p.seq) || 0), 0);
   async function proximoNumeroPedido() {
@@ -1617,7 +1624,7 @@ const Store = (() => {
   let numerando = false;
   async function numerarPedidosAntigos() {
     if (numerando || modo !== 'nuvem' || !(!perfil || perfil.papel === 'admin')) return 0;
-    const sem = Array.from(mem.pedidos.values()).filter((p) => !p.seq).sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+    const sem = Array.from(mem.pedidos.values()).filter((p) => !p.seq && p.tipo !== 'cotacao').sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
     if (!sem.length) return 0;
     numerando = true;
     try { for (const p of sem) { p.seq = await proximoNumeroPedido(); salvarPedido(p); } } finally { numerando = false; }
@@ -1945,7 +1952,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
@@ -3901,6 +3908,7 @@ const BtPrinter = (() => {
     if (ui.pedSem == null) ui.pedSem = 0;
     if (S.ehAdmin && !ui.pedNumerou) { ui.pedNumerou = true; setTimeout(() => S.numerarPedidosAntigos().then((n) => { if (n) { toast(plural(n, 'pedido antigo ganhou número', 'pedidos antigos ganharam número') + '.'); atualizar(); } }), 1500); }
     if (ui.pedAba === 'conf') return viewPedidosConferidos();
+    if (ui.pedAba === 'cot') return viewListaCotacoes();
     if (ui.pedLoja == null || S.lojas().length > 1) ui.pedLoja = ''; // multiloja: só os pedidos da loja em uso
     const ini = S.addDias(inicioSemana(new Date()), 7 * ui.pedSem), dias = Array.from({ length: 7 }, (_, i) => S.diaKey(S.addDias(ini, i)));
     const daLoja = (p) => !ui.pedLoja || S.norm(p.loja) === S.norm(ui.pedLoja);
@@ -3954,9 +3962,185 @@ const BtPrinter = (() => {
   }
   function abasPedidos(at) {
     const nConf = S.pedidos().filter(pedRecebido).length, nRec = S.pedidos().filter((p) => !pedRecebido(p)).length;
-    return '<div class="seg" style="grid-template-columns:1fr 1fr" role="tablist" aria-label="Pedidos">' +
+    const nCot = S.cotacoes().filter((c) => c.status !== 'fechada').length;
+    return '<div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="tablist" aria-label="Pedidos">' +
       '<button role="tab" data-a="pedAba" data-v="rec" aria-pressed="' + (at === 'rec') + '">A receber' + (nRec ? ' · ' + nRec : '') + '</button>' +
+      '<button role="tab" data-a="pedAba" data-v="cot" aria-pressed="' + (at === 'cot') + '">Da semana' + (nCot ? ' · ' + nCot : '') + '</button>' +
       '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button></div>';
+  }
+  // ===== Pedido da semana / cotação: itens com quanto tem em estoque e quanto pedir; preços de cada fornecedor; gera os pedidos =====
+  function viewListaCotacoes() {
+    const cs = S.cotacoes(), loja = S.minhaLoja();
+    let html = '<header class="hdr"><h1><span class="sup">Compras</span>Pedidos</h1></header><div class="sec">' + abasPedidos('cot') +
+      '<p class="dica" style="margin:0">Monte a lista de compras da semana: o app mostra <b>quanto tem em estoque</b> de cada item e você diz <b>quanto vai pedir</b>. Mande para os fornecedores cotarem, anote os preços e o app mostra o mais barato e gera os pedidos.</p>' +
+      '<button class="btn" data-a="cotNova">' + I.mais + 'Novo pedido da semana · ' + esc(loja) + '</button>';
+    if (!cs.length) html += '<div class="vazio">Nenhum pedido da semana ainda.</div>';
+    cs.forEach((c) => {
+      const tot = c.itens.filter((i) => i.qtd > 0).length;
+      html += '<a class="card linha" href="#/cotacao/' + c.id + '" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Semana de ' + S.fmtData(S.deKey(c.dia)) + ' · ' + esc(c.loja) + '</span><span class="t2">' + plural(tot, 'item', 'itens') + ' · ' + plural((c.fornecedores || []).length, 'fornecedor', 'fornecedores') + (c.por ? ' · ' + esc(c.por) : '') + '</span></span>' +
+        '<span class="pill" style="background:' + (c.status === 'fechada' ? '#E2F3E5;color:#1E6B2F' : '#FDECC8;color:#7A4B00') + '">' + (c.status === 'fechada' ? 'Pedidos gerados' : 'Em cotação') + '</span></a>';
+    });
+    html += '</div>';
+    return { html, aba: 'pedidos', acoes: {
+      pedAba: (b) => { ui.pedAba = b.dataset.v; atualizar(); },
+      cotNova: () => { const c = S.novaCotacao(loja); ir('#/cotacao/' + c.id); }
+    } };
+  }
+  const R2c = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+  const numBR = (v) => { const n = Number(String(v || '').replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
+  function estoqueDoItemCot(c, i) {
+    const doc = S.estoqueRel(c.loja), p = i.produtoId && S.produto(i.produtoId), it = itemEstoqueDo(i.nome, doc) || (p && itemEstoqueDo(p.nome, doc));
+    return it ? { atual: Number(it.atual) || 0, vendaDia: Number(it.vendaDia) || 0, minimo: Number(it.minimo) || 0, unidade: String(it.unidade || i.unidade || '').toLowerCase() } : null;
+  }
+  // mais barato por item entre os fornecedores com preço
+  function melhoresCot(c) {
+    const out = {};
+    c.itens.forEach((i, k) => { let m = null; (c.fornecedores || []).forEach((f) => { const v = Number((f.precos || {})[i.chave]); if (v > 0 && (!m || v < m.v)) m = { f: f.nome, v }; }); out[i.chave] = m; });
+    return out;
+  }
+  VIEWS.cotacao = (r) => {
+    const c = S.cotacao(r.arg);
+    if (!c) { setTimeout(() => { ui.pedAba = 'cot'; ir('#/pedidos'); }, 0); return { html: '', semNav: true }; }
+    const fechada = c.status === 'fechada', mel = melhoresCot(c), forns = c.fornecedores || [];
+    const esc0 = (i) => (c.escolhas || {})[i.chave] || (mel[i.chave] && mel[i.chave].f) || '';
+    const preco = (f, i) => Number((f.precos || {})[i.chave]) || 0;
+    const itensQ = c.itens.filter((i) => i.qtd > 0);
+    let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" data-a="voltarCot" aria-label="Voltar">' + I.voltar + '</a><h1>Pedido da semana</h1></header><div class="sec">' +
+      '<div class="card linha"><span class="tx"><span class="t1">' + esc(c.loja) + ' · semana de ' + S.fmtData(S.deKey(c.dia)) + '</span><span class="t2">' + plural(itensQ.length, 'item para pedir', 'itens para pedir') + (c.por ? ' · ' + esc(c.por) : '') + (fechada ? ' · <b style="color:var(--green)">pedidos gerados</b>' : '') + '</span></span></div>';
+    // 1. itens
+    html += '<div class="sec-t" style="padding:6px 0 0"><h2>1. Itens</h2></div>';
+    if (!c.itens.length) html += '<div class="vazio">Adicione os produtos ou use "Sugerir pelo estoque".</div>';
+    c.itens.forEach((i, k) => {
+      const e = estoqueDoItemCot(c, i), un = String(i.unidade || (e && e.unidade) || 'un').toLowerCase();
+      html += '<div class="card" style="padding:8px 10px 8px 14px;display:flex;gap:8px;align-items:center"><span style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(i.nome) + '</span>' +
+        '<span class="dica" style="margin:0">' + (e ? 'Em estoque: <b style="color:' + (e.atual <= 0 ? '#B3261E' : 'inherit') + '">' + S.fmtNum(e.atual) + ' ' + esc(e.unidade || un) + '</b>' + (e.vendaDia ? ' · usa ~' + S.fmtNum(Math.round(e.vendaDia * 10) / 10) + '/dia' : '') : 'Sem estoque no sistema') + '</span></span>' +
+        '<label style="display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--quiet)">Pedir<input class="inp" data-cq="' + k + '" inputmode="decimal" value="' + (i.qtd ? String(i.qtd).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:74px;height:42px;text-align:center;font-weight:700;font-size:16px"></label>' +
+        '<span style="font-size:13px;width:26px">' + esc(un) + '</span>' + (fechada ? '' : '<button class="lnk perigo" data-a="cotTirar" data-i="' + k + '" aria-label="Tirar ' + esc(i.nome) + '" style="min-height:0;padding:4px">✕</button>') + '</div>';
+    });
+    if (!fechada) html += '<div class="grid2"><button class="btn sec2 peq" data-a="cotAdd">' + I.mais + 'Adicionar produto</button><button class="btn sec2 peq" data-a="cotSugerir">Sugerir pelo estoque</button></div>';
+    // 2. fornecedores
+    html += '<div class="sec-t" style="padding:10px 0 0"><h2>2. Cotação</h2></div>';
+    if (itensQ.length) html += '<div class="grid2"><button class="btn sec2 peq" data-a="cotPdf">' + I.pdf + 'Lista em PDF</button><button class="btn sec2 peq" data-a="cotWpp">Mandar no WhatsApp</button></div>';
+    forns.forEach((f, fi) => {
+      const tot = itensQ.reduce((a, i) => a + preco(f, i) * i.qtd, 0), nP = itensQ.filter((i) => preco(f, i) > 0).length;
+      const aberto = ui.cotForn === fi;
+      html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><button class="lnk" data-a="cotAbrirF" data-i="' + fi + '" style="min-height:0;padding:0;font-weight:700;font-size:16px;text-align:left">' + (aberto ? '▾ ' : '▸ ') + esc(f.nome) + '</button><span style="white-space:nowrap;font-size:13px">' + nP + '/' + itensQ.length + ' preços · <b>' + R2c(tot) + '</b></span></div>' +
+        (aberto ? itensQ.map((i) => { const m = mel[i.chave]; return '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">' + esc(i.nome) + ' <span class="dica">(' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + ')</span></span>' +
+            '<input class="inp" data-cp="' + fi + '|' + esc(i.chave) + '" inputmode="decimal" placeholder="R$ un." value="' + (preco(f, i) ? String(preco(f, i)).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:96px;height:40px;text-align:right' + (m && m.f === f.nome ? ';border-color:var(--green);font-weight:700' : '') + '"></label>'; }).join('') +
+          '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">Prazo de pagamento</span><input class="inp" data-cpz="' + fi + '" value="' + esc(f.prazo || '') + '" placeholder="Ex.: 14 dias" ' + (fechada ? 'disabled ' : '') + 'style="width:140px;height:40px"></label>' +
+          (fechada ? '' : '<div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
+    });
+    if (!fechada) html += '<button class="btn sec2 peq" data-a="cotAddF">' + I.mais + 'Adicionar fornecedor</button>';
+    // 3. comparação
+    if (forns.length && itensQ.length) {
+      html += '<div class="sec-t" style="padding:10px 0 0"><h2>3. Comparar e escolher</h2></div>';
+      let totEsc = 0;
+      itensQ.forEach((i) => {
+        const e = esc0(i), m = mel[i.chave];
+        html += '<div class="card" style="padding:8px 12px;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600">' + esc(i.nome) + ' <span class="dica">· ' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></span><div class="chips">' +
+          forns.map((f) => { const v = preco(f, i); if (!(v > 0)) return ''; if (f.nome === e) totEsc += v * i.qtd;
+            return '<button class="chip" data-a="cotEsc" data-k="' + esc(i.chave) + '" data-v="' + esc(f.nome) + '" aria-pressed="' + (f.nome === e) + '"' + (fechada ? ' disabled' : '') + '>' + esc(f.nome) + ' · ' + R2c(v) + (m && m.f === f.nome ? ' ★' : '') + '</button>'; }).join('') +
+          (forns.some((f) => preco(f, i) > 0) ? '' : '<span class="dica">Sem preço ainda</span>') + '</div></div>';
+      });
+      html += '<div class="card linha"><span class="tx"><span class="t1">Total escolhido</span><span class="t2">★ = mais barato</span></span><b style="font-size:18px">' + R2c(totEsc) + '</b></div>';
+      if (!fechada) html += '<button class="btn" data-a="cotGerar">Gerar os pedidos</button>';
+      else if ((c.pedidos || []).length) html += '<div class="dica">Pedidos gerados: ' + c.pedidos.map((id) => { const p = S.pedido(id); return p ? '<a href="#/pedidos/' + id + '">nº ' + S.numPedido(p) + ' ' + esc(p.fornecedor) + '</a>' : ''; }).join(' · ') + '</div>';
+    }
+    if (!fechada && S.ehAdmin) html += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center">Apagar este pedido da semana</button>';
+    html += '</div>';
+    const salvar = () => S.salvarCotacao(c);
+    const linhaPdf = () => itensQ.map((i) => [i.nome, String(i.unidade || 'un').toLowerCase(), S.fmtNum(i.qtd)]);
+    const textoCot = (forn) => '*Cotação · ' + c.loja + ' · semana de ' + S.fmtData(S.deKey(c.dia)) + '*' + (forn ? '\nPara: ' + forn : '') + '\n\n' + itensQ.map((i) => '• ' + i.nome + ' — ' + S.fmtNum(i.qtd) + ' ' + String(i.unidade || 'un').toLowerCase()).join('\n') + '\n\nPor favor, mande o preço de cada item e o prazo de pagamento.';
+    return { html, semNav: true, acoes: {
+      voltarCot: () => { ui.pedAba = 'cot'; },
+      input: (el) => {
+        if (el.dataset.cq != null) { const i = c.itens[Number(el.dataset.cq)]; if (i) { i.qtd = numBR(el.value); clearTimeout(ui.cotT); ui.cotT = setTimeout(salvar, 600); } }
+        if (el.dataset.cp != null) { const [fi, ch] = el.dataset.cp.split('|'); const f = forns[Number(fi)]; if (f) { f.precos = f.precos || {}; f.precos[ch] = numBR(el.value); clearTimeout(ui.cotT); ui.cotT = setTimeout(salvar, 600); } }
+        if (el.dataset.cpz != null) { const f = forns[Number(el.dataset.cpz)]; if (f) { f.prazo = el.value; clearTimeout(ui.cotT); ui.cotT = setTimeout(salvar, 600); } }
+      },
+      change: () => { clearTimeout(ui.cotT); salvar(); atualizar(); },
+      cotAdd: () => escolherProdutoPedido({ itens: [] }, (x) => {
+        if (c.itens.some((i) => i.produtoId === x.id)) { toast(x.nome + ' já está na lista.'); return; }
+        c.itens.push({ chave: uidCot(), produtoId: x.id, nome: x.nome, unidade: unidadeDoProduto(x), qtd: 0 }); salvar(); atualizar(); }),
+      cotSugerir: () => {
+        const doc = S.estoqueRel(c.loja); if (!doc) { toast(c.loja + ' não tem estoque no sistema.'); return; }
+        let n = 0;
+        S.produtos().forEach((p) => {
+          const it = itemEstoqueDo(p.nome, doc); if (!it || it.controla === false) return;
+          const venda = Number(it.vendaDia) || 0, min = Number(it.minimo) || 0, atual = Number(it.atual) || 0;
+          const precisa = Math.ceil(Math.max(0, venda * 7 + min - atual));
+          if (!(precisa > 0)) return;
+          const ex = c.itens.find((i) => i.produtoId === p.id);
+          if (ex) { if (!ex.qtd) { ex.qtd = precisa; n++; } } else { c.itens.push({ chave: uidCot(), produtoId: p.id, nome: p.nome, unidade: String(it.unidade || unidadeDoProduto(p)).toLowerCase(), qtd: precisa }); n++; }
+        });
+        salvar(); atualizar(); toast(n ? plural(n, 'item sugerido', 'itens sugeridos') + ' (uso de 7 dias + mínimo − estoque). Ajuste as quantidades.' : 'Nada para sugerir: o estoque cobre a semana.');
+      },
+      cotTirar: (b) => { c.itens.splice(Number(b.dataset.i), 1); salvar(); atualizar(); },
+      cotAddF: () => {
+        const sug = Array.from(new Set(S.pedidos().map((p) => p.fornecedor).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+        modal('<h3>Adicionar fornecedor</h3><input id="cf-nome" class="inp" list="cf-l" placeholder="Nome do fornecedor" autocomplete="off"><datalist id="cf-l">' + sug.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
+          (sug.length ? '<div class="chips">' + sug.filter((x) => !forns.some((f) => S.norm(f.nome) === S.norm(x))).slice(0, 12).map((x) => '<button class="chip" data-m="usar" data-v="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' : '') +
+          '<button class="btn" data-m="ok">Adicionar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          usar: (b, m) => { $('#cf-nome', m).value = b.dataset.v; },
+          ok: (b, m) => { const n = $('#cf-nome', m).value.trim(); if (!n) return; if (forns.some((f) => S.norm(f.nome) === S.norm(n))) { toast(n + ' já está.'); return; } c.fornecedores = forns.concat([{ nome: n, precos: {}, prazo: '' }]); ui.cotForn = c.fornecedores.length - 1; fecharModal(); salvar(); atualizar(); },
+          nao: fecharModal });
+      },
+      cotAbrirF: (b) => { const i = Number(b.dataset.i); ui.cotForn = ui.cotForn === i ? null : i; atualizar(); },
+      cotTirarF: (b) => { const f = forns[Number(b.dataset.i)]; modal('<h3>Tirar ' + esc(f.nome) + '?</h3><p>Os preços dele somem desta cotação.</p><button class="btn perigo" data-m="sim">Tirar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { c.fornecedores = forns.filter((x) => x !== f); Object.keys(c.escolhas || {}).forEach((k) => { if (c.escolhas[k] === f.nome) delete c.escolhas[k]; }); fecharModal(); salvar(); atualizar(); } }); },
+      cotEsc: (b) => { c.escolhas = Object.assign({}, c.escolhas || {}, { [b.dataset.k]: b.dataset.v }); salvar(); atualizar(); },
+      cotPdf: async (b) => { b.disabled = true; await tabelaPdf('PEDIDO DA SEMANA · COTAÇÃO', c.loja + ' · semana de ' + S.fmtData(S.deKey(c.dia)), [['Produto', 88], ['Unid.', 16], ['Quantidade', 26, true], ['Preço unit.', 28], ['Total', 28]], linhaPdf(), 'cotacao-' + nomeArquivo(c.loja) + '-' + c.dia + '.pdf'); atualizar(); },
+      cotWpp: () => window.open('https://wa.me/?text=' + encodeURIComponent(textoCot('')), '_blank', 'noopener'),
+      cotWppF: (b) => { const f = forns[Number(b.dataset.i)]; window.open('https://wa.me/?text=' + encodeURIComponent(textoCot(f.nome)), '_blank', 'noopener'); },
+      cotExcluir: () => modal('<h3>Apagar este pedido da semana?</h3><button class="btn perigo" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { fecharModal(); S.excluirCotacao(c.id); ui.pedAba = 'cot'; ir('#/pedidos'); } }),
+      cotGerar: () => {
+        const grupos = {};
+        itensQ.forEach((i) => { const e = esc0(i); if (!e) return; const f = forns.find((x) => x.nome === e); const v = f ? preco(f, i) : 0; (grupos[e] = grupos[e] || []).push({ produtoId: i.produtoId || '', nome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: i.qtd, preco: v }); });
+        const semPreco = itensQ.filter((i) => !esc0(i)).map((i) => i.nome);
+        const nomes = Object.keys(grupos); if (!nomes.length) { toast('Coloque os preços e escolha os fornecedores.'); return; }
+        const amanha = S.diaKey(S.addDias(new Date(), 1));
+        modal('<h3>Gerar ' + plural(nomes.length, 'pedido', 'pedidos') + '?</h3><p>' + nomes.map((n) => '<b>' + esc(n) + '</b>: ' + plural(grupos[n].length, 'item', 'itens') + ' · ' + R2c(grupos[n].reduce((a, i) => a + i.qtd * i.preco, 0))).join('<br>') + '</p>' +
+          (semPreco.length ? '<div class="aviso warn">Sem fornecedor escolhido (ficam de fora): ' + esc(semPreco.join(', ')) + '</div>' : '') +
+          '<div class="campo"><label class="lbl" for="cg-dia">Dia da entrega</label><input id="cg-dia" class="inp" type="date" value="' + amanha + '"></div><button class="btn" data-m="sim">Gerar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          nao: fecharModal,
+          sim: async (b, m) => {
+            const dia = $('#cg-dia', m).value || amanha; b.disabled = true; b.textContent = 'Gerando…';
+            const ids = [];
+            for (const n of nomes) {
+              const f = forns.find((x) => x.nome === n) || {}, itens = grupos[n];
+              const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado do pedido da semana', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
+              p.seq = await S.proximoNumeroPedido();
+              S.salvarPedido(p); ids.push(p.id);
+            }
+            c.status = 'fechada'; c.pedidos = ids; c.fechadaEm = new Date().toISOString(); salvar(); fecharModal();
+            toast(plural(ids.length, 'pedido gerado', 'pedidos gerados') + '. Estão em Pedidos › A receber.'); atualizar();
+          }
+        });
+      }
+    } };
+  };
+  const uidCot = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  // PDF simples em A4 com uma tabela (cotação etc.)
+  async function tabelaPdf(titulo, sub, cols, linhas, arquivo) {
+    const K = 5, W = 210, H = 297, M = 12, pags = [], LH = 8, hoje = new Date();
+    let c, ctx, y;
+    const mm = (v) => v * K, f = (peso, t) => { ctx.font = peso + ' ' + mm(t).toFixed(1) + 'px "DM Sans", Arial, sans-serif'; };
+    const cortar = (t, max) => { t = String(t == null ? '' : t); if (ctx.measureText(t).width <= mm(max)) return t; while (t.length > 1 && ctx.measureText(t + '…').width > mm(max)) t = t.slice(0, -1); return t + '…'; };
+    const nova = () => { c = document.createElement('canvas'); c.width = mm(W); c.height = mm(H); ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.fillStyle = '#000'; pags.push(c); y = M; };
+    const cab = () => { ctx.fillStyle = '#eee'; ctx.fillRect(mm(M), mm(y), mm(W - 2 * M), mm(6.5)); ctx.fillStyle = '#000'; f('700', 2.8); let x = M; cols.forEach((co) => { ctx.textAlign = co[2] ? 'right' : 'left'; ctx.fillText(co[0], mm(co[2] ? x + co[1] - 2 : x + 1.5), mm(y + 4.4)); x += co[1]; }); ctx.textAlign = 'left'; y += 6.5; };
+    nova();
+    f('700', 6); ctx.fillText(titulo, mm(M), mm(y + 6)); f('400', 3.2); ctx.fillText(sub, mm(M), mm(y + 11.5)); y += 18; cab();
+    linhas.forEach((l) => {
+      if (y + LH > H - M - 8) { nova(); cab(); }
+      let x = M; f('400', 3.1);
+      cols.forEach((co, j) => { const v = l[j] == null ? '' : l[j]; ctx.textAlign = co[2] ? 'right' : 'left'; ctx.fillText(cortar(v, co[1] - 3), mm(co[2] ? x + co[1] - 2 : x + 1.5), mm(y + 5.4)); if (j >= l.length) { ctx.strokeStyle = '#999'; ctx.lineWidth = mm(0.2); ctx.strokeRect(mm(x + 1), mm(y + 1), mm(co[1] - 3), mm(LH - 2)); } x += co[1]; });
+      ctx.textAlign = 'left'; ctx.fillStyle = '#ccc'; ctx.fillRect(mm(M), mm(y + LH - 0.2), mm(W - 2 * M), 1); ctx.fillStyle = '#000'; y += LH;
+    });
+    y += 8; if (y + 20 > H - M) nova();
+    f('400', 3); ctx.fillText('Fornecedor: _______________________________    Prazo de pagamento: ______________', mm(M), mm(y + 4));
+    pags.forEach((pc, i) => { const cx = pc.getContext('2d'); cx.font = '400 ' + mm(2.4) + 'px "DM Sans", Arial, sans-serif'; cx.fillStyle = '#555'; cx.fillText(titulo + ' · ' + S.fmtData(hoje) + ' · página ' + (i + 1) + ' de ' + pags.length, mm(M), mm(H - 6)); });
+    const bytes = Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.9);
+    const r = await salvarArquivo(arquivo, bytes);
+    if (r === 'ok') toast('PDF salvo.');
   }
   // Aba dos pedidos já conferidos: por dia em que foram conferidos, com filtro de período
   function viewPedidosConferidos() {
@@ -4015,13 +4199,14 @@ const BtPrinter = (() => {
         '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 2px 0"><b style="color:#C00000">TOTAL DO PEDIDO</b><b id="pi-total" style="color:#C00000;font-size:17px">' + (valorPedTxt({ valor: p.valor }) || 'R$ 0,00') + '</b></div></div>' : '') +
       '<button type="button" class="btn sec2" data-a="piAdd">' + I.mais + 'Adicionar produto</button>';
   }
-  function escolherProdutoPedido(p) {
+  function escolherProdutoPedido(p, aoEscolher) {
     const lista = (q) => { const b = S.norm(q); const ps = S.produtos().filter((x) => !b || S.norm(x.nome).includes(b) || S.norm(x.categoria).includes(b)).slice(0, 80);
       return ps.length ? ps.map((x) => '<button class="lst-item" data-m="pick" data-id="' + x.id + '"><span style="flex:1;display:flex;flex-direction:column;text-align:left"><span style="font-weight:600">' + esc(x.nome) + '</span><span class="dica">' + esc(x.categoria) + (Number((x.fiscal || {}).custo) > 0 ? ' · último custo R$ ' + Number(x.fiscal.custo).toFixed(2).replace('.', ',') : '') + ((p.itens || []).some((i) => i.produtoId === x.id) ? ' · já está no pedido' : '') + '</span></span></button>').join('') : '<div class="vazio">Nada encontrado.</div>'; };
     modal('<h3>Adicionar produto</h3><input id="m-busca" class="inp" type="search" placeholder="Buscar produto ou categoria" autofocus><div class="picker-lista" id="m-lista">' + lista('') + '</div><button class="btn sec2" data-m="fechar">Fechar</button>', {
       input: (el, m) => { if (el.id === 'm-busca') $('#m-lista', m).innerHTML = lista(el.value); },
       pick: (b) => {
         const x = S.produto(b.dataset.id); if (!x) return;
+        if (aoEscolher) { fecharModal(); aoEscolher(x); return; }
         p.itens = p.itens || [];
         if (!p.itens.some((i) => i.produtoId === x.id)) p.itens.push({ produtoId: x.id, nome: x.nome, unidade: String((x.fiscal || {}).unidade || x.unidadeEstoque || 'UN').toUpperCase(), qtd: 1, preco: Number((x.fiscal || {}).custo) || 0 });
         totalItensPed(p); fecharModal(); atualizar(); toast(x.nome + ' no pedido.');
