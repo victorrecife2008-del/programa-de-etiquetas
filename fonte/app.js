@@ -1163,6 +1163,13 @@
       cotNova: () => { const c = S.novaCotacao(loja); ir('#/cotacao/' + c.id); }
     } };
   }
+  // pedidos gerados da cotação: cada um com o PDF no modelo da planilha para mandar ao fornecedor; vão para Pedidos › A receber (conferência na entrega)
+  function cardsPedidosCot(c) {
+    const ps = (c.pedidos || []).map((id) => S.pedido(id)).filter(Boolean);
+    return '<div class="sec-t" style="padding:4px 0 0"><h2>Pedidos gerados</h2></div><p class="dica" style="margin:0">Mande cada pedido ao fornecedor. Eles já estão em <b>Pedidos › A receber</b> no dia da entrega, para conferir quando chegar.</p>' +
+      ps.map((p) => '<div class="card" style="display:flex;flex-direction:column;gap:8px"><a href="#/pedidos/' + p.id + '" style="text-decoration:none;color:inherit;display:flex;justify-content:space-between;gap:8px"><span><b>nº ' + esc(S.numPedido(p)) + ' · ' + esc(p.fornecedor) + '</b><br><span class="dica">Entrega ' + S.fmtData(S.deKey(p.dia)) + ' · ' + plural((p.itens || []).length, 'item', 'itens') + (p.enviadoEm ? ' · <b style="color:var(--green)">enviado</b>' : '') + '</span></span><b>' + R2c(p.valor) + '</b></a>' +
+        '<div class="grid2"><button class="btn sec2 peq" data-a="cotPedPdf" data-id="' + p.id + '">' + I.pdf + 'PDF</button><button class="btn wpp peq" data-a="cotPedWpp" data-id="' + p.id + '">' + I.wpp + 'Enviar ao fornecedor</button></div></div>').join('');
+  }
   const R2c = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
   const numBR = (v) => { const n = Number(String(v || '').replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
   function estoqueDoItemCot(c, i) {
@@ -1235,7 +1242,7 @@
       });
       html += '<div class="card linha"><span class="tx"><span class="t1">Total escolhido</span><span class="t2">★ = mais barato</span></span><b style="font-size:18px">' + R2c(totEsc) + '</b></div>';
       if (!fechada) html += '<button class="btn" data-a="cotGerar">Gerar os pedidos</button>';
-      else if ((c.pedidos || []).length) html += '<div class="dica">Pedidos gerados: ' + c.pedidos.map((id) => { const p = S.pedido(id); return p ? '<a href="#/pedidos/' + id + '">nº ' + S.numPedido(p) + ' ' + esc(p.fornecedor) + '</a>' : ''; }).join(' · ') + '</div>';
+      else if ((c.pedidos || []).length) html += cardsPedidosCot(c);
     }
     if (!fechada && S.ehAdmin) html += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center">Apagar esta cotação</button>';
     html += '</div>';
@@ -1311,6 +1318,8 @@
       cotWpp: () => window.open('https://wa.me/?text=' + encodeURIComponent(textoCot('')), '_blank', 'noopener'),
       cotWppF: (b) => { const f = forns[Number(b.dataset.i)]; window.open('https://wa.me/?text=' + encodeURIComponent(textoCot(f.nome)), '_blank', 'noopener'); },
       cotExcluir: () => modal('<h3>Apagar esta cotação?</h3><button class="btn perigo" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { fecharModal(); S.excluirCotacao(c.id); ir('#/cotacoes'); } }),
+      cotPedPdf: async (b) => { const p = S.pedido(b.dataset.id); if (!p) return; b.disabled = true; const r = await salvarArquivo('pedido-' + (p.seq ? S.numPedido(p) + '-' : '') + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', await pdfPedido(p)); b.disabled = false; if (r === 'ok') toast('PDF do pedido salvo.'); else if (r !== 'recusado') toast('Não foi possível gerar o PDF.'); },
+      cotPedWpp: async (b) => { const p = S.pedido(b.dataset.id); if (!p) return; b.disabled = true; await enviarWhatsApp('pedido-' + (p.seq ? S.numPedido(p) + '-' : '') + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', await pdfPedido(p), textoPedido(p)); if (!p.enviadoEm) { p.enviadoEm = new Date().toISOString(); S.salvarPedido(p); } atualizar(); },
       cotGerar: () => {
         const grupos = {};
         itensQ.forEach((i) => { const e = esc0(i); if (!e) return; const f = forns.find((x) => x.nome === e); const v = f ? preco(f, i) : 0; (grupos[e] = grupos[e] || []).push({ produtoId: i.produtoId || '', nome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: i.qtd, preco: v }); });
@@ -1332,7 +1341,7 @@
             }
             c.status = 'fechada'; c.pedidos = ids; c.fechadaEm = new Date().toISOString(); salvar(); fecharModal();
             forns.filter((x) => x.token).forEach((x) => { S.salvarLinkCotacao(x.token, { loja: c.loja, fornecedor: x.nome, cotacaoId: c.id, status: 'fechada', criadoEm: x.linkEm || '', itens: itensQ.map((i) => ({ chave: i.chave, nome: i.nome, unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })), precos: x.respPrecos || {}, prazo: x.prazo || '', obs: x.obsForn || '', nomeContato: x.nomeContato || '', respondidoEm: x.respondidoEm || '' }).catch(() => {}); });
-            toast(plural(ids.length, 'pedido gerado', 'pedidos gerados') + '. Estão em Pedidos › A receber.'); atualizar();
+            toast(plural(ids.length, 'pedido gerado', 'pedidos gerados') + '. Agora mande cada um ao fornecedor.'); atualizar();
           }
         });
       }
