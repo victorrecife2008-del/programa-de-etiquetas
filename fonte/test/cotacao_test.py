@@ -139,8 +139,16 @@ async def main():
         check('Assaí' in await pg.inner_text('body'), 'pedido gerado aparece em Pedidos › A receber da semana')
         abas = await pg.eval_on_selector_all('[data-a=pedAba]', 'e => e.map(x => x.textContent)')
         check(len(abas) == 2 and not any('Cotação' in a for a in abas), f'Pedidos só com A receber e Conferidos: {abas}')
+        # editar só o nome do item no pedido, sem perder o produto
+        pid = await pg.evaluate("Store.pedidos().find(p => p.obs === 'Gerado da cotação').id")
+        await pg.evaluate(f"(() => {{ const a = document.createElement('a'); a.href = '#/pedidos/{pid}?editar=1'; document.body.appendChild(a); a.click(); a.remove(); }})()"); await pg.wait_for_timeout(400)
+        await pg.click('[data-a=piNome]'); await pg.fill('#pn-nome', 'Arroz Camil tipo 1 5kg'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(200)
+        check('Produto: ' + pr[0]['nome'] in await pg.inner_text('body'), 'pedido mostra o produto embaixo do nome novo')
+        await pg.click('[data-a=salvar]'); await pg.wait_for_timeout(500)
+        it = await pg.evaluate(f"Store.pedido('{pid}').itens[0]")
+        check(it['nome'] == 'Arroz Camil tipo 1 5kg' and it['produtoNome'] == pr[0]['nome'] and it['produtoId'], f'troca o nome no pedido e mantém o produto: {it["nome"]}')
         # nova cotação: adicionar todos os fornecedores de uma vez
-        await pg.click('.nav a:has-text("Cotação")'); await pg.wait_for_timeout(300)
+        await pg.evaluate("(() => { const a = document.createElement('a'); a.href = '#/cotacoes'; document.body.appendChild(a); a.click(); a.remove(); })()"); await pg.wait_for_timeout(300)
         await pg.click('[data-a=cotNova]'); await pg.wait_for_selector('text=1. Itens')
         await pg.click('[data-a=cotAddF]'); await pg.wait_for_timeout(200)
         await pg.screenshot(path='test/shots/cotacao-todos.png')

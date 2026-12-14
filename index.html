@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '19bb81b7bd'; window.__VERSAO_EM = '2026-12-14T15:48:33Z';
+window.__VERSAO = '4cd94b5dc3'; window.__VERSAO_EM = '2026-12-14T15:53:36Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4522,7 +4522,9 @@ const BtPrinter = (() => {
         its.map((it, i) => '<div style="' + grade + ';padding:2px;border-bottom:1px solid var(--soft2, #eee)">' +
           '<div style="display:flex;flex-direction:column;gap:3px"><input class="inp" data-pi-qtd="' + i + '" inputmode="decimal" value="' + n2(it.qtd) + '" aria-label="Quantidade de ' + esc(it.nome) + '" style="height:40px;font-weight:700;text-align:center;padding:0 4px;color:#0070C0">' +
             '<input class="inp" data-pi-un="' + i + '" value="' + esc(it.unidade || 'UN') + '" maxlength="5" aria-label="Unidade" style="height:26px;font-size:12px;text-transform:uppercase;text-align:center;padding:0 2px"></div>' +
-          '<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:13px;font-weight:600;line-height:1.2;word-break:break-word">' + esc(it.nome) + '</span><button type="button" class="lnk perigo" data-a="piTirar" data-i="' + i + '" style="min-height:0;padding:0;font-size:12px;align-self:flex-start">Tirar</button></div>' +
+          '<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span data-a="piNome" data-i="' + i + '" role="button" tabindex="0" style="font-size:13px;font-weight:600;line-height:1.2;word-break:break-word;cursor:pointer">' + esc(it.nome) + ' <span aria-hidden="true" style="font-size:11px;color:var(--quiet)">✎</span></span>' +
+            (it.produtoNome && S.norm(it.produtoNome) !== S.norm(it.nome) ? '<span class="dica" style="margin:0;font-size:11px;line-height:1.2">Produto: ' + esc(it.produtoNome) + '</span>' : '') +
+            '<button type="button" class="lnk perigo" data-a="piTirar" data-i="' + i + '" style="min-height:0;padding:0;font-size:12px;align-self:flex-start">Tirar</button></div>' +
           '<input class="inp" data-pi-preco="' + i + '" inputmode="decimal" value="' + n2(it.preco) + '" placeholder="0,00" aria-label="Preço por unidade ou kg de ' + esc(it.nome) + '" style="height:40px;text-align:right;padding:0 6px;color:#C00000;font-weight:600">' +
           '<b id="pi-sub-' + i + '" style="text-align:right;font-size:13px;color:#C00000">' + (valorPedTxt({ valor: it.qtd * it.preco }) || '—') + '</b></div>').join('') +
         '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 2px 0"><b style="color:#C00000">TOTAL DO PEDIDO</b><b id="pi-total" style="color:#C00000;font-size:17px">' + (valorPedTxt({ valor: p.valor }) || 'R$ 0,00') + '</b></div></div>' : '') +
@@ -4666,6 +4668,18 @@ const BtPrinter = (() => {
       tirarNovo: (b) => { lerCampos(); R.novos.splice(Number(b.dataset.i), 1); atualizar(); },
       pdPrazo: (b) => { lerCampos(); p.prazo = b.dataset.v; atualizar(); },
       piAdd: () => { lerCampos(); escolherProdutoPedido(p); },
+      piNome: (b) => {
+        lerCampos(); const it = p.itens[Number(b.dataset.i)]; if (!it) return;
+        const prod = it.produtoId ? S.produto(it.produtoId) : null;
+        if (!it.produtoNome) it.produtoNome = (prod && prod.nome) || it.nome; // guarda o produto antes de trocar o nome
+        modal('<h3>Nome no pedido</h3><p class="dica" style="margin:0">Escreva como o fornecedor conhece o produto. O produto no sistema continua <b>' + esc(it.produtoNome) + '</b>.</p>' +
+          '<div class="campo"><label class="lbl" for="pn-nome">Nome no pedido</label><input id="pn-nome" class="inp" maxlength="100" value="' + esc(it.nome) + '"></div>' +
+          '<button class="btn" data-m="ok">Salvar</button>' + (S.norm(it.nome) !== S.norm(it.produtoNome) ? '<button class="btn sec2" data-m="volta">Voltar ao nome do produto</button>' : '') + '<button class="lnk" data-m="nao">Cancelar</button>', {
+          ok: (bb, m) => { const v = $('#pn-nome', m).value.trim().replace(/\s+/g, ' '); it.nome = v || it.produtoNome; fecharModal(); atualizar(); },
+          volta: () => { it.nome = it.produtoNome; fecharModal(); atualizar(); },
+          nao: fecharModal });
+        setTimeout(() => { const el = $('#pn-nome'); if (el) { el.focus(); el.select(); } }, 50);
+      },
       piTirar: (b) => { lerCampos(); p.itens.splice(Number(b.dataset.i), 1); totalItensPed(p); atualizar(); },
       input: (el) => {
         if (el.dataset.piQtd != null || el.dataset.piPreco != null) { lerItensPed(p); const t = $('#pi-total'); if (t) t.textContent = valorPedTxt({ valor: p.valor }) || 'R$ 0,00'; const v = $('#pd-valor'); if (v) v.value = p.valor ? p.valor.toFixed(2).replace('.', ',') : ''; const it = p.itens[Number(el.dataset.piQtd != null ? el.dataset.piQtd : el.dataset.piPreco)], st = $('#pi-sub-' + (el.dataset.piQtd != null ? el.dataset.piQtd : el.dataset.piPreco)); if (it && st) st.textContent = valorPedTxt({ valor: it.qtd * it.preco }) || '—'; return; }
