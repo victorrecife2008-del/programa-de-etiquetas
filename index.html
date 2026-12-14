@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'd13f571c39'; window.__VERSAO_EM = '2026-12-14T22:54:00Z';
+window.__VERSAO = '5bd49cc951'; window.__VERSAO_EM = '2026-12-14T22:55:59Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4254,7 +4254,7 @@ const BtPrinter = (() => {
     });
     html += '</div>';
     return { html, aba: 'cotacoes', acoes: {
-      cotNova: () => { const c = S.novaCotacao(loja); c.modo = 'simples'; sugerirItensCot(c); S.salvarCotacao(c); ir('#/cotacao/' + c.id); }
+      cotNova: () => { const c = S.novaCotacao(loja); c.modo = 'simples'; S.salvarCotacao(c); ir('#/cotacao/' + c.id); }
     } };
   }
   // pedidos gerados da cotação: cada um com o PDF no modelo da planilha para mandar ao fornecedor; vão para Pedidos › A receber (conferência na entrega)
@@ -4433,9 +4433,9 @@ const BtPrinter = (() => {
       const mais = (txt) => '<details class="card" style="padding:10px 14px;border:1px dashed var(--line);box-shadow:none"><summary style="font-weight:700;cursor:pointer">Mais opções</summary><p class="dica">' + txt + '</p><button class="btn sec2 peq" data-a="cotModo" data-v="completo">Abrir a tela completa</button></details>';
       let h = '<header class="hdr sub"><a class="voltar" href="#/cotacoes" aria-label="Voltar">' + I.voltar + '</a><h1>Cotação' + (c.tipoCot ? ' de ' + esc(c.tipoCot) : '') + ' · ' + esc(c.loja) + '</h1></header><div class="sec">' + barra;
       if (passo === 1) {
-        h += titulo('O que vamos comprar?', 'Já marquei o que está faltando em ' + esc(c.loja) + '. Desmarque o que não quer ou mude a quantidade.');
+        h += titulo('O que vamos comprar?', 'Toque em "Adicionar item" para cada produto e coloque a quantidade no − e no +.');
         h += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px"><b>Essa cotação é de quê?</b><div class="chips">' + CATS_COT.concat(['Tudo']).map((t) => '<button class="chip" data-a="cotSimTipo" data-v="' + t + '" aria-pressed="' + ((c.tipoCot || 'Tudo') === t) + '" style="font-size:15px;padding:8px 14px">' + t + '</button>').join('') + '</div></div>';
-        if (!c.itens.length) h += '<div class="vazio">Nada para sugerir pelo estoque. Toque em "Adicionar item".</div>';
+        if (!c.itens.length) h += '<div class="vazio">Nenhum item ainda.</div>';
         let cat = null;
         c.itens.slice().sort(ordCat(c)).filter((i) => !c.tipoCot || catCot(c, i) === c.tipoCot || i.qtd > 0).forEach((i) => {
           const ct = catCot(c, i); if (ct !== cat) { cat = ct; h += cabCat(ct); }
@@ -4447,7 +4447,7 @@ const BtPrinter = (() => {
               '<label style="display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--quiet)"><input class="inp" data-cq="' + k + '" inputmode="decimal" value="' + String(i.qtd).replace('.', ',') + '" aria-label="Quantidade de ' + esc(nomeF(i)) + '" style="width:58px;height:38px;text-align:center;font-weight:800;font-size:16px;padding:0">' + esc(un) + '</label>' +
               '<button type="button" class="btn sec2 peq" data-a="cotSimMais" data-k="' + esc(i.chave) + '" data-d="1" aria-label="Mais" style="width:38px;min-height:38px;padding:0;font-size:20px">+</button></span>' : '') + '</div>';
         });
-        h += '<button class="btn sec2 peq" data-a="cotAdd">' + I.mais + 'Adicionar item</button>';
+        h += '<button class="btn ' + (c.itens.length ? 'sec2 peq' : '') + '" data-a="cotAdd">' + I.mais + 'Adicionar item</button>';
         h += mais('Trocar a unidade (kg, un, cx), mudar o nome que o fornecedor vê, a categoria, adicionar fornecedor ou digitar preços.');
         h += '<button class="btn" data-a="cotSimPasso" data-v="2"' + (itensQ.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">Continuar com ' + plural(itensQ.length, 'item', 'itens') + ' →</button>';
       } else if (passo === 2) {
@@ -4535,7 +4535,7 @@ const BtPrinter = (() => {
       change: (el) => { if (el.dataset.cu != null) { const i = c.itens[Number(el.dataset.cu)]; if (i) i.unidade = el.value; } clearTimeout(ui.cotT); salvar(); atualizar(); },
       cotAdd: () => escolherProdutoPedido({ itens: [] }, (x) => {
         if (c.itens.some((i) => i.produtoId === x.id)) { toast(x.nome + ' já está na lista.'); return; }
-        c.itens.push({ chave: uidCot(), produtoId: x.id, nome: x.nome, unidade: unidadeDoProduto(x), qtd: 0 }); salvar(); atualizar(); }),
+        c.itens.push({ chave: uidCot(), produtoId: x.id, nome: x.nome, unidade: unidadeDoProduto(x), qtd: c.modo === 'simples' ? 1 : 0 }); salvar(); atualizar(); }),
       cotSugerir: () => {
         const n = sugerirItensCot(c); if (n < 0) { toast(c.loja + ' não tem estoque no sistema.'); return; }
         salvar(); atualizar(); toast(n ? plural(n, 'item sugerido', 'itens sugeridos') + ' (uso de 7 dias + mínimo − estoque). Ajuste as quantidades.' : 'Nada para sugerir: o estoque cobre a semana.');
