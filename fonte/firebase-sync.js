@@ -194,7 +194,16 @@ const FirebaseSync = (() => {
       const fn = document.getElementById('f-nova');
       const chave = 'cotacaoLink:' + token;
       let salvo = {}; try { salvo = JSON.parse(localStorage.getItem(chave) || '{}'); } catch (e) { salvo = {}; }
-      if (fn && salvo.nome) document.getElementById('c-emp').value = salvo.nome;
+      const lembrada = (() => { try { return (JSON.parse(localStorage.getItem('cotacaoEmpresa') || '{}') || {}).nome || ''; } catch (e) { return ''; } })();
+      const conhecida = salvo.nome || lembrada;
+      if (fn && conhecida) {
+        const lembrada = conhecida; document.getElementById('c-emp').value = lembrada;
+        const bt0 = document.createElement('button'); bt0.type = 'button'; bt0.className = 'btn'; bt0.textContent = 'Continuar como ' + lembrada;
+        bt0.style.minHeight = '56px'; bt0.addEventListener('click', () => { document.getElementById('c-emp').value = lembrada; fn.requestSubmit(); });
+        fn.parentNode.insertBefore(bt0, fn);
+        const lb = fn.querySelector('label'); if (lb) lb.textContent = 'Outra empresa? Qual é o nome da sua empresa?';
+        fn.querySelector('button[type=submit]').classList.add('sec2');
+      }
       if (fn) fn.addEventListener('submit', async (e) => {
         e.preventDefault();
         const nome = document.getElementById('c-emp').value.trim().replace(/\s+/g, ' ');
@@ -211,51 +220,89 @@ const FirebaseSync = (() => {
       });
       return;
     }
+    // memória no celular do fornecedor: marca e preço da última vez (por empresa e item) e o rascunho deste link
+    const normT = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const lerLS = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } };
+    const gravarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sem memória */ } };
+    const kHist = 'cotacaoHist:' + normT(d.fornecedor), kRasc = 'cotacaoRasc:' + token;
+    const hist = lerLS(kHist);
+    const ultimo = (i) => hist[normT(i.nome)] || {};
+    if (d.fornecedor) gravarLS('cotacaoEmpresa', { nome: d.fornecedor });
+    const R = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
     const desenhar = (msg) => {
-      const fechada = d.status !== 'aberta', pr = d.precos || {}, mc = d.marcas || {};
+      const fechada = d.status !== 'aberta', rasc = fechada || d.respondidoEm ? {} : lerLS(kRasc);
+      const pr = Object.assign({}, d.precos || {}), mc = Object.assign({}, d.marcas || {}), nao = new Set(rasc.nao || []);
+      Object.keys(rasc.p || {}).forEach((k) => { if (!pr[k]) pr[k] = rasc.p[k]; });
+      Object.keys(rasc.m || {}).forEach((k) => { if (!mc[k]) mc[k] = rasc.m[k]; });
+      (d.itens || []).forEach((i) => { if (!mc[i.chave] && ultimo(i).m) mc[i.chave] = ultimo(i).m; });
+      const prazoV0 = d.prazo || rasc.prazo || '', entregaV0 = d.entrega || rasc.entrega || '';
+      const card = (i) => { const k = esc(i.chave), u = ultimo(i), sem = nao.has(i.chave);
+        return '<div class="card" data-card="' + k + '" style="padding:10px 12px 10px 14px;display:flex;flex-direction:column;gap:8px' + (sem ? ';opacity:.55' : '') + '">' +
+          '<div><b style="font-size:16px">' + esc(i.nome) + '</b><span class="dica" style="display:block;margin:0">' + esc(String(i.qtd).replace('.', ',')) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></div>' +
+          '<div data-campos="' + k + '" style="display:' + (sem ? 'none' : 'flex') + ';flex-direction:column;gap:6px"><div style="display:flex;gap:8px;align-items:center"><label style="flex:1;display:flex;align-items:center;gap:6px;border:2px solid var(--line,#D8C9B4);border-radius:12px;background:#fff;padding:0 10px"><span style="font-weight:700;color:var(--quiet,#7A6A58)">R$</span><input name="p_' + k + '" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (pr[i.chave] ? esc(fmt(pr[i.chave])) : '') + '"' + (fechada ? ' disabled' : '') + ' style="border:0;outline:0;width:100%;font-size:20px;font-weight:800;padding:10px 0;background:none" aria-label="Preço de ' + esc(i.nome) + '"></label>' +
+          (fechada ? '' : '<button type="button" data-nao="' + k + '" style="height:50px;padding:0 12px;border-radius:12px;border:2px solid var(--line,#D8C9B4);background:#fff;font-weight:700;color:var(--quiet,#7A6A58);white-space:nowrap">Não tenho</button>') + '</div>' +
+          (u.p && !fechada ? '<span class="dica" style="margin:0">Da última vez: ' + R(u.p) + ' · <button type="button" data-usar="' + k + '" data-v="' + esc(fmt(u.p)) + '" style="border:0;background:none;padding:0;color:var(--green,#1E6B2F);font-weight:700;text-decoration:underline">usar esse</button></span>' : '') +
+          '<input class="inp" name="m_' + k + '" autocomplete="off" maxlength="40" placeholder="Marca (obrigatória)" value="' + esc(mc[i.chave] || '') + '"' + (fechada ? ' disabled' : '') + ' style="height:42px;font-size:15px" aria-label="Marca de ' + esc(i.nome) + '"></div>' +
+          (fechada ? '' : '<button type="button" data-volta="' + k + '" style="display:' + (sem ? 'block' : 'none') + ';height:44px;border-radius:12px;border:0;background:var(--quiet,#7A6A58);color:#fff;font-weight:700">Não tenho · toque para desfazer</button>') + '</div>'; };
       tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + (d.fornecedor ? ' · para <b>' + esc(d.fornecedor) + '</b>' : '') + '</p></div>' +
         (msg ? '<div class="aviso ' + (/Recebido/.test(msg) ? 'info' : 'warn') + '" role="status">' + msg + '</div>' : '') +
-        (fechada ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>' : '<p class="dica" style="margin:0">Escreva o <b>preço unitário</b> e a <b>marca</b> de cada item (a marca é obrigatória em todo item com preço; deixe em branco o que não tiver) e o prazo de pagamento.</p>') +
-        '<form id="f-cot" style="display:flex;flex-direction:column;gap:8px">' +
-        (d.itens || []).map((i, k, arr) => (i.cat && (k === 0 || arr[k - 1].cat !== i.cat) ? '<h2 style="margin:8px 0 0;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--green)">' + esc(i.cat) + '</h2>' : '') + '<div class="card" style="padding:8px 10px 8px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:center;gap:8px"><span class="tx" style="flex:1;min-width:0;display:flex;flex-direction:column"><span class="t1" style="font-weight:600">' + esc(i.nome) + '</span><span class="t2 dica" style="margin:0">' + esc(String(i.qtd).replace('.', ',')) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></span>' +
-          '<span style="font-size:13px">R$</span><input class="inp" name="p_' + esc(i.chave) + '" inputmode="decimal" autocomplete="off" value="' + (pr[i.chave] ? fmt(pr[i.chave]) : '') + '"' + (fechada ? ' disabled' : '') + ' style="width:100px;height:44px;text-align:right;font-weight:700;font-size:16px" aria-label="Preço de ' + esc(i.nome) + '"></div>' +
-          '<input class="inp" name="m_' + esc(i.chave) + '" autocomplete="off" maxlength="40" placeholder="Marca (obrigatória)" value="' + esc(mc[i.chave] || '') + '"' + (fechada ? ' disabled' : '') + ' style="height:40px;font-size:15px" aria-label="Marca de ' + esc(i.nome) + '"></div>').join('') +
-        '<div class="campo"><label class="lbl" for="c-entrega">Data de entrega (obrigatória)</label><input id="c-entrega" class="inp" type="date" min="' + new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) + '" value="' + esc(d.entrega || '') + '"' + (fechada ? ' disabled' : '') + '></div>' +
-        '<div class="campo"><span class="lbl">Prazo de pagamento (obrigatório)</span>' + (fechada ? '' : '<div id="c-prazos" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">' + PRAZOS_COT.map((x) => { const on = String(d.prazo || '').trim().toLowerCase() === x.toLowerCase(); return '<button type="button" data-pz="' + esc(x) + '" aria-pressed="' + on + '" style="padding:8px 12px;border-radius:999px;font-size:14px;font-weight:600;white-space:nowrap;border:1.5px solid ' + (on ? 'var(--green,#1E6B2F);background:var(--green,#1E6B2F);color:#fff' : 'var(--line,#D8C9B4);background:#fff;color:inherit') + '">' + esc(x) + '</button>'; }).join('') + '</div>') +
-          '<label class="lbl" for="c-prazo" style="font-weight:400;font-size:13px">' + (fechada ? '' : 'Ou escreva outro prazo:') + '</label><input id="c-prazo" class="inp" value="' + esc(d.prazo || '') + '" placeholder="Ex.: 20 dias, boleto 15/30"' + (fechada ? ' disabled' : '') + '></div>' +
-        '<div class="campo"><label class="lbl" for="c-nome">Seu nome</label><input id="c-nome" class="inp" value="' + esc(d.nomeContato || '') + '" autocomplete="name"' + (fechada ? ' disabled' : '') + '></div>' +
-        '<div class="campo"><label class="lbl" for="c-obs">Observação (opcional)</label><input id="c-obs" class="inp" value="' + esc(d.obs || '') + '" placeholder="Ex.: entrega na quarta"' + (fechada ? ' disabled' : '') + '></div>' +
-        (fechada ? '' : '<div id="c-msg" class="aviso warn" role="alert" style="display:none"></div><button class="btn" type="submit">' + (d.respondidoEm ? 'Atualizar preços' : 'Enviar preços') + '</button>') + '</form>');
-      const f = document.getElementById('f-cot');
+        (fechada ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>' : '<p class="dica" style="margin:0">Escreva o <b>preço por unidade</b> e a <b>marca</b> de cada item. Se não tiver o item, toque em <b>"Não tenho"</b>.</p>') +
+        '<form id="f-cot" style="display:flex;flex-direction:column;gap:8px;padding-bottom:' + (fechada ? '0' : '130px') + '">' +
+        (d.itens || []).map((i, k, arr) => (i.cat && (k === 0 || arr[k - 1].cat !== i.cat) ? '<h2 style="margin:8px 0 0;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--green)">' + esc(i.cat) + '</h2>' : '') + card(i)).join('') +
+        '<div class="campo"><label class="lbl" for="c-entrega">Data de entrega (obrigatória)</label><input id="c-entrega" class="inp" type="date" min="' + new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) + '" value="' + esc(entregaV0) + '"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><span class="lbl">Prazo de pagamento (obrigatório)</span>' + (fechada ? '' : '<div id="c-prazos" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">' + PRAZOS_COT.map((x) => { const on = String(prazoV0).trim().toLowerCase() === x.toLowerCase(); return '<button type="button" data-pz="' + esc(x) + '" aria-pressed="' + on + '" style="padding:8px 12px;border-radius:999px;font-size:14px;font-weight:600;white-space:nowrap;border:1.5px solid ' + (on ? 'var(--green,#1E6B2F);background:var(--green,#1E6B2F);color:#fff' : 'var(--line,#D8C9B4);background:#fff;color:inherit') + '">' + esc(x) + '</button>'; }).join('') + '</div>') +
+          '<label class="lbl" for="c-prazo" style="font-weight:400;font-size:13px">' + (fechada ? '' : 'Ou escreva outro prazo:') + '</label><input id="c-prazo" class="inp" value="' + esc(prazoV0) + '" placeholder="Ex.: 20 dias, boleto 15/30"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><label class="lbl" for="c-nome">Seu nome</label><input id="c-nome" class="inp" value="' + esc(d.nomeContato || rasc.nome || '') + '" autocomplete="name"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><label class="lbl" for="c-obs">Observação (opcional)</label><input id="c-obs" class="inp" value="' + esc(d.obs || rasc.obs || '') + '" placeholder="Ex.: entrega na quarta"' + (fechada ? ' disabled' : '') + '></div>' +
+        (fechada ? '' : '<div style="position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -2px 10px rgba(0,0,0,.1);padding:10px 16px calc(12px + env(safe-area-inset-bottom));z-index:5"><div style="max-width:480px;margin:0 auto;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;font-size:14px;font-weight:700"><span id="c-prog"></span><span id="c-tot"></span></div><div style="height:8px;border-radius:8px;background:var(--line,#E7DACB);overflow:hidden"><i id="c-bar" style="display:block;height:100%;width:0;background:var(--green,#1E6B2F);transition:width .3s"></i></div>' +
+          '<div id="c-msg" class="aviso warn" role="alert" style="display:none;margin:0;font-size:13px"></div><button class="btn" type="submit">' + (d.respondidoEm ? 'Atualizar preços' : 'Enviar preços') + '</button></div></div>') + '</form>');
+      const f = document.getElementById('f-cot'); if (!f || fechada) return;
+      const itens = d.itens || [];
+      const pv = (i) => { const el = f.elements['p_' + i.chave]; return el ? num(el.value) : 0; }, mv = (i) => { const el = f.elements['m_' + i.chave]; return el ? el.value.trim() : ''; };
+      const pronto = (i) => nao.has(i.chave) || (pv(i) > 0 && mv(i));
+      const atual = () => {
+        const n = itens.filter(pronto).length, tot = itens.reduce((a, i) => a + (nao.has(i.chave) ? 0 : pv(i) * (Number(i.qtd) || 0)), 0);
+        document.getElementById('c-prog').textContent = n + ' de ' + itens.length + ' itens'; document.getElementById('c-tot').textContent = 'Total ' + R(tot);
+        document.getElementById('c-bar').style.width = (itens.length ? n / itens.length * 100 : 0) + '%';
+        itens.forEach((i) => { const c = f.querySelector('[data-card="' + CSS.escape(i.chave) + '"]'); if (c) c.style.boxShadow = pronto(i) && !nao.has(i.chave) ? 'inset 4px 0 0 var(--green,#1E6B2F)' : ''; });
+        const r = { p: {}, m: {}, nao: Array.from(nao), entrega: document.getElementById('c-entrega').value, prazo: document.getElementById('c-prazo').value, nome: document.getElementById('c-nome').value, obs: document.getElementById('c-obs').value };
+        itens.forEach((i) => { const el = f.elements['p_' + i.chave]; if (el && el.value) r.p[i.chave] = el.value; if (mv(i)) r.m[i.chave] = mv(i); });
+        gravarLS(kRasc, r);
+      };
       const pzs = document.getElementById('c-prazos'), pzi = document.getElementById('c-prazo');
       const marcarPz = () => pzs.querySelectorAll('[data-pz]').forEach((x) => { const on = x.dataset.pz.toLowerCase() === pzi.value.trim().toLowerCase(); x.setAttribute('aria-pressed', on); x.style.background = on ? 'var(--green,#1E6B2F)' : '#fff'; x.style.color = on ? '#fff' : 'inherit'; x.style.borderColor = on ? 'var(--green,#1E6B2F)' : 'var(--line,#D8C9B4)'; });
-      if (pzs && pzi) {
-        pzs.addEventListener('click', (e) => { const b = e.target.closest('[data-pz]'); if (!b) return; pzi.value = b.dataset.pz; pzi.style.borderColor = ''; marcarPz(); });
-        pzi.addEventListener('input', marcarPz);
-      }
-      if (f) f.addEventListener('submit', async (e) => {
+      f.addEventListener('click', (e) => {
+        const b = e.target.closest('button[type=button]'); if (!b) return;
+        if (b.dataset.pz) { pzi.value = b.dataset.pz; pzi.style.borderColor = ''; marcarPz(); }
+        const k = b.dataset.nao || b.dataset.volta;
+        if (k) { if (b.dataset.nao) nao.add(k); else nao.delete(k); const c = f.querySelector('[data-card="' + CSS.escape(k) + '"]'); c.style.opacity = nao.has(k) ? '.55' : ''; c.querySelector('[data-campos]').style.display = nao.has(k) ? 'none' : 'flex'; c.querySelector('[data-volta]').style.display = nao.has(k) ? 'block' : 'none'; }
+        if (b.dataset.usar) { const el = f.elements['p_' + b.dataset.usar]; if (el) el.value = b.dataset.v; }
+        atual();
+      });
+      f.addEventListener('input', (e) => { if (e.target === pzi) marcarPz(); if (e.target.style) e.target.style.borderColor = ''; atual(); });
+      atual();
+      f.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const precos = {}, marcas = {}; (d.itens || []).forEach((i) => { const el = f.elements['p_' + i.chave]; const v = el ? num(el.value) : 0; if (v) precos[i.chave] = Math.round(v * 10000) / 10000; const em = f.elements['m_' + i.chave]; const mv = em ? em.value.trim().slice(0, 40) : ''; if (mv) marcas[i.chave] = mv; });
-        if (!Object.keys(precos).length) { desenhar('Escreva pelo menos um preço.'); return; }
-        const prazoV = document.getElementById('c-prazo').value.trim(), entregaV = document.getElementById('c-entrega').value;
-        const avisar = (t, id) => { const msg = document.getElementById('c-msg'); if (msg) { msg.textContent = t; msg.style.display = ''; } const el = document.getElementById(id); if (el) { el.style.borderColor = '#B3261E'; el.focus(); } };
+        const precos = {}, marcas = {}; itens.forEach((i) => { if (nao.has(i.chave)) return; const v = pv(i); if (v) precos[i.chave] = Math.round(v * 10000) / 10000; const m = mv(i).slice(0, 40); if (m) marcas[i.chave] = m; });
+        const avisar = (t, el) => { const msg = document.getElementById('c-msg'); if (msg) { msg.textContent = t; msg.style.display = ''; } if (el) { el.style.borderColor = '#B3261E'; el.scrollIntoView({ block: 'center', behavior: 'smooth' }); try { el.focus({ preventScroll: true }); } catch (e2) { /* nada */ } } };
+        if (!Object.keys(precos).length) { avisar('Escreva pelo menos um preço.', f.querySelector('input[name^=p_]')); return; }
         // marca é obrigatória em todo item que tiver preço
-        const semMarca = (d.itens || []).filter((i) => precos[i.chave] && !marcas[i.chave]);
-        if (semMarca.length) {
-          f.querySelectorAll('input[name^=m_]').forEach((el) => { const k = el.name.slice(2); el.style.borderColor = precos[k] && !marcas[k] ? '#B3261E' : ''; });
-          const msg = document.getElementById('c-msg'); if (msg) { msg.textContent = 'Escreva a marca de: ' + semMarca.map((i) => i.nome).join(', ') + '.'; msg.style.display = ''; }
-          const el = f.querySelector('input[name="m_' + semMarca[0].chave + '"]'); if (el) el.focus();
-          return;
-        }
-        if (!entregaV) { avisar('Escolha a data de entrega.', 'c-entrega'); return; }
-        if (!prazoV) { avisar('Escreva o prazo de pagamento.', 'c-prazo'); return; }
-        const up = { precos, marcas, entrega: entregaV, prazo: document.getElementById('c-prazo').value.trim().slice(0, 80), obs: document.getElementById('c-obs').value.trim().slice(0, 300), nomeContato: document.getElementById('c-nome').value.trim().slice(0, 80), respondidoEm: new Date().toISOString() };
+        const semMarca = itens.filter((i) => precos[i.chave] && !marcas[i.chave]);
+        if (semMarca.length) { semMarca.forEach((i) => { f.elements['m_' + i.chave].style.borderColor = '#B3261E'; }); avisar('Escreva a marca de: ' + semMarca.map((i) => i.nome).join(', ') + '.', f.elements['m_' + semMarca[0].chave]); return; }
+        const falta = itens.filter((i) => !precos[i.chave] && !nao.has(i.chave));
+        if (falta.length) { avisar('Falta o preço de: ' + falta.map((i) => i.nome).join(', ') + '. Escreva o preço ou toque em "Não tenho".', f.elements['p_' + falta[0].chave]); return; }
+        const prazoV = pzi.value.trim(), entregaV = document.getElementById('c-entrega').value;
+        if (!entregaV) { avisar('Escolha a data de entrega.', document.getElementById('c-entrega')); return; }
+        if (!prazoV) { avisar('Escreva o prazo de pagamento.', pzi); return; }
+        const up = { precos, marcas, entrega: entregaV, prazo: prazoV.slice(0, 80), obs: document.getElementById('c-obs').value.trim().slice(0, 300), nomeContato: document.getElementById('c-nome').value.trim().slice(0, 80), respondidoEm: new Date().toISOString() };
         const bt = f.querySelector('button[type=submit]'); if (bt) { bt.disabled = true; bt.textContent = 'Enviando…'; }
         try {
           try { await ref.update(up); }
           catch (e1) { if (!(e1 && /permission/i.test(e1.code || e1.message || ''))) throw e1; delete up.marcas; delete up.entrega; await ref.update(up); } // marca ainda não liberada no banco: manda só os preços
-          Object.assign(d, up); desenhar('<b>Recebido!</b> Os preços chegaram para a Pizzaria Matuta. Se precisar, você pode corrigir e enviar de novo.'); }
-        catch (er) { desenhar('Não foi possível enviar agora. Confira a internet e tente de novo.'); }
+          itens.forEach((i) => { if (precos[i.chave]) hist[normT(i.nome)] = { p: precos[i.chave], m: marcas[i.chave] || '' }; }); gravarLS(kHist, hist);
+          try { localStorage.removeItem(kRasc); } catch (e3) { /* nada */ }
+          Object.assign(d, up); desenhar('<b>Recebido!</b> Os preços chegaram para a Pizzaria Matuta. Se precisar, você pode corrigir e enviar de novo.'); window.scrollTo(0, 0); }
+        catch (er) { if (bt) { bt.disabled = false; bt.textContent = 'Enviar preços'; } avisar('Não foi possível enviar agora. Confira a internet e tente de novo.'); }
       });
     };
     desenhar('');
