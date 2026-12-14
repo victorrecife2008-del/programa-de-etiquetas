@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '7cdcfd2fc8'; window.__VERSAO_EM = '2026-12-14T14:43:40Z';
+window.__VERSAO = 'cfa0eb3b89'; window.__VERSAO_EM = '2026-12-14T14:52:50Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4181,12 +4181,25 @@ const BtPrinter = (() => {
       },
       cotTirar: (b) => { c.itens.splice(Number(b.dataset.i), 1); salvar(); atualizar(); },
       cotAddF: () => {
-        const sug = Array.from(new Set(S.pedidos().map((p) => p.fornecedor).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-        modal('<h3>Adicionar fornecedor</h3><input id="cf-nome" class="inp" list="cf-l" placeholder="Nome do fornecedor" autocomplete="off"><datalist id="cf-l">' + sug.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
-          (sug.length ? '<div class="chips">' + sug.filter((x) => !forns.some((f) => S.norm(f.nome) === S.norm(x))).slice(0, 12).map((x) => '<button class="chip" data-m="usar" data-v="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' : '') +
-          '<button class="btn" data-m="ok">Adicionar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
-          usar: (b, m) => { $('#cf-nome', m).value = b.dataset.v; },
-          ok: (b, m) => { const n = $('#cf-nome', m).value.trim(); if (!n) return; if (forns.some((f) => S.norm(f.nome) === S.norm(n))) { toast(n + ' já está.'); return; } c.fornecedores = forns.concat([{ nome: n, precos: {}, prazo: '' }]); ui.cotForn = c.fornecedores.length - 1; fecharModal(); salvar(); atualizar(); },
+        // fornecedores já usados (pedidos e outras cotações), sem repetir e sem os que já estão nesta
+        const vistos = new Map();
+        S.pedidos().map((p) => p.fornecedor).concat(...S.cotacoes().filter((x) => x.id !== c.id).map((x) => (x.fornecedores || []).map((f) => f.nome)))
+          .filter(Boolean).forEach((n) => { const k = S.norm(n); if (!vistos.has(k)) vistos.set(k, String(n).trim()); });
+        const sug = Array.from(vistos.values()).filter((x) => !forns.some((f) => S.norm(f.nome) === S.norm(x))).sort((x, y) => x.localeCompare(y, 'pt-BR'));
+        const marcados = new Set();
+        const juntar = (nomes) => {
+          const novos = []; nomes.forEach((n) => { n = String(n || '').trim(); if (n && !forns.concat(novos).some((f) => S.norm(f.nome) === S.norm(n))) novos.push({ nome: n, precos: {}, prazo: '' }); });
+          if (!novos.length) { toast('Nenhum fornecedor novo.'); return; }
+          c.fornecedores = forns.concat(novos); ui.cotForn = novos.length === 1 ? c.fornecedores.length - 1 : null;
+          fecharModal(); salvar(); atualizar(); toast(novos.length === 1 ? novos[0].nome + ' adicionado.' : plural(novos.length, 'fornecedor adicionado', 'fornecedores adicionados') + '.');
+        };
+        modal('<h3>Adicionar fornecedores</h3>' +
+          (sug.length ? '<button class="btn" data-m="todos">Adicionar todos (' + sug.length + ')</button><p class="dica" style="margin:0">Ou toque para marcar só alguns:</p><div class="chips">' + sug.map((x) => '<button class="chip" data-m="marcar" data-v="' + esc(x) + '" aria-pressed="false">' + esc(x) + '</button>').join('') + '</div>' : '') +
+          '<div class="campo"><label class="lbl" for="cf-nome">' + (sug.length ? 'Outro fornecedor' : 'Nome do fornecedor') + '</label><input id="cf-nome" class="inp" placeholder="Nome do fornecedor" autocomplete="off"></div>' +
+          '<button class="btn' + (sug.length ? ' sec2' : '') + '" data-m="ok">Adicionar</button><button class="lnk" data-m="nao">Cancelar</button>', {
+          todos: () => juntar(sug),
+          marcar: (bb, m) => { const v = bb.dataset.v, on = !marcados.has(v); if (on) marcados.add(v); else marcados.delete(v); bb.setAttribute('aria-pressed', on); const ok = $('[data-m=ok]', m); ok.textContent = 'Adicionar' + (marcados.size ? ' (' + (marcados.size + ($('#cf-nome', m).value.trim() ? 1 : 0)) + ')' : ''); },
+          ok: (bb, m) => { const n = $('#cf-nome', m).value.trim(); if (!n && !marcados.size) { toast('Marque ou escreva um fornecedor.'); return; } if (n && forns.some((f) => S.norm(f.nome) === S.norm(n))) { toast(n + ' já está.'); return; } juntar(Array.from(marcados).concat(n ? [n] : [])); },
           nao: fecharModal });
       },
       cotAbrirF: (b) => { const i = Number(b.dataset.i); ui.cotForn = ui.cotForn === i ? null : i; atualizar(); },
