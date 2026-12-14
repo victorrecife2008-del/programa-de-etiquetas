@@ -61,6 +61,11 @@ async def main():
         it0 = await pg.evaluate("Store.cotacoes()[0].itens[0]")
         check(it0['nomeCot'] == 'Arroz Tio João 5kg' and it0['nome'] == pr[0]['nome'] and it0.get('produtoId'), 'troca o nome na cotação e mantém o produto')
         check('Produto: ' + pr[0]['nome'] in await pg.inner_text('body'), 'mostra o produto embaixo do nome novo')
+        tc = (await pg.inner_text('body')).lower()
+        check('secos' in tc or 'frios' in tc, 'itens separados por tipo (frios, secos, bebidas)')
+        await pg.click('[data-a=cotNomear]'); await pg.click('.modal [data-m=cat][data-v=Bebidas]'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(200)
+        check('bebidas' in (await pg.inner_text('body')).lower() and await pg.evaluate("Store.cotacoes()[0].itens[0].cat") == 'Bebidas', 'dá para trocar o tipo do item')
+        await pg.click('[data-a=cotNomear]'); await pg.click('.modal [data-m=cat][data-v=Secos]'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(200)
         check(await pg.locator('[data-a=cotLink]').count() == 0 and await pg.locator('[data-a=cotLinkTodos]').count() == 0, 'sem link por empresa')
         # um link só para a lista de transmissão
         await pg.click('[data-a=cotLinkGeral]'); await pg.wait_for_selector('.modal >> text=Um link para todos')
