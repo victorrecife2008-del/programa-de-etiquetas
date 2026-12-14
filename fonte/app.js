@@ -1255,7 +1255,7 @@
           (f.respondidoEm ? '<div class="aviso info" style="margin:0;font-size:13px">Respondeu pelo link em ' + S.fmtData(new Date(f.respondidoEm), true) + ' ' + S.fmtHora(new Date(f.respondidoEm)) + (f.nomeContato ? ' · ' + esc(f.nomeContato) : '') + (f.obsForn ? ' · ' + esc(f.obsForn) : '') + '</div>' : '') +
           (fechada ? '' : '<button class="btn sec2 peq" data-a="cotColar" data-i="' + fi + '">Colar a resposta do fornecedor</button><div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
     });
-    if (!fechada && forns.length > 1) html += '<button class="btn wpp" data-a="cotLinkTodos">' + I.wpp + 'Mandar link para todos (' + forns.length + ')</button>';
+    if (!fechada && forns.length > 1) html += '<button class="btn wpp" data-a="cotLinkGeral">' + I.wpp + 'Um link só (lista de transmissão)</button><button class="btn sec2" data-a="cotLinkTodos">' + I.wpp + 'Mandar um link para cada (' + forns.length + ')</button>';
     if (!fechada) html += '<button class="btn sec2 peq" data-a="cotAddF">' + I.mais + 'Adicionar fornecedor</button>';
     // 3. comparação
     if (forns.length && itensQ.length) {
@@ -1343,6 +1343,21 @@
           copiar: async () => { try { await navigator.clipboard.writeText(textoLink(f, url)); toast('Mensagem com o link copiada. Cole no WhatsApp do fornecedor.'); } catch (e) { toast('Selecione o link e copie.'); } },
           nao: fecharModal });
       },
+      cotLinkGeral: async (b) => {
+        if (!itensQ.length) { toast('Coloque a quantidade dos itens antes de mandar o link.'); return; }
+        b.disabled = true; b.textContent = 'Criando o link…';
+        for (const f of forns) { if (!(await criarLinkForn(f, true))) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; } }
+        if (!c.linkGeral) c.linkGeral = Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
+        try { await S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'aberta', criadoEm: new Date().toISOString(), empresas: forns.map((f) => ({ nome: f.nome, token: f.token })) }); }
+        catch (e) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; }
+        salvar(); ouvirLinksCot(c); atualizar();
+        const url = URL_APP + '#/responder/' + c.linkGeral, txt = '*Cotação · Pizzaria Matuta*\nOlá! Por favor, abra o link abaixo, escolha a sua empresa e preencha os preços (não precisa de cadastro):\n' + url;
+        modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, escolhe a empresa dele (' + esc(forns.map((f) => f.nome).join(', ')) + ') e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
+          '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Abrir o WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar a mensagem</button><p class="dica" style="margin:0">Se adicionar outro fornecedor depois, toque aqui de novo: o mesmo link passa a mostrar ele também.</p><button class="lnk" data-m="nao">Fechar</button>', {
+          wpp: () => { fecharModal(); abrirWhatsTexto(txt); },
+          copiar: async () => { try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada. Cole na lista de transmissão.'); } catch (e) { toast('Selecione o link e copie.'); } },
+          nao: fecharModal });
+      },
       cotLinkTodos: async (b) => {
         if (!itensQ.length) { toast('Coloque a quantidade dos itens antes de mandar o link.'); return; }
         b.disabled = true; b.textContent = 'Criando os links…';
@@ -1411,6 +1426,7 @@
               S.salvarPedido(p); ids.push(p.id);
             }
             c.status = 'fechada'; c.pedidos = ids; c.fechadaEm = new Date().toISOString(); salvar(); fecharModal();
+            if (c.linkGeral) S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'fechada', criadoEm: '', empresas: [] }).catch(() => {});
             forns.filter((x) => x.token).forEach((x) => { S.salvarLinkCotacao(x.token, { loja: c.loja, fornecedor: x.nome, cotacaoId: c.id, status: 'fechada', criadoEm: x.linkEm || '', itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })), precos: x.respPrecos || {}, marcas: x.marcas || {}, prazo: x.prazo || '', obs: x.obsForn || '', nomeContato: x.nomeContato || '', respondidoEm: x.respondidoEm || '' }).catch(() => {}); });
             toast(plural(ids.length, 'pedido gerado', 'pedidos gerados') + '. Agora mande cada um ao fornecedor.'); atualizar();
           }

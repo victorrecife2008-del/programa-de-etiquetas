@@ -184,6 +184,17 @@ const FirebaseSync = (() => {
     let d;
     try { const x = await ref.get(); if (!x.exists) throw new Error('nao'); d = x.data(); }
     catch (e) { tela('<h1 style="margin:0;font-size:24px">Link de cotação</h1><p class="dica" style="margin:0;font-size:14px">' + (e && e.message === 'nao' ? 'Esta cotação não existe mais ou o link está incompleto.' : 'Não foi possível abrir agora. Confira a internet e tente de novo.') + '</p></div>'); return; }
+    // link único (lista de transmissão): o fornecedor escolhe a empresa e vai para o link dela
+    if (d.tipo === 'geral') {
+      const emp = (d.empresas || []).filter((x) => x && x.nome && x.token);
+      tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + '</p></div>' +
+        (d.status !== 'aberta' ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>'
+          : '<p style="margin:0;font-size:16px"><b>Qual é a sua empresa?</b></p><div style="display:flex;flex-direction:column;gap:8px">' +
+            emp.map((x) => '<button class="btn sec2" type="button" data-tok="' + esc(x.token) + '">' + esc(x.nome) + '</button>').join('') + '</div>' +
+            '<p class="dica" style="margin:0">Sua empresa não está na lista? Fale com a Pizzaria Matuta para receber o link.</p>'));
+      document.querySelectorAll('[data-tok]').forEach((bt) => bt.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); location.hash = '#/responder/' + bt.dataset.tok; location.reload(); }));
+      return;
+    }
     const desenhar = (msg) => {
       const fechada = d.status !== 'aberta', pr = d.precos || {}, mc = d.marcas || {};
       tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + (d.fornecedor ? ' · para <b>' + esc(d.fornecedor) + '</b>' : '') + '</p></div>' +
