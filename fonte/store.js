@@ -946,9 +946,12 @@ const Store = (() => {
   }
   function cancelarInventario(loja) { const doc = docEstoque(loja); delete doc.inventario; salvarEstoqueRel(loja, doc); }
   // Finaliza: o saldo de cada produto contado vira o contado (cria o item no estoque se não existir).
-  function finalizarInventario(loja) {
-    const linhas = linhasInventario(loja), doc = docEstoque(loja); if (!doc.inventario) return null;
+  function finalizarInventario(loja, op) {
+    const zerar = !!(op && op.zerarResto);
+    let linhas = linhasInventario(loja); const doc = docEstoque(loja); if (!doc.inventario) return null;
     const agora = new Date().toISOString(), inv = doc.inventario;
+    // "zerar o que não foi contado": os produtos sem contagem entram como 0
+    if (zerar) { linhas.filter((l) => l.contado == null).forEach((l) => { inv.contas[l.pid] = { q: 0, por: perfil ? perfil.nome : '', em: agora, zerado: true }; }); linhas = linhasInventario(loja); }
     linhas.forEach((l) => {
       if (l.contado == null) return;
       const p = produto(l.pid); let it = itemDoProduto(doc, p);
@@ -956,11 +959,14 @@ const Store = (() => {
       it.atual = l.contado; it.contadoEm = agora; it.contadoPor = perfil ? perfil.nome : '';
       if (l.dif) registrarMov(doc, it, 'ajuste', l.dif, 'Inventário', '');
     });
+    // inventário completo + zerar: itens do estoque que não têm produto cadastrado também vão a 0
+    let zerados = 0;
+    if (zerar && !inv.escopo) (doc.itens || []).forEach((it) => { if (it.contadoEm === agora || it.controla === false) return; const a = Number(it.atual) || 0; if (!a) return; registrarMov(doc, it, 'ajuste', r4(-a), 'Inventário (não contado: zerado)', ''); it.atual = 0; it.contadoEm = agora; it.contadoPor = perfil ? perfil.nome : ''; zerados++; });
     doc.itens.sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     const conta = (s) => linhas.filter((l) => l.situacao === s).length;
     const resumo = { id: inv.id, base: 'produtos', loja, alcance: alcanceInventario(inv), iniciadoEm: inv.iniciadoEm, iniciadoPor: inv.por, finalizadoEm: agora, por: perfil ? perfil.nome : '',
       bateu: conta('bateu'), faltou: conta('faltou'), sobrou: conta('sobrou'), naoContados: conta('nao'),
-      valorDif: Math.round(linhas.reduce((a, l) => a + (l.dif ? l.dif * l.custo : 0), 0) * 100) / 100,
+      valorDif: Math.round(linhas.reduce((a, l) => a + (l.dif ? l.dif * l.custo : 0), 0) * 100) / 100, zerados,
       itens: linhas.map((l) => ({ nome: l.nome, categoria: l.categoria, unidade: l.unidade, sistema: l.sistema, contado: l.contado, dif: l.dif, situacao: l.situacao, custo: l.custo, por: l.por })) };
     doc.inventarios = [resumo].concat(doc.inventarios || []).slice(0, 12);
     delete doc.inventario;

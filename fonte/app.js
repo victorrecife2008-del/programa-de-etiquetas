@@ -3429,8 +3429,10 @@
         (dif.length ? dif.map((l) => '<div class="card linha" style="padding:8px 12px;border-left:4px solid ' + SIT_INV[l.situacao][1] + '"><span class="tx"><span class="t1">' + esc(l.nome) + '</span><span class="t2">sistema ' + fmtQ(l.sistema, l.unidade) + ' → contado ' + fmtQ(l.contado, l.unidade) + '</span></span><b style="color:' + SIT_INV[l.situacao][1] + ';white-space:nowrap">' + difTxt(l.dif, l.unidade) + '</b></div>').join('') : '<div class="vazio">Tudo o que foi contado bateu com o sistema.</div>') +
         '</div></div><div class="rodape-fixo"><button class="btn" data-a="invFinalizar">Finalizar, ajustar estoque e gerar PDF</button></div>';
       return { html, semNav: true, acoes: {
-        invFinalizar: () => modal('<h3>Finalizar o inventário?</h3><p>O estoque de cada produto contado vira a quantidade contada. Depois abre o relatório para baixar o PDF.</p><button class="btn" data-m="sim">Finalizar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
-          nao: fecharModal, sim: () => { const r = S.finalizarInventario(loja); fecharModal(); ui.invSit = ''; ui.invBusca = ''; toast('Inventário finalizado.'); ir('#/inventario?ver=' + r.id); } })
+        invFinalizar: () => modal('<h3>Finalizar o inventário?</h3><p>O estoque de cada produto contado vira a quantidade contada. Depois abre o relatório para baixar o PDF.</p>' +
+          (conta('nao').length || !inv.escopo ? '<label style="display:flex;gap:10px;align-items:flex-start;font-size:14px"><input type="checkbox" id="inv-zerar" style="width:22px;height:22px;accent-color:#B3261E;flex:none"><span><b>Zerar o estoque de tudo que não foi contado</b>' + (conta('nao').length ? ' (' + plural(conta('nao').length, 'produto', 'produtos') + (inv.escopo ? '' : ' e os outros itens do estoque de ' + esc(loja)) + ')' : (inv.escopo ? '' : ' (os outros itens do estoque de ' + esc(loja) + ')')) + '</span></label>' : '') +
+          '<button class="btn" data-m="sim">Finalizar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+          nao: fecharModal, sim: (bb, m) => { const z = $('#inv-zerar', m); const r = S.finalizarInventario(loja, { zerarResto: !!(z && z.checked) }); fecharModal(); ui.invSit = ''; ui.invBusca = ''; toast('Inventário finalizado.'); ir('#/inventario?ver=' + r.id); } })
       } };
     }
     // contando, por categoria
@@ -3447,7 +3449,7 @@
       '<div class="card linha"><span class="tx"><span class="t1" id="inv-prog">' + n + ' de ' + linhas.length + ' produtos contados</span><span class="t2">' + (inv.escopo ? '<b>Parcial:</b> ' + esc(S.alcanceInventario(inv)) + ' · ' : '') + 'Começou ' + S.fmtData(d0, true) + ' ' + S.fmtHora(d0) + (inv.por ? ' · ' + esc(inv.por) : '') + ' · salva sozinho</span></span></div>' +
       '<div style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div id="inv-bar" style="height:100%;width:' + Math.round(n / Math.max(1, linhas.length) * 100) + '%;background:var(--green)"></div></div>' +
       '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px"><button class="chip" data-a="invCat" data-v="" aria-pressed="' + !ui.invCat + '">Todas</button>' + cats.map((c) => '<button class="chip" data-a="invCat" data-v="' + esc(c) + '" aria-pressed="' + (ui.invCat === c) + '" style="white-space:nowrap">' + esc(c) + ' · ' + nCat(c) + '</button>').join('') + '</div>' +
-      '<button class="btn sec2 peq" data-a="invFolha">' + I.pdf + 'Imprimir folha para contar (A4)</button>' +
+      '<div class="grid2"><button class="btn sec2 peq" data-a="invFolha">' + I.pdf + 'Imprimir folha (A4)</button><button class="btn sec2 peq" data-a="invColar">Colar a contagem</button></div>' +
       '<input class="inp" id="inv-busca" placeholder="Buscar produto" value="' + esc(ui.invBusca) + '">' +
       '<div class="chips"><button class="chip" data-a="invSo" data-v="" aria-pressed="' + !ui.invSo + '">Todos</button><button class="chip" data-a="invSo" data-v="falta" aria-pressed="' + (ui.invSo === 'falta') + '">Faltam contar · ' + (linhas.length - n) + '</button><button class="chip" data-a="invSo" data-v="feitos" aria-pressed="' + (ui.invSo === 'feitos') + '">Contados · ' + n + '</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--quiet)"><input type="checkbox" data-a="invVer"' + (ui.invVer ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--green)">Mostrar a quantidade do sistema (melhor contar sem olhar)</label></div><div class="sec" style="padding-top:0"><div class="lst">';
@@ -3465,6 +3467,24 @@
         if (!usar) modal('<h3>Imprimir folha</h3><p>Já tem ' + (linhas.length - so.length) + ' produtos contados. Imprimir quais?</p><button class="btn" data-m="falta">Só os que faltam (' + so.length + ')</button><button class="btn sec2" data-m="todos">Todos (' + linhas.length + ')</button>', {
           falta: () => { fecharModal(); folhaContagemPdf(loja, so, S.alcanceInventario(inv), null); }, todos: () => { fecharModal(); folhaContagemPdf(loja, linhas, S.alcanceInventario(inv), null); } });
         else folhaContagemPdf(loja, usar, S.alcanceInventario(inv), b); },
+      invColar: () => {
+        // lista com uma linha por produto e a quantidade contada (ex.: "229 Mussarela grande porção")
+        const pedir = (txt, erro) => modal('<h3>Colar a contagem</h3><p class="dica" style="margin:0">Uma linha por produto, com a quantidade contada no começo ou no fim. Ex.: <i>229 Mussarela grande porção</i>.</p>' +
+          '<textarea id="ic-txt" class="inp" style="height:220px;padding:10px;font-size:14px" placeholder="229 Mussarela grande porção\n38 Coca cola zero">' + esc(txt || '') + '</textarea>' + (erro ? '<div class="msg-erro" role="alert">' + esc(erro) + '</div>' : '') +
+          '<button class="btn" data-m="ok">Conferir os produtos</button><button class="lnk" data-m="nao">Cancelar</button>', {
+          nao: fecharModal,
+          ok: (bb, m) => {
+            const bruto = $('#ic-txt', m).value, ls = bruto.split(/\r?\n/).map(lerLinhaLista).filter(Boolean);
+            if (!ls.length) { pedir(bruto, 'Cole pelo menos uma linha.'); return; }
+            const dentro = new Set(linhas.map((l) => l.pid));
+            ls.forEach((l) => { const r = acharProduto(l.texto, ''); if (r && dentro.has(r.p.id)) { l.produtoId = r.p.id; l.como = r.como; } });
+            conferirVinculos('Contagem → ' + loja, ls, 'Confira se cada linha caiu no produto certo. As quantidades viram a contagem do inventário.', (itens) => {
+              let n = 0; itens.forEach((x) => { if (x.produtoId && dentro.has(x.produtoId)) { S.contarInventario(loja, x.produtoId, x.qtd); n++; } });
+              toast(plural(n, 'produto contado', 'produtos contados') + (n < itens.length ? ' · ' + (itens.length - n) + ' sem produto ficaram de fora' : '') + '.'); atualizar();
+            }, 'Lançar a contagem');
+          } });
+        pedir('');
+      },
       invCat: (bt) => { ui.invCat = bt.dataset.v; atualizar(); },
       invSo: (bt) => { ui.invSo = bt.dataset.v; atualizar(); },
       input: (el) => { if (el.id === 'inv-busca') { ui.invBusca = el.value; atualizar(); } },
