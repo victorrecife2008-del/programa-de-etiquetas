@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'ab6162d9ae'; window.__VERSAO_EM = '2026-12-14T22:03:48Z';
+window.__VERSAO = 'd8254a7f80'; window.__VERSAO_EM = '2026-12-14T22:09:45Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4205,7 +4205,11 @@ const BtPrinter = (() => {
     else {
       html += '<p class="dica" style="margin:0">Quantas porções de cada recheio vão em cada pizza, trazido da Saipos' + (F.atualizadoEm ? ' em ' + S.fmtData(new Date(F.atualizadoEm)) : '') + '. ' + plural(new Set(F.lista.map((f) => f.sabor)).size, 'sabor', 'sabores') + ', ' + plural(F.lista.length, 'tamanho', 'tamanhos') + '. Com isso o app vai calcular o que as vendas consomem.</p>' +
         '<input class="inp" id="ficha-busca" placeholder="Buscar sabor ou recheio" value="' + esc(ui.fichaBusca || '') + '">';
-      const vis = F.lista.filter((f) => !b || S.norm(f.nome).includes(b) || f.itens.some((i) => S.norm(i.nome).includes(b)));
+      const tams = Array.from(new Set(F.lista.map((f) => f.tamanho))), tamSel = tams.includes(ui.fichaTam) ? ui.fichaTam : tams[0];
+      const rot = (t) => t === 'Cidade' ? 'Cidade das Pizzas' : t;
+      if (tams.length > 1) html += '<div class="chips" style="display:flex;gap:6px;flex-wrap:wrap">' + tams.map((t) => '<button type="button" class="chip' + (t === tamSel ? ' on' : '') + '" data-a="fichaTam" data-v="' + esc(t) + '" style="padding:8px 12px;border-radius:999px;border:1px solid #D8C9B4;font-weight:700;' + (t === tamSel ? 'background:#3B2A1A;color:#fff' : 'background:#fff') + '">' + esc(rot(t)) + ' (' + F.lista.filter((f) => f.tamanho === t).length + ')</button>').join('') + '</div>' +
+        (tamSel === 'Cidade' ? '<p class="dica" style="margin:0">Porção usada nas pizzas da categoria Cidade das Pizzas (Recife, Olinda, Caruaru…) e no combo 2 pizzas + Coca: metade do recheio da grande.</p>' : '');
+      const vis = F.lista.filter((f) => (tams.length < 2 || f.tamanho === tamSel) && (!b || S.norm(f.nome).includes(b) || f.itens.some((i) => S.norm(i.nome).includes(b))));
       let sab = null;
       vis.forEach((f) => {
         if (f.sabor !== sab) { sab = f.sabor; html += '<div class="sec-t" style="padding:8px 0 0"><h2 style="font-size:15px">' + esc(f.sabor) + '</h2></div>'; }
@@ -4218,6 +4222,7 @@ const BtPrinter = (() => {
     }
     html += '</div>';
     return { html, aba: 'estoque', acoes: {
+      fichaTam: (bt) => { ui.fichaTam = bt.dataset.v; atualizar(); },
       input: (el) => { if (el.id === 'ficha-busca') { ui.fichaBusca = el.value; atualizar(); setTimeout(() => { const i = $('#ficha-busca'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 0); } },
       fichaVer: (bt) => {
         const f = F.lista.find((x) => x.id === bt.dataset.v); if (!f) return;
