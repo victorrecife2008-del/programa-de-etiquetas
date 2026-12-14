@@ -189,7 +189,7 @@ const FirebaseSync = (() => {
       // link único: o fornecedor só escreve o nome da empresa dele (não vê os outros fornecedores)
       tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + '</p></div>' +
         (d.status !== 'aberta' ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>'
-          : '<form id="f-nova" style="display:flex;flex-direction:column;gap:8px"><label class="lbl" for="c-emp" style="font-size:16px">Qual é o nome da sua empresa?</label><input id="c-emp" class="inp" maxlength="60" autocomplete="organization" placeholder="Nome da empresa"><button class="btn" type="submit">Continuar</button><span id="c-err" class="dica" style="margin:0;color:#B3261E"></span></form>'));
+          : '<p style="margin:0;font-size:15px">Olá, parceiro! Você está participando da cotação da Pizzaria Matuta. Favor ver o menor preço para os itens descritos no link.</p><form id="f-nova" style="display:flex;flex-direction:column;gap:8px"><label class="lbl" for="c-emp" style="font-size:16px">Qual é o nome da sua empresa?</label><input id="c-emp" class="inp" maxlength="60" autocomplete="organization" placeholder="Nome da empresa"><button class="btn" type="submit">Continuar</button><span id="c-err" class="dica" style="margin:0;color:#B3261E"></span></form>'));
       const fn = document.getElementById('f-nova');
       const chave = 'cotacaoLink:' + token;
       let salvo = {}; try { salvo = JSON.parse(localStorage.getItem(chave) || '{}'); } catch (e) { salvo = {}; }

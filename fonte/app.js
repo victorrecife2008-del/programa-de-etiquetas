@@ -1362,7 +1362,7 @@
         try { await S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'aberta', criadoEm: new Date().toISOString(), empresas: [], itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })) }); }
         catch (e) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; }
         salvar(); ouvirLinksCot(c); atualizar();
-        const url = URL_APP + '#/responder/' + c.linkGeral, txt = '*Cotação · Pizzaria Matuta*\nOlá! Por favor, abra o link abaixo, escolha a sua empresa e preencha os preços (não precisa de cadastro):\n' + url;
+        const url = URL_APP + '#/responder/' + c.linkGeral, txt = '*Cotação · Pizzaria Matuta*\nOlá, parceiro! Você está participando da cotação da Pizzaria Matuta. Favor ver o menor preço para os itens descritos no link.\n' + url;
         modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, escreve o nome da empresa dele (sem ver os outros) e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
           '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Abrir o WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar a mensagem</button><p class="dica" style="margin:0">Quem responder entra sozinho na cotação. Se o nome for igual ao de um fornecedor que você já colocou, os preços vão para ele.</p><button class="lnk" data-m="nao">Fechar</button>', {
           wpp: () => { fecharModal(); abrirWhatsTexto(txt); },
