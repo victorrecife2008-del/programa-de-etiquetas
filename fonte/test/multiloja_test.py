@@ -38,6 +38,12 @@ async def main():
         await pg.click('.nav a:has-text("Pedidos")'); await pg.wait_for_timeout(200)
         await pg.screenshot(path='test/shots/multiloja-dono.png')
         check('Forn Olinda' in await pg.inner_text('body') and 'Forn Casa Forte' not in await pg.inner_text('body'), 'tela de pedidos mostra só Olinda')
+        # cotação é só de Boa Viagem, mesmo vendo outra loja
+        await pg.click('.nav a:has-text("Cotação")'); await pg.wait_for_timeout(200)
+        check('Nova cotação · Boa Viagem' in await pg.inner_text('body'), 'cotação sempre de Boa Viagem mesmo vendo Olinda')
+        await pg.click('[data-a=cotNova]'); await pg.wait_for_timeout(300)
+        check(await pg.evaluate("Store.cotacoes().map(c => c.loja).join()") == 'Boa Viagem' and 'Boa Viagem' in await pg.inner_text('body'), 'nova cotação criada para Boa Viagem')
+        await pg.click('.voltar'); await pg.wait_for_timeout(200)
         await pg.select_option('#loja-ativa', 'Boa Viagem'); await pg.wait_for_timeout(200)
         # equipe: dar a Bia acesso também a Olinda
         await pg.evaluate("(() => { const a = document.createElement('a'); a.href = '#/equipe'; document.body.appendChild(a); a.click(); })()"); await pg.wait_for_timeout(300)
@@ -64,6 +70,7 @@ async def main():
         await pg.wait_for_selector('#l-email')
         await pg.fill('#l-email', 'bia@loja.com'); await pg.fill('#l-senha','senha-bia'); await pg.click('#f-login button[type=submit]')
         await pg.wait_for_selector('.nav'); await pg.wait_for_timeout(400)
+        check(await pg.locator('.nav a:has-text("Cotação")').count() == 0 and await pg.evaluate("Store.cotacoes().length") == 0, 'quem é só de Casa Forte não vê a cotação')
         opts = await pg.eval_on_selector_all('#loja-ativa option', 'os => os.map(o => o.value)')
         check(opts == ['Casa Forte', 'Olinda'], f'responsável troca só entre as lojas liberadas: {opts}')
         v = await vis(); print(v)

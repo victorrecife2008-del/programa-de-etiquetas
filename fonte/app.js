@@ -331,7 +331,8 @@
   }
   function navHtml(aba) {
     const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['estoque', 'Estoque'], ['pedidos', 'Pedidos'], ['cotacoes', 'Cotação'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
-    return '<div class="nav-in">' + it.map(([k, t]) =>
+    if (!S.podeCotar()) it.splice(it.findIndex((x) => x[0] === 'cotacoes'), 1);
+    return '<div class="nav-in" style="grid-template-columns:repeat(' + it.length + ',1fr)">' + it.map(([k, t]) =>
       '<a href="#/' + k + '"' + (k === aba ? ' aria-current="page"' : '') + '>' + I.nav[k] + t + '</a>').join('') + '</div>';
   }
   document.addEventListener('click', (e) => {
@@ -1145,11 +1146,11 @@
       '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button></div>';
   }
   // ===== Pedido da semana / cotação: itens com quanto tem em estoque e quanto pedir; preços de cada fornecedor; gera os pedidos =====
-  VIEWS.cotacoes = () => viewListaCotacoes();
+  VIEWS.cotacoes = () => { if (!S.podeCotar()) { setTimeout(() => ir('#/inicio'), 0); return { html: '', semNav: true }; } return viewListaCotacoes(); };
   function viewListaCotacoes() {
-    const cs = S.cotacoes(), loja = S.minhaLoja();
+    const cs = S.cotacoes(), loja = S.lojaCotacao();
     let html = '<header class="hdr"><h1><span class="sup">Compras</span>Cotação</h1></header><div class="sec">' +
-      '<p class="dica" style="margin:0">Monte a lista de compras (ex.: da semana): o app mostra <b>quanto tem em estoque</b> de cada item e você diz <b>quanto vai pedir</b>. Mande para os fornecedores cotarem, anote os preços e o app mostra o mais barato e gera os pedidos.</p>' +
+      '<p class="dica" style="margin:0">Monte a lista de compras (ex.: da semana): o app mostra <b>quanto tem em estoque em ' + esc(loja) + '</b> de cada item e você diz <b>quanto vai pedir</b>. Mande para os fornecedores cotarem, anote os preços e o app mostra o mais barato e gera os pedidos.</p>' +
       '<button class="btn" data-a="cotNova">' + I.mais + 'Nova cotação · ' + esc(loja) + '</button>';
     if (!cs.length) html += '<div class="vazio">Nenhuma cotação ainda.</div>';
     cs.forEach((c) => {

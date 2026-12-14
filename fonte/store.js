@@ -1151,7 +1151,10 @@ const Store = (() => {
   }
   // ===== Cotações (pedido da semana): itens com estoque e quanto pedir, preços de cada fornecedor e os pedidos gerados =====
   // (guardadas na coleção dos pedidos, com tipo 'cotacao': mesmas permissões das lojas)
-  const cotacoes = () => Array.from(mem.pedidos.values()).filter((c) => c.tipo === 'cotacao' && ehDaLoja(c.loja)).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  // a cotação é só de Boa Viagem: quem tem acesso a Boa Viagem (ou admin) vê e cria, seja qual for a loja que está vendo
+  const lojaCotacao = () => { const l = lojaPorNome('Boa Viagem') || mem.config.lojas.find((x) => /boa\s*viagem/i.test(x.nome)) || matriz(); return l ? l.nome : 'Boa Viagem'; };
+  const podeCotar = () => ehAdm() || lojasPermitidas().some((n) => norm(n) === norm(lojaCotacao()));
+  const cotacoes = () => Array.from(mem.pedidos.values()).filter((c) => c.tipo === 'cotacao' && podeCotar() && norm(c.loja) === norm(lojaCotacao())).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
   const cotacao = (id) => { const c = mem.pedidos.get(id); return c && c.tipo === 'cotacao' ? c : null; };
   function salvarCotacao(c) { c.tipo = 'cotacao'; c.atualizadoEm = new Date().toISOString(); mem.pedidos.set(c.id, c); const { id, ...corpo } = c; emitir('dados'); return escrever('pedidos/' + id, corpo); }
   function novaCotacao(loja) { const c = { id: uid(), loja, dia: diaKey(new Date()), criadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', status: 'aberta', itens: [], fornecedores: [], escolhas: {} }; salvarCotacao(c); return c; }
@@ -1502,7 +1505,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
