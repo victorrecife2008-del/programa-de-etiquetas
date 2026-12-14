@@ -114,9 +114,13 @@ async def main():
         check(await pg.locator('[data-a=cotEmitir]').count() >= 1, 'seção Emitir pedidos por fornecedor')
         await pg.locator('.card:has-text("Assaí") [data-a=cotEmitir]').first.click(); await pg.wait_for_selector('.modal >> text=Pedido para Assaí')
         check(await pg.locator('.modal [data-m=tog][aria-pressed=true]').count() == 1, 'item escolhido para o fornecedor já vem marcado')
-        await pg.click('.modal [data-m=tog]'); await pg.wait_for_timeout(150)
+        await pg.click('.modal button[data-m=tog]:has-text("Excluir")'); await pg.wait_for_timeout(150)
         check(await pg.locator('.modal [data-m=tog][aria-pressed=true]').count() == 0 and await pg.locator('.modal [data-m=sim][disabled]').count() == 1, 'desmarcar tira o item (sem item não emite)')
         await pg.click('.modal [data-m=tog]'); await pg.wait_for_timeout(150)
+        # editar quantidade e preço antes de emitir
+        await pg.fill('.modal [data-eq]', '12'); await pg.dispatch_event('.modal [data-eq]', 'change'); await pg.wait_for_timeout(100)
+        await pg.fill('.modal [data-ep]', '4,50'); await pg.dispatch_event('.modal [data-ep]', 'change'); await pg.wait_for_timeout(100)
+        check('R$ 54,00' in await pg.inner_text('.modal'), 'muda quantidade e preço e o total acompanha')
         await pg.screenshot(path='test/shots/cotacao-emitir.png')
         await pg.evaluate("navigator.share = undefined; navigator.canShare = undefined")
         async with pg.expect_download() as dl2:
@@ -126,7 +130,7 @@ async def main():
         ps = await pg.evaluate("Store.pedidos().filter(p => p.obs === 'Gerado da cotação').map(p => [p.fornecedor, p.valor, p.itens.length, !!p.seq])")
         pi = await pg.evaluate("Store.pedidos().filter(p => p.obs === 'Gerado da cotação')[0].itens[0]")
         check(pi['nome'] == 'Arroz Tio João 5kg' and pi['produtoNome'] == pr[0]['nome'] and pi['produtoId'], f'pedido sai com o nome da cotação e o produto vinculado: {pi["nome"]}')
-        check(ps == [['Assaí', 49, 1, True]], f'gera o pedido do fornecedor escolhido: {ps}')
+        check(ps == [['Assaí', 54, 1, True]], f'gera o pedido com a quantidade e o preço editados: {ps}')
         check('Pedidos gerados' in await pg.inner_text('body'), 'cotação fechada com os pedidos')
         check(await pg.locator('[data-a=cotPedWpp]').count() == 1 and 'Assaí' in await pg.inner_text('body'), 'cada pedido gerado tem Enviar ao fornecedor')
         async with pg.expect_download() as dl: await pg.click('[data-a=cotPedPdf]')

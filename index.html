@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '4cd94b5dc3'; window.__VERSAO_EM = '2026-12-14T15:53:36Z';
+window.__VERSAO = 'c8a3f2a274'; window.__VERSAO_EM = '2026-12-14T16:08:08Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4371,19 +4371,37 @@ const BtPrinter = (() => {
         if (!cand.length) { toast(f.nome + ' não tem preço nos itens que faltam.'); return; }
         const marc = new Set(cand.filter((i) => esc0(i) === f.nome).map((i) => i.chave));
         const amanha = S.diaKey(S.addDias(new Date(), 1));
-        const totM = () => cand.filter((i) => marc.has(i.chave)).reduce((a, i) => a + preco(f, i) * i.qtd, 0);
-        const corpo = () => '<h3>Pedido para ' + esc(f.nome) + '</h3><p class="dica" style="margin:0">Marque os itens que vão neste pedido.' + (f.prazo ? ' Prazo: <b>' + esc(f.prazo) + '</b>.' : '') + '</p>' +
+        // dá para ajustar quantidade e preço de cada item antes de emitir (só neste pedido)
+        const qE = {}, pE = {}; cand.forEach((i) => { qE[i.chave] = i.qtd; pE[i.chave] = preco(f, i); });
+        const totM = () => cand.filter((i) => marc.has(i.chave)).reduce((a, i) => a + (pE[i.chave] || 0) * (qE[i.chave] || 0), 0);
+        const n2v = (v) => String(Math.round((Number(v) || 0) * 10000) / 10000).replace('.', ',');
+        const corpo = () => '<h3>Pedido para ' + esc(f.nome) + '</h3><p class="dica" style="margin:0">Confira os itens: dá para mudar a quantidade e o preço ou excluir o item antes de emitir.' + (f.prazo ? ' Prazo: <b>' + esc(f.prazo) + '</b>.' : '') + '</p>' +
           '<div style="display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto">' + cand.map((i) => { const outro = esc0(i) && esc0(i) !== f.nome ? esc0(i) : '';
-            return '<button class="card linha" type="button" data-m="tog" data-k="' + esc(i.chave) + '" aria-pressed="' + marc.has(i.chave) + '" style="padding:8px 12px;text-align:left;border-left:4px solid ' + (marc.has(i.chave) ? 'var(--green)' : 'var(--line)') + '"><span style="font-size:20px;width:24px">' + (marc.has(i.chave) ? '☑' : '☐') + '</span><span class="tx"><span class="t1">' + esc(nomeF(i)) + '</span><span class="t2">' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + ' × ' + R2c(preco(f, i)) + ((f.marcas || {})[i.chave] ? ' · ' + esc(f.marcas[i.chave]) : '') + (outro ? ' · <b style="color:#B3261E">escolhido: ' + esc(outro) + '</b>' : '') + '</span></span><b>' + R2c(preco(f, i) * i.qtd) + '</b></button>'; }).join('') + '</div>' +
+            const on = marc.has(i.chave), k = esc(i.chave);
+            return '<div class="card" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (on ? 'var(--green)' : 'var(--line)') + (on ? '' : ';opacity:.6') + '">' +
+              '<div style="display:flex;gap:8px;align-items:center"><button type="button" class="lnk" data-m="tog" data-k="' + k + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Tirar do pedido: ' : 'Pôr no pedido: ') + esc(nomeF(i)) + '" style="min-height:0;padding:0;font-size:22px;width:28px">' + (on ? '☑' : '☐') + '</button>' +
+              '<span style="flex:1;min-width:0;font-weight:600;font-size:14px">' + esc(nomeF(i)) + '<span class="dica" style="display:block;margin:0;font-weight:400">' + ((f.marcas || {})[i.chave] ? esc(f.marcas[i.chave]) : '') + (outro ? ((f.marcas || {})[i.chave] ? ' · ' : '') + '<b style="color:#B3261E">escolhido: ' + esc(outro) + '</b>' : '') + '</span></span>' +
+              (on ? '<button type="button" class="lnk perigo" data-m="tog" data-k="' + k + '" style="min-height:0;padding:0 4px;font-size:13px">Excluir</button>' : '') + '</div>' +
+              (on ? '<div style="display:flex;gap:6px;align-items:center;font-size:13px"><label style="display:flex;align-items:center;gap:4px">Qtd<input class="inp" data-eq="' + k + '" inputmode="decimal" value="' + n2v(qE[i.chave]) + '" style="width:70px;height:38px;text-align:center;font-weight:700"></label><span>' + esc(String(i.unidade || 'un').toLowerCase()) + ' ×</span>' +
+                '<label style="display:flex;align-items:center;gap:4px">R$<input class="inp" data-ep="' + k + '" inputmode="decimal" value="' + n2v(pE[i.chave]) + '" style="width:82px;height:38px;text-align:right"></label><b data-es="' + k + '" style="margin-left:auto">' + R2c((pE[i.chave] || 0) * (qE[i.chave] || 0)) + '</b></div>' : '') + '</div>'; }).join('') + '</div>' +
           '<div class="campo"><label class="lbl" for="ce-dia">Dia da entrega</label><input id="ce-dia" class="inp" type="date" value="' + (f.entrega || amanha) + '"></div>' +
           '<button class="btn wpp" data-m="sim"' + (marc.size ? '' : ' disabled') + '>' + I.wpp + 'Emitir ' + plural(marc.size, 'item', 'itens') + ' · ' + R2c(totM()) + ' e mandar o PDF</button><button class="lnk" data-m="nao">Cancelar</button>';
         let diaSel = f.entrega || amanha;
         const acoesM = {
+          change: (el) => {
+            const k = el.dataset.eq || el.dataset.ep, m = el.closest('.modal-fundo'); if (!k) return;
+            if (el.dataset.eq) qE[k] = numBR(el.value); else pE[k] = numBR(el.value);
+            const sub = m && m.querySelector('[data-es="' + k + '"]'); if (sub) sub.textContent = R2c((pE[k] || 0) * (qE[k] || 0));
+            const bt = m && m.querySelector('[data-m=sim]'); if (bt) bt.innerHTML = I.wpp + 'Emitir ' + plural(marc.size, 'item', 'itens') + ' · ' + R2c(totM()) + ' e mandar o PDF';
+          },
           tog: (bb, m) => { const dd = $('#ce-dia', m); if (dd) diaSel = dd.value || diaSel; const k = bb.dataset.k; if (marc.has(k)) marc.delete(k); else marc.add(k); modal(corpo(), acoesM); const d2 = $('#ce-dia'); if (d2) d2.value = diaSel; },
           nao: fecharModal,
           sim: async (bb, m) => {
+            m.querySelectorAll('[data-eq],[data-ep]').forEach((el) => { const k = el.dataset.eq || el.dataset.ep; if (el.dataset.eq) qE[k] = numBR(el.value); else pE[k] = numBR(el.value); });
+            const semQtd = cand.filter((i) => marc.has(i.chave) && !(qE[i.chave] > 0)).map((i) => nomeF(i));
+            if (semQtd.length) { toast('Quantidade zerada: ' + semQtd.join(', ') + '. Coloque a quantidade ou exclua o item.'); return; }
             const dia = $('#ce-dia', m).value || diaSel; bb.disabled = true; bb.textContent = 'Gerando o pedido…';
-            const itens = cand.filter((i) => marc.has(i.chave)).map((i) => { const mca = (f.marcas || {})[i.chave]; return { produtoId: i.produtoId || '', nome: nomeF(i) + (mca ? ' · ' + mca : ''), marca: mca || '', produtoNome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: i.qtd, preco: preco(f, i) }; });
+            const itens = cand.filter((i) => marc.has(i.chave)).map((i) => { const mca = (f.marcas || {})[i.chave]; return { produtoId: i.produtoId || '', nome: nomeF(i) + (mca ? ' · ' + mca : ''), marca: mca || '', produtoNome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: qE[i.chave], preco: pE[i.chave] || 0 }; });
             const p = { id: uidCot(), fornecedor: f.nome, loja: c.loja, dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
             p.seq = await S.proximoNumeroPedido();
             S.salvarPedido(p);
