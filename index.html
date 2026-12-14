@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'bfa6f7eb6c'; window.__VERSAO_EM = '2026-12-10T16:48:46Z';
+window.__VERSAO = 'e5e284db3c'; window.__VERSAO_EM = '2026-12-14T12:21:41Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1344,8 +1344,8 @@ const Store = (() => {
     if (ps.length) partes.push(ps.length <= 3 ? ps.join(', ') : ps.slice(0, 2).join(', ') + ' + ' + (ps.length - 2) + ' itens');
     return partes.join(', ');
   }
-  function linhasInventario(loja) {
-    const doc = estoqueRel(loja), c = (doc && doc.inventario && doc.inventario.contas) || {}, e = doc && doc.inventario && doc.inventario.escopo;
+  function linhasInventario(loja, escopoFolha) {
+    const doc = estoqueRel(loja), c = (doc && doc.inventario && doc.inventario.contas) || {}, e = escopoFolha !== undefined ? escopoFolha : doc && doc.inventario && doc.inventario.escopo;
     const dentro = (p) => !e || (e.cats || []).includes(p.categoria || 'Sem categoria') || (e.pids || []).includes(p.id);
     return produtos().filter(dentro).map((p) => {
       const it = itemDoProduto(doc, p), sistema = it ? Number(it.atual) || 0 : 0, cc = c[p.id];
@@ -5749,6 +5749,7 @@ const BtPrinter = (() => {
           return '<button class="lst-item" data-a="invEscItem" data-v="' + esc(p.id) + '"' + (E.cats.includes(catDe(p)) ? ' disabled' : '') + ' style="width:100%;text-align:left"><span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">' + esc(p.nome) + '</span><span class="dica" style="margin:0">' + esc(catDe(p)) + (E.cats.includes(catDe(p)) ? ' · já entra pelo grupo' : '') + '</span></span><b style="font-size:18px">' + (on ? '✓' : '+') + '</b></button>'; }).join('') + '</div>'
           : bq ? '<div class="vazio">Nenhum produto com esse nome.</div>' : '') +
         (E.pids.length ? '<div class="chips">' + E.pids.map((id) => { const p = prods.find((x) => x.id === id); return p ? '<button class="chip" data-a="invEscItem" data-v="' + esc(id) + '" aria-pressed="true">' + esc(p.nome) + ' ✕</button>' : ''; }).join('') + '</div>' : '') +
+        '<button class="btn sec2" data-a="invFolha">' + I.pdf + (selProds.length ? 'Imprimir folha para contar (' + selProds.length + ')' : 'Imprimir folha para contar (todos)') + '</button>' +
         '<button class="btn" data-a="invIniciarParte"' + (selProds.length ? '' : ' disabled') + '>' + (selProds.length ? 'Iniciar inventário de ' + plural(selProds.length, 'produto', 'produtos') : 'Escolha um grupo ou item') + '</button></div>';
       const hist = ((doc && doc.inventarios) || []).filter((r) => r.base === 'produtos');
       if (hist.length) html += '<div class="sec-t"><h2>Inventários anteriores</h2></div><div class="sec"><div class="lst">' + hist.map((r) => { const d = new Date(r.finalizadoEm);
@@ -5756,6 +5757,7 @@ const BtPrinter = (() => {
       const tg = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); };
       return { html, semNav: true, acoes: {
         invIniciar: () => { S.iniciarInventario(loja); ui.invCat = ''; ui.invEsc = null; atualizar(); },
+        invFolha: (b) => folhaContagemPdf(loja, S.linhasInventario(loja, selProds.length ? { cats: E.cats.slice(), pids: E.pids.slice() } : null), selProds.length ? alcanceSel(E, prods) : '', b),
         invIniciarParte: () => { S.iniciarInventario(loja, { cats: E.cats, pids: E.pids.filter((id) => { const p = prods.find((x) => x.id === id); return p && !E.cats.includes(catDe(p)); }) }); ui.invCat = ''; ui.invEsc = null; atualizar(); },
         invEscCat: (bt) => { tg(E.cats, bt.dataset.v); atualizar(); },
         invEscItem: (bt) => { tg(E.pids, bt.dataset.v); atualizar(); },
@@ -5792,6 +5794,7 @@ const BtPrinter = (() => {
       '<div class="card linha"><span class="tx"><span class="t1" id="inv-prog">' + n + ' de ' + linhas.length + ' produtos contados</span><span class="t2">' + (inv.escopo ? '<b>Parcial:</b> ' + esc(S.alcanceInventario(inv)) + ' · ' : '') + 'Começou ' + S.fmtData(d0, true) + ' ' + S.fmtHora(d0) + (inv.por ? ' · ' + esc(inv.por) : '') + ' · salva sozinho</span></span></div>' +
       '<div style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div id="inv-bar" style="height:100%;width:' + Math.round(n / Math.max(1, linhas.length) * 100) + '%;background:var(--green)"></div></div>' +
       '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px"><button class="chip" data-a="invCat" data-v="" aria-pressed="' + !ui.invCat + '">Todas</button>' + cats.map((c) => '<button class="chip" data-a="invCat" data-v="' + esc(c) + '" aria-pressed="' + (ui.invCat === c) + '" style="white-space:nowrap">' + esc(c) + ' · ' + nCat(c) + '</button>').join('') + '</div>' +
+      '<button class="btn sec2 peq" data-a="invFolha">' + I.pdf + 'Imprimir folha para contar (A4)</button>' +
       '<input class="inp" id="inv-busca" placeholder="Buscar produto" value="' + esc(ui.invBusca) + '">' +
       '<div class="chips"><button class="chip" data-a="invSo" data-v="" aria-pressed="' + !ui.invSo + '">Todos</button><button class="chip" data-a="invSo" data-v="falta" aria-pressed="' + (ui.invSo === 'falta') + '">Faltam contar · ' + (linhas.length - n) + '</button><button class="chip" data-a="invSo" data-v="feitos" aria-pressed="' + (ui.invSo === 'feitos') + '">Contados · ' + n + '</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--quiet)"><input type="checkbox" data-a="invVer"' + (ui.invVer ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--green)">Mostrar a quantidade do sistema (melhor contar sem olhar)</label></div><div class="sec" style="padding-top:0"><div class="lst">';
@@ -5805,6 +5808,10 @@ const BtPrinter = (() => {
     html += '<button class="lnk perigo" data-a="invCancelar" style="margin-top:12px">Cancelar este inventário</button></div></div>' +
       '<div class="rodape-fixo"><a class="btn" href="#/inventario?etapa=revisar"' + (n ? '' : ' aria-disabled="true" style="opacity:.5;pointer-events:none"') + '>Revisar e finalizar</a></div>';
     return { html, semNav: true, acoes: {
+      invFolha: (b) => { const so = linhas.filter((l) => l.contado == null); const usar = so.length && so.length < linhas.length ? null : linhas;
+        if (!usar) modal('<h3>Imprimir folha</h3><p>Já tem ' + (linhas.length - so.length) + ' produtos contados. Imprimir quais?</p><button class="btn" data-m="falta">Só os que faltam (' + so.length + ')</button><button class="btn sec2" data-m="todos">Todos (' + linhas.length + ')</button>', {
+          falta: () => { fecharModal(); folhaContagemPdf(loja, so, S.alcanceInventario(inv), null); }, todos: () => { fecharModal(); folhaContagemPdf(loja, linhas, S.alcanceInventario(inv), null); } });
+        else folhaContagemPdf(loja, usar, S.alcanceInventario(inv), b); },
       invCat: (bt) => { ui.invCat = bt.dataset.v; atualizar(); },
       invSo: (bt) => { ui.invSo = bt.dataset.v; atualizar(); },
       input: (el) => { if (el.id === 'inv-busca') { ui.invBusca = el.value; atualizar(); } },
@@ -5822,6 +5829,46 @@ const BtPrinter = (() => {
     } };
   }
   // PDF A4: todos os produtos por categoria com sistema, contado, diferença e situação
+  const alcanceSel = (E, prods) => { const ns = E.pids.map((id) => (prods.find((p) => p.id === id) || {}).nome).filter(Boolean); return E.cats.concat(ns.length <= 3 ? ns : ns.slice(0, 2).concat(['+ ' + (ns.length - 2) + ' itens'])).join(', '); };
+  // Folha A4 para contar no papel (às cegas: sem o saldo do sistema), por categoria, com espaço para escrever
+  async function folhaContagemPdf(loja, linhas, alcance, botao) {
+    if (!linhas.length) { toast('Nenhum produto para imprimir.'); return; }
+    if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
+    const K = 5, W = 210, H = 297, M = 12, pags = [], hoje = new Date(), LH = 8.5;
+    let c, ctx, y;
+    const mm = (v) => v * K, f = (peso, t) => { ctx.font = peso + ' ' + mm(t).toFixed(1) + 'px "DM Sans", Arial, sans-serif'; };
+    const cortar = (t, max) => { t = String(t == null ? '' : t); if (ctx.measureText(t).width <= mm(max)) return t; while (t.length > 1 && ctx.measureText(t + '…').width > mm(max)) t = t.slice(0, -1); return t + '…'; };
+    const cols = [['', 7], ['Produto', 84], ['Unid.', 15], ['Quantidade contada', 42], ['Obs.', W - 2 * M - 148]];
+    const nova = () => { c = document.createElement('canvas'); c.width = mm(W); c.height = mm(H); ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.fillStyle = '#000'; pags.push(c); y = M;
+      if (pags.length > 1) { f('400', 2.8); ctx.fillStyle = '#555'; ctx.fillText('Folha de contagem ' + loja + ' · ' + S.fmtData(hoje) + ' (continuação)', mm(M), mm(y + 3)); ctx.fillStyle = '#000'; y += 7; } };
+    const cab = () => { ctx.fillStyle = '#eee'; ctx.fillRect(mm(M), mm(y), mm(W - 2 * M), mm(6.5)); ctx.fillStyle = '#000'; f('700', 2.7); let x = M; cols.forEach((co) => { ctx.fillText(co[0], mm(x + 1.5), mm(y + 4.4)); x += co[1]; }); y += 6.5; };
+    nova();
+    f('700', 7); ctx.fillText('FOLHA DE CONTAGEM', mm(M), mm(y + 7));
+    ctx.textAlign = 'right'; f('700', 4.5); ctx.fillText(loja, mm(W - M), mm(y + 5)); f('400', 3); ctx.fillText(S.fmtData(hoje) + ' · ' + linhas.length + ' produtos', mm(W - M), mm(y + 10)); ctx.textAlign = 'left';
+    if (alcance) { f('400', 3); ctx.fillText(cortar('Parcial: ' + alcance, 120), mm(M), mm(y + 12)); }
+    y += 16;
+    f('400', 2.9); ctx.fillStyle = '#333'; ctx.fillText('Conte cada produto e escreva a quantidade na unidade indicada. Depois lance no app em Estoque › Inventário.', mm(M), mm(y + 3)); ctx.fillStyle = '#000'; y += 6;
+    const sw = (W - 2 * M - 8) / 2;
+    [['Quem contou', ''], ['Horário', '']].forEach(([t], k) => { const x = M + k * (sw + 8); ctx.fillRect(mm(x), mm(y + 9), mm(sw), mm(0.25)); f('400', 2.7); ctx.fillText(t, mm(x), mm(y + 12.5)); });
+    y += 16;
+    let cat = null;
+    linhas.forEach((l) => {
+      if (l.categoria !== cat) { if (y + 6 + 6.5 + LH > H - M - 6) nova(); cat = l.categoria; y += 2; f('700', 3.6); ctx.fillText(cat, mm(M), mm(y + 4)); y += 6; cab(); }
+      if (y + LH > H - M - 6) { nova(); cab(); }
+      let x = M;
+      ctx.strokeStyle = '#000'; ctx.lineWidth = mm(0.25); ctx.strokeRect(mm(x + 1.5), mm(y + 2.2), mm(4), mm(4)); x += cols[0][1];
+      f('400', 3.1); ctx.fillText(cortar(l.nome, cols[1][1] - 3), mm(x + 1.5), mm(y + 5.6)); x += cols[1][1];
+      f('700', 3); ctx.fillText(String(l.unidade || '').toLowerCase(), mm(x + 1.5), mm(y + 5.6)); x += cols[2][1];
+      ctx.strokeStyle = '#888'; ctx.strokeRect(mm(x + 1), mm(y + 1), mm(cols[3][1] - 4), mm(LH - 2)); x += cols[3][1];
+      ctx.fillStyle = '#ccc'; ctx.fillRect(mm(M), mm(y + LH - 0.2), mm(W - 2 * M), 1); ctx.fillStyle = '#000';
+      y += LH;
+    });
+    pags.forEach((pc, i) => { const cx = pc.getContext('2d'); cx.font = '400 ' + mm(2.4) + 'px "DM Sans", Arial, sans-serif'; cx.fillStyle = '#555'; cx.fillText('Folha de contagem ' + loja + ' · ' + S.fmtData(hoje) + ' · página ' + (i + 1) + ' de ' + pags.length, mm(M), mm(H - 6)); });
+    const bytes = Pdf.gerar(pags, pags.map((_, i) => ({ img: i, wMm: 210, hMm: 297 })), 0.9);
+    const x = await salvarArquivo('folha-contagem-' + nomeArquivo(loja) + '-' + S.diaKey(hoje) + '.pdf', bytes);
+    if (botao) atualizar();
+    if (x === 'ok') toast('Folha de contagem salva. Abra e imprima em A4.'); else if (x === 'recusado') toast('PDF não salvo.');
+  }
   async function inventarioPdf(r, botao) {
     if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
     const K = 5, W = 210, H = 297, M = 12, pags = [];

@@ -891,8 +891,8 @@ const Store = (() => {
     if (ps.length) partes.push(ps.length <= 3 ? ps.join(', ') : ps.slice(0, 2).join(', ') + ' + ' + (ps.length - 2) + ' itens');
     return partes.join(', ');
   }
-  function linhasInventario(loja) {
-    const doc = estoqueRel(loja), c = (doc && doc.inventario && doc.inventario.contas) || {}, e = doc && doc.inventario && doc.inventario.escopo;
+  function linhasInventario(loja, escopoFolha) {
+    const doc = estoqueRel(loja), c = (doc && doc.inventario && doc.inventario.contas) || {}, e = escopoFolha !== undefined ? escopoFolha : doc && doc.inventario && doc.inventario.escopo;
     const dentro = (p) => !e || (e.cats || []).includes(p.categoria || 'Sem categoria') || (e.pids || []).includes(p.id);
     return produtos().filter(dentro).map((p) => {
       const it = itemDoProduto(doc, p), sistema = it ? Number(it.atual) || 0 : 0, cc = c[p.id];
