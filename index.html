@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'cfa0eb3b89'; window.__VERSAO_EM = '2026-12-14T14:52:50Z';
+window.__VERSAO = 'd56a63b6fc'; window.__VERSAO_EM = '2026-12-14T15:03:51Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1633,7 +1633,8 @@ const Store = (() => {
   function salvarCotacao(c) { c.tipo = 'cotacao'; c.atualizadoEm = new Date().toISOString(); mem.pedidos.set(c.id, c); const { id, ...corpo } = c; emitir('dados'); return escrever('pedidos/' + id, corpo); }
   function novaCotacao(loja) { const c = { id: uid(), loja, dia: diaKey(new Date()), criadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', status: 'aberta', itens: [], fornecedores: [], escolhas: {} }; salvarCotacao(c); return c; }
   // link para o fornecedor preencher os preços: documento público só com os itens da cotação (sem estoque nem valores internos)
-  function salvarLinkCotacao(token, dados) { return escrever('respostasCotacao/' + token, dados); }
+  // grava direto (sem a fila) para o app saber se o link foi criado de verdade
+  function salvarLinkCotacao(token, dados) { if (!rdb || modo !== 'nuvem') return escrever('respostasCotacao/' + token, dados); return rdb.doc('respostasCotacao/' + token).set(clone(dados)); }
   function ouvirLinkCotacao(token, cb) { if (!rdb || modo !== 'nuvem') return () => {}; return rdb.doc('respostasCotacao/' + token).onSnapshot((d) => cb(d.exists ? clone(d.data()) : null), () => cb(null)); }
   function excluirCotacao(id) { mem.pedidos.delete(id); emitir('dados'); return escrever('pedidos/' + id, null); }
   // Número sequencial do pedido de compra (um contador só para todas as lojas, no banco)
@@ -4075,6 +4076,14 @@ const BtPrinter = (() => {
         '<div class="grid2"><button class="btn sec2 peq" data-a="cotPedPdf" data-id="' + p.id + '">' + I.pdf + 'PDF</button><button class="btn wpp peq" data-a="cotPedWpp" data-id="' + p.id + '">' + I.wpp + 'Enviar ao fornecedor</button></div></div>').join('');
   }
   const UN_COT = ['kg', 'un', 'cx'];
+  // endereço público do app (o link do fornecedor tem que abrir no site, mesmo se a cotação for feita no APK ou em outra cópia)
+  const URL_APP = 'https://victorrecife2008-del.github.io/programa-de-etiquetas/';
+  const textoLink = (f, url) => '*Cotação · Pizzaria Matuta*\nOlá, ' + f.nome + '! Por favor, preencha os preços pelo link abaixo (não precisa de cadastro):\n' + url;
+  function abrirWhatsTexto(txt) {
+    const u = 'https://wa.me/?text=' + encodeURIComponent(txt);
+    const w = window.open(u, '_blank', 'noopener');
+    if (!w) { try { location.href = u; } catch (e) { /* nada */ } }
+  }
   const nomeF = (i) => i.nomeCot || i.nome; // nome que o fornecedor vê (o produto continua o mesmo)
   const R2c = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
   const numBR = (v) => { const n = Number(String(v || '').replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
@@ -4129,12 +4138,15 @@ const BtPrinter = (() => {
       const tot = itensQ.reduce((a, i) => a + preco(f, i) * i.qtd, 0), nP = itensQ.filter((i) => preco(f, i) > 0).length;
       const aberto = ui.cotForn === fi;
       html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><button class="lnk" data-a="cotAbrirF" data-i="' + fi + '" style="min-height:0;padding:0;font-weight:700;font-size:16px;text-align:left">' + (aberto ? '▾ ' : '▸ ') + esc(f.nome) + '</button><span style="white-space:nowrap;font-size:13px">' + nP + '/' + itensQ.length + ' preços · <b>' + R2c(tot) + '</b></span></div>' +
+        (fechada ? '' : '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn wpp peq" data-a="cotLink" data-i="' + fi + '" style="flex:1;min-width:150px">' + I.wpp + (f.token ? 'Mandar o link de novo' : 'Mandar link para preencher') + '</button>' +
+          (f.respondidoEm ? '<span class="pill" style="background:#E2F3E5;color:#1E6B2F">Respondeu</span>' : f.token ? '<span class="pill" style="background:#FDECC8;color:#7A4B00">Link enviado</span>' : '') + '</div>') +
         (aberto ? itensQ.map((i) => { const m = mel[i.chave]; return '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">' + esc(nomeF(i)) + ' <span class="dica">(' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + ')</span>' + ((f.marcas || {})[i.chave] ? '<br><span class="dica">Marca: <b>' + esc(f.marcas[i.chave]) + '</b></span>' : '') + '</span>' +
             '<input class="inp" data-cp="' + fi + '|' + esc(i.chave) + '" inputmode="decimal" placeholder="R$ un." value="' + (preco(f, i) ? String(preco(f, i)).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:96px;height:40px;text-align:right' + (m && m.f === f.nome ? ';border-color:var(--green);font-weight:700' : '') + '"></label>'; }).join('') +
           '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">Prazo de pagamento</span><input class="inp" data-cpz="' + fi + '" value="' + esc(f.prazo || '') + '" placeholder="Ex.: 14 dias" ' + (fechada ? 'disabled ' : '') + 'style="width:140px;height:40px"></label>' +
           (f.respondidoEm ? '<div class="aviso info" style="margin:0;font-size:13px">Respondeu pelo link em ' + S.fmtData(new Date(f.respondidoEm), true) + ' ' + S.fmtHora(new Date(f.respondidoEm)) + (f.nomeContato ? ' · ' + esc(f.nomeContato) : '') + (f.obsForn ? ' · ' + esc(f.obsForn) : '') + '</div>' : '') +
-          (fechada ? '' : '<button class="btn peq" data-a="cotLink" data-i="' + fi + '">' + (f.token ? 'Mandar o link de novo' : 'Mandar link para o fornecedor preencher') + '</button><button class="btn sec2 peq" data-a="cotColar" data-i="' + fi + '">Colar a resposta do fornecedor</button><div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
+          (fechada ? '' : '<button class="btn sec2 peq" data-a="cotColar" data-i="' + fi + '">Colar a resposta do fornecedor</button><div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
     });
+    if (!fechada && forns.length > 1) html += '<button class="btn wpp" data-a="cotLinkTodos">' + I.wpp + 'Mandar link para todos (' + forns.length + ')</button>';
     if (!fechada) html += '<button class="btn sec2 peq" data-a="cotAddF">' + I.mais + 'Adicionar fornecedor</button>';
     // 3. comparação
     if (forns.length && itensQ.length) {
@@ -4155,6 +4167,14 @@ const BtPrinter = (() => {
     html += '</div>';
     const salvar = () => S.salvarCotacao(c);
     const linhaPdf = () => itensQ.map((i) => [nomeF(i), String(i.unidade || 'un').toLowerCase(), S.fmtNum(i.qtd)]);
+    async function criarLinkForn(f, semAviso) {
+      if (!f.token) f.token = Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
+      const dados = { loja: c.loja, fornecedor: f.nome, cotacaoId: c.id, status: 'aberta', criadoEm: f.linkEm || new Date().toISOString(), itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })), precos: f.respPrecos || {}, marcas: f.marcas || {}, prazo: f.prazo || '', obs: f.obsForn || '', nomeContato: f.nomeContato || '', respondidoEm: f.respondidoEm || '' };
+      try { await S.salvarLinkCotacao(f.token, dados); }
+      catch (e) { if (!semAviso) toast('Não foi possível criar o link agora' + (e && /permission/i.test(e.code || e.message || '') ? ' (sem permissão no banco de dados).' : '. Confira a internet.')); return ''; }
+      f.linkEm = dados.criadoEm;
+      return URL_APP + '#/responder/' + f.token;
+    }
     const textoCot = (forn) => '*Cotação · ' + c.loja + ' · ' + S.fmtData(S.deKey(c.dia)) + '*' + (forn ? '\nPara: ' + forn : '') + '\n\n' + itensQ.map((i, k) => (k + 1) + ') ' + nomeF(i) + ' — ' + S.fmtNum(i.qtd) + ' ' + String(i.unidade || 'un').toLowerCase() + ' — R$ ').join('\n') + '\n\nPrazo: \n\n_Por favor, copie esta mensagem, escreva o preço unitário depois de cada "R$" e o prazo de pagamento, e mande de volta._';
     return { html, semNav: true, acoes: {
       input: (el) => {
@@ -4205,18 +4225,30 @@ const BtPrinter = (() => {
       cotAbrirF: (b) => { const i = Number(b.dataset.i); ui.cotForn = ui.cotForn === i ? null : i; atualizar(); },
       cotTirarF: (b) => { const f = forns[Number(b.dataset.i)]; modal('<h3>Tirar ' + esc(f.nome) + '?</h3><p>Os preços dele somem desta cotação.</p><button class="btn perigo" data-m="sim">Tirar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { c.fornecedores = forns.filter((x) => x !== f); Object.keys(c.escolhas || {}).forEach((k) => { if (c.escolhas[k] === f.nome) delete c.escolhas[k]; }); fecharModal(); salvar(); atualizar(); } }); },
       cotLink: async (b) => {
-        const f = forns[Number(b.dataset.i)];
-        if (!f.token) f.token = Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
-        const dados = { loja: c.loja, fornecedor: f.nome, cotacaoId: c.id, status: 'aberta', criadoEm: f.linkEm || new Date().toISOString(), itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })), precos: f.respPrecos || {}, marcas: f.marcas || {}, prazo: f.prazo || '', obs: '', nomeContato: f.nomeContato || '', respondidoEm: f.respondidoEm || '' };
-        f.linkEm = dados.criadoEm;
-        try { await S.salvarLinkCotacao(f.token, dados); } catch (e) { toast('Não foi possível criar o link agora (falta liberar no banco de dados).'); return; }
+        const f = forns[Number(b.dataset.i)]; if (!f) return;
+        if (!itensQ.length) { toast('Coloque a quantidade dos itens antes de mandar o link.'); return; }
+        b.disabled = true; const url = await criarLinkForn(f); b.disabled = false; if (!url) return;
         salvar(); ouvirLinksCot(c);
-        const url = location.origin + location.pathname.replace(/index\.html$/, '') + '#/responder/' + f.token;
-        const txt = '*Cotação · Pizzaria Matuta · ' + c.loja + '*\nOlá, ' + f.nome + '! Por favor, preencha os preços pelo link abaixo (não precisa de cadastro):\n' + url;
-        modal('<h3>Link para ' + esc(f.nome) + '</h3><p class="dica" style="margin:0">O fornecedor abre o link, digita os preços e envia. Eles aparecem aqui sozinhos.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()"><button class="btn" data-m="wpp">Mandar no WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar o link</button><button class="lnk" data-m="nao">Fechar</button>', {
-          wpp: () => { fecharModal(); window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener'); },
-          copiar: async () => { try { await navigator.clipboard.writeText(url); toast('Link copiado.'); } catch (e) { toast('Selecione o link e copie.'); } },
+        modal('<h3>Link para ' + esc(f.nome) + '</h3><p class="dica" style="margin:0">O fornecedor abre o link, digita os preços e envia. Eles aparecem aqui sozinhos.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()"><button class="btn wpp" data-m="wpp">' + I.wpp + 'Mandar no WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar o link</button><button class="lnk" data-m="nao">Fechar</button>', {
+          wpp: () => { fecharModal(); abrirWhatsTexto(textoLink(f, url)); },
+          copiar: async () => { try { await navigator.clipboard.writeText(textoLink(f, url)); toast('Mensagem com o link copiada. Cole no WhatsApp do fornecedor.'); } catch (e) { toast('Selecione o link e copie.'); } },
           nao: fecharModal });
+      },
+      cotLinkTodos: async (b) => {
+        if (!itensQ.length) { toast('Coloque a quantidade dos itens antes de mandar o link.'); return; }
+        b.disabled = true; b.textContent = 'Criando os links…';
+        const urls = [];
+        for (const f of forns) { const u = await criarLinkForn(f, true); if (!u) { b.disabled = false; atualizar(); toast('Não foi possível criar os links agora. Confira a internet.'); return; } urls.push(u); }
+        salvar(); ouvirLinksCot(c); atualizar();
+        const enviados = new Set();
+        const corpo = () => '<h3>Mandar o link para cada fornecedor</h3><p class="dica" style="margin:0">Toque em cada um: abre o WhatsApp com a mensagem pronta. Escolha o contato do fornecedor e envie, depois volte aqui para o próximo.</p>' +
+          forns.map((f, i) => '<div style="display:flex;gap:8px;align-items:center"><span style="flex:1;font-weight:600">' + esc(f.nome) + (f.respondidoEm ? ' <span class="dica">· já respondeu</span>' : '') + '</span><button class="btn ' + (enviados.has(i) ? 'sec2' : 'wpp') + ' peq" data-m="um" data-i="' + i + '" style="width:auto;padding:0 14px">' + (enviados.has(i) ? '✓ Enviado' : I.wpp + 'Enviar') + '</button></div>').join('') +
+          '<button class="btn sec2" data-m="copiarTodos">Copiar todos os links</button><button class="lnk" data-m="nao">Fechar</button>';
+        const acoesM = {
+          um: (bb) => { const i = Number(bb.dataset.i); enviados.add(i); abrirWhatsTexto(textoLink(forns[i], urls[i])); modal(corpo(), acoesM); },
+          copiarTodos: async () => { try { await navigator.clipboard.writeText(forns.map((f, i) => f.nome + ': ' + urls[i]).join('\n')); toast('Links copiados.'); } catch (e) { toast('Não foi possível copiar.'); } },
+          nao: fecharModal };
+        modal(corpo(), acoesM);
       },
       cotColar: (b) => {
         const f = forns[Number(b.dataset.i)];

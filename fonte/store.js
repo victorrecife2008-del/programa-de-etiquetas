@@ -1180,7 +1180,8 @@ const Store = (() => {
   function salvarCotacao(c) { c.tipo = 'cotacao'; c.atualizadoEm = new Date().toISOString(); mem.pedidos.set(c.id, c); const { id, ...corpo } = c; emitir('dados'); return escrever('pedidos/' + id, corpo); }
   function novaCotacao(loja) { const c = { id: uid(), loja, dia: diaKey(new Date()), criadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', status: 'aberta', itens: [], fornecedores: [], escolhas: {} }; salvarCotacao(c); return c; }
   // link para o fornecedor preencher os preços: documento público só com os itens da cotação (sem estoque nem valores internos)
-  function salvarLinkCotacao(token, dados) { return escrever('respostasCotacao/' + token, dados); }
+  // grava direto (sem a fila) para o app saber se o link foi criado de verdade
+  function salvarLinkCotacao(token, dados) { if (!rdb || modo !== 'nuvem') return escrever('respostasCotacao/' + token, dados); return rdb.doc('respostasCotacao/' + token).set(clone(dados)); }
   function ouvirLinkCotacao(token, cb) { if (!rdb || modo !== 'nuvem') return () => {}; return rdb.doc('respostasCotacao/' + token).onSnapshot((d) => cb(d.exists ? clone(d.data()) : null), () => cb(null)); }
   function excluirCotacao(id) { mem.pedidos.delete(id); emitir('dados'); return escrever('pedidos/' + id, null); }
   // Número sequencial do pedido de compra (um contador só para todas as lojas, no banco)
