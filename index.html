@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'bebf534516'; window.__VERSAO_EM = '2026-12-14T13:05:25Z';
+window.__VERSAO = '99f37db363'; window.__VERSAO_EM = '2026-12-14T13:08:43Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1608,6 +1608,9 @@ const Store = (() => {
   const cotacao = (id) => { const c = mem.pedidos.get(id); return c && c.tipo === 'cotacao' ? c : null; };
   function salvarCotacao(c) { c.tipo = 'cotacao'; c.atualizadoEm = new Date().toISOString(); mem.pedidos.set(c.id, c); const { id, ...corpo } = c; emitir('dados'); return escrever('pedidos/' + id, corpo); }
   function novaCotacao(loja) { const c = { id: uid(), loja, dia: diaKey(new Date()), criadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', status: 'aberta', itens: [], fornecedores: [], escolhas: {} }; salvarCotacao(c); return c; }
+  // link para o fornecedor preencher os preços: documento público só com os itens da cotação (sem estoque nem valores internos)
+  function salvarLinkCotacao(token, dados) { return escrever('respostasCotacao/' + token, dados); }
+  function ouvirLinkCotacao(token, cb) { if (!rdb || modo !== 'nuvem') return () => {}; return rdb.doc('respostasCotacao/' + token).onSnapshot((d) => cb(d.exists ? clone(d.data()) : null), () => cb(null)); }
   function excluirCotacao(id) { mem.pedidos.delete(id); emitir('dados'); return escrever('pedidos/' + id, null); }
   // Número sequencial do pedido de compra (um contador só para todas as lojas, no banco)
   const maiorSeq = () => Array.from(mem.pedidos.values()).reduce((a, p) => Math.max(a, Number(p.seq) || 0), 0);
@@ -1952,7 +1955,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
@@ -2377,6 +2380,9 @@ const FirebaseSync = (() => {
     db = fb.firestore();
     try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* sem cache offline neste navegador */ }
     auth = fb.auth();
+    // Página pública do fornecedor (link da cotação): não precisa de login
+    const mr = location.hash.match(/^#\/responder\/([A-Za-z0-9]{16,40})/);
+    if (mr) { await responderCotacao(mr[1]); return new Promise(() => {}); }
     for (;;) {
       let u = await new Promise((r) => { const un = auth.onAuthStateChanged((x) => { un(); r(x); }); });
       if (!u) { await pedirLogin(); u = auth.currentUser; }
@@ -2422,6 +2428,39 @@ const FirebaseSync = (() => {
     try { localStorage.removeItem(KP); } catch (e) { /* ok */ }
     if (auth) await auth.signOut();
     location.reload();
+  }
+  // ===== Fornecedor preenche os preços da cotação pelo link (sem login) =====
+  async function responderCotacao(token) {
+    const ref = db.doc('respostasCotacao/' + token);
+    const num = (v) => { const n = Number(String(v || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
+    const fmt = (n) => String(n).replace('.', ',');
+    let d;
+    try { const x = await ref.get(); if (!x.exists) throw new Error('nao'); d = x.data(); }
+    catch (e) { tela('<h1 style="margin:0;font-size:24px">Link de cotação</h1><p class="dica" style="margin:0;font-size:14px">' + (e && e.message === 'nao' ? 'Esta cotação não existe mais ou o link está incompleto.' : 'Não foi possível abrir agora. Confira a internet e tente de novo.') + '</p></div>'); return; }
+    const desenhar = (msg) => {
+      const fechada = d.status !== 'aberta', pr = d.precos || {};
+      tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + (d.fornecedor ? ' · para <b>' + esc(d.fornecedor) + '</b>' : '') + '</p></div>' +
+        (msg ? '<div class="aviso ' + (/Recebido/.test(msg) ? 'info' : 'warn') + '" role="status">' + msg + '</div>' : '') +
+        (fechada ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>' : '<p class="dica" style="margin:0">Escreva o <b>preço unitário</b> de cada item (deixe em branco o que não tiver) e o prazo de pagamento.</p>') +
+        '<form id="f-cot" style="display:flex;flex-direction:column;gap:8px">' +
+        (d.itens || []).map((i) => '<label class="card linha" style="padding:8px 10px 8px 14px;gap:8px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + esc(String(i.qtd).replace('.', ',')) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></span>' +
+          '<span style="font-size:13px">R$</span><input class="inp" name="p_' + esc(i.chave) + '" inputmode="decimal" autocomplete="off" value="' + (pr[i.chave] ? fmt(pr[i.chave]) : '') + '"' + (fechada ? ' disabled' : '') + ' style="width:100px;height:44px;text-align:right;font-weight:700;font-size:16px" aria-label="Preço de ' + esc(i.nome) + '"></label>').join('') +
+        '<div class="campo"><label class="lbl" for="c-prazo">Prazo de pagamento</label><input id="c-prazo" class="inp" value="' + esc(d.prazo || '') + '" placeholder="Ex.: 14 dias, à vista"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><label class="lbl" for="c-nome">Seu nome</label><input id="c-nome" class="inp" value="' + esc(d.nomeContato || '') + '" autocomplete="name"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><label class="lbl" for="c-obs">Observação (opcional)</label><input id="c-obs" class="inp" value="' + esc(d.obs || '') + '" placeholder="Ex.: entrega na quarta"' + (fechada ? ' disabled' : '') + '></div>' +
+        (fechada ? '' : '<button class="btn" type="submit">' + (d.respondidoEm ? 'Atualizar preços' : 'Enviar preços') + '</button>') + '</form>');
+      const f = document.getElementById('f-cot');
+      if (f) f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const precos = {}; (d.itens || []).forEach((i) => { const el = f.elements['p_' + i.chave]; const v = el ? num(el.value) : 0; if (v) precos[i.chave] = Math.round(v * 10000) / 10000; });
+        if (!Object.keys(precos).length) { desenhar('Escreva pelo menos um preço.'); return; }
+        const up = { precos, prazo: document.getElementById('c-prazo').value.trim().slice(0, 80), obs: document.getElementById('c-obs').value.trim().slice(0, 300), nomeContato: document.getElementById('c-nome').value.trim().slice(0, 80), respondidoEm: new Date().toISOString() };
+        const bt = f.querySelector('button[type=submit]'); if (bt) { bt.disabled = true; bt.textContent = 'Enviando…'; }
+        try { await ref.update(up); Object.assign(d, up); desenhar('<b>Recebido!</b> Os preços chegaram para a Pizzaria Matuta. Se precisar, você pode corrigir e enviar de novo.'); }
+        catch (er) { desenhar('Não foi possível enviar agora. Confira a internet e tente de novo.'); }
+      });
+    };
+    desenhar('');
   }
   return { conectar, criarUsuario, trocarSenha, sair, loginDe, DONO, get perfil() { return perfil; } };
 })();
@@ -3998,8 +4037,21 @@ const BtPrinter = (() => {
     c.itens.forEach((i, k) => { let m = null; (c.fornecedores || []).forEach((f) => { const v = Number((f.precos || {})[i.chave]); if (v > 0 && (!m || v < m.v)) m = { f: f.nome, v }; }); out[i.chave] = m; });
     return out;
   }
+  // respostas dos fornecedores pelo link: chegam e entram nos preços da cotação
+  const ouvCot = new Map();
+  function ouvirLinksCot(c) {
+    (c.fornecedores || []).filter((f) => f.token && !ouvCot.has(f.token)).forEach((f) => {
+      ouvCot.set(f.token, S.ouvirLinkCotacao(f.token, (d) => {
+        if (!d || !d.respondidoEm) return;
+        const cc = S.cotacao(c.id); if (!cc) return; const ff = (cc.fornecedores || []).find((x) => x.token === f.token); if (!ff || ff.respondidoEm === d.respondidoEm) return;
+        ff.respondidoEm = d.respondidoEm; ff.respPrecos = d.precos || {}; ff.precos = Object.assign({}, ff.precos || {}, d.precos || {}); if (d.prazo) ff.prazo = d.prazo; ff.nomeContato = d.nomeContato || ''; ff.obsForn = d.obs || '';
+        S.salvarCotacao(cc); toast(ff.nome + ' mandou os preços pelo link.'); if (rota().nome === 'cotacao') atualizar();
+      }));
+    });
+  }
   VIEWS.cotacao = (r) => {
     const c = S.cotacao(r.arg);
+    if (c && c.status !== 'fechada') ouvirLinksCot(c);
     if (!c) { setTimeout(() => { ui.pedAba = 'cot'; ir('#/pedidos'); }, 0); return { html: '', semNav: true }; }
     const fechada = c.status === 'fechada', mel = melhoresCot(c), forns = c.fornecedores || [];
     const esc0 = (i) => (c.escolhas || {})[i.chave] || (mel[i.chave] && mel[i.chave].f) || '';
@@ -4028,7 +4080,8 @@ const BtPrinter = (() => {
         (aberto ? itensQ.map((i) => { const m = mel[i.chave]; return '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">' + esc(i.nome) + ' <span class="dica">(' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + ')</span></span>' +
             '<input class="inp" data-cp="' + fi + '|' + esc(i.chave) + '" inputmode="decimal" placeholder="R$ un." value="' + (preco(f, i) ? String(preco(f, i)).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:96px;height:40px;text-align:right' + (m && m.f === f.nome ? ';border-color:var(--green);font-weight:700' : '') + '"></label>'; }).join('') +
           '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">Prazo de pagamento</span><input class="inp" data-cpz="' + fi + '" value="' + esc(f.prazo || '') + '" placeholder="Ex.: 14 dias" ' + (fechada ? 'disabled ' : '') + 'style="width:140px;height:40px"></label>' +
-          (fechada ? '' : '<button class="btn peq" data-a="cotColar" data-i="' + fi + '">Colar a resposta do fornecedor</button><div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
+          (f.respondidoEm ? '<div class="aviso info" style="margin:0;font-size:13px">Respondeu pelo link em ' + S.fmtData(new Date(f.respondidoEm), true) + ' ' + S.fmtHora(new Date(f.respondidoEm)) + (f.nomeContato ? ' · ' + esc(f.nomeContato) : '') + (f.obsForn ? ' · ' + esc(f.obsForn) : '') + '</div>' : '') +
+          (fechada ? '' : '<button class="btn peq" data-a="cotLink" data-i="' + fi + '">' + (f.token ? 'Mandar o link de novo' : 'Mandar link para o fornecedor preencher') + '</button><button class="btn sec2 peq" data-a="cotColar" data-i="' + fi + '">Colar a resposta do fornecedor</button><div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
     });
     if (!fechada) html += '<button class="btn sec2 peq" data-a="cotAddF">' + I.mais + 'Adicionar fornecedor</button>';
     // 3. comparação
@@ -4087,6 +4140,20 @@ const BtPrinter = (() => {
       },
       cotAbrirF: (b) => { const i = Number(b.dataset.i); ui.cotForn = ui.cotForn === i ? null : i; atualizar(); },
       cotTirarF: (b) => { const f = forns[Number(b.dataset.i)]; modal('<h3>Tirar ' + esc(f.nome) + '?</h3><p>Os preços dele somem desta cotação.</p><button class="btn perigo" data-m="sim">Tirar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { c.fornecedores = forns.filter((x) => x !== f); Object.keys(c.escolhas || {}).forEach((k) => { if (c.escolhas[k] === f.nome) delete c.escolhas[k]; }); fecharModal(); salvar(); atualizar(); } }); },
+      cotLink: async (b) => {
+        const f = forns[Number(b.dataset.i)];
+        if (!f.token) f.token = Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
+        const dados = { loja: c.loja, fornecedor: f.nome, cotacaoId: c.id, status: 'aberta', criadoEm: f.linkEm || new Date().toISOString(), itens: itensQ.map((i) => ({ chave: i.chave, nome: i.nome, unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })), precos: f.respPrecos || {}, prazo: f.prazo || '', obs: '', nomeContato: f.nomeContato || '', respondidoEm: f.respondidoEm || '' };
+        f.linkEm = dados.criadoEm;
+        try { await S.salvarLinkCotacao(f.token, dados); } catch (e) { toast('Não foi possível criar o link agora (falta liberar no banco de dados).'); return; }
+        salvar(); ouvirLinksCot(c);
+        const url = location.origin + location.pathname.replace(/index\.html$/, '') + '#/responder/' + f.token;
+        const txt = '*Cotação · Pizzaria Matuta · ' + c.loja + '*\nOlá, ' + f.nome + '! Por favor, preencha os preços pelo link abaixo (não precisa de cadastro):\n' + url;
+        modal('<h3>Link para ' + esc(f.nome) + '</h3><p class="dica" style="margin:0">O fornecedor abre o link, digita os preços e envia. Eles aparecem aqui sozinhos.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()"><button class="btn" data-m="wpp">Mandar no WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar o link</button><button class="lnk" data-m="nao">Fechar</button>', {
+          wpp: () => { fecharModal(); window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener'); },
+          copiar: async () => { try { await navigator.clipboard.writeText(url); toast('Link copiado.'); } catch (e) { toast('Selecione o link e copie.'); } },
+          nao: fecharModal });
+      },
       cotColar: (b) => {
         const f = forns[Number(b.dataset.i)];
         modal('<h3>Resposta de ' + esc(f.nome) + '</h3><p class="dica" style="margin:0">Copie a mensagem que o fornecedor mandou no WhatsApp e cole aqui. O app acha cada item e o preço.</p><textarea id="cr-txt" class="inp" rows="8" style="height:auto;padding:10px" placeholder="1) Tomate — 10 kg — R$ 5,50"></textarea><button class="btn" data-m="ler">Ler preços</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
@@ -4127,6 +4194,7 @@ const BtPrinter = (() => {
               S.salvarPedido(p); ids.push(p.id);
             }
             c.status = 'fechada'; c.pedidos = ids; c.fechadaEm = new Date().toISOString(); salvar(); fecharModal();
+            forns.filter((x) => x.token).forEach((x) => { S.salvarLinkCotacao(x.token, { loja: c.loja, fornecedor: x.nome, cotacaoId: c.id, status: 'fechada', criadoEm: x.linkEm || '', itens: itensQ.map((i) => ({ chave: i.chave, nome: i.nome, unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })), precos: x.respPrecos || {}, prazo: x.prazo || '', obs: x.obsForn || '', nomeContato: x.nomeContato || '', respondidoEm: x.respondidoEm || '' }).catch(() => {}); });
             toast(plural(ids.length, 'pedido gerado', 'pedidos gerados') + '. Estão em Pedidos › A receber.'); atualizar();
           }
         });

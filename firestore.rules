@@ -71,6 +71,18 @@ service cloud.firestore {
       allow update: if admin() || (daLoja(resource.data.loja) && daLoja(request.resource.data.loja));
       allow delete: if admin();
     }
+    // Link da cotação para o fornecedor (sem login): abre pelo código do link e só pode mudar preços, prazo, nome e observação
+    match /respostasCotacao/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create, delete: if ativo();
+      allow update: if ativo() || (resource.data.status == 'aberta'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['precos', 'prazo', 'obs', 'nomeContato', 'respondidoEm'])
+        && request.resource.data.precos is map && request.resource.data.precos.size() <= 300
+        && request.resource.data.prazo is string && request.resource.data.prazo.size() <= 80
+        && request.resource.data.obs is string && request.resource.data.obs.size() <= 300
+        && request.resource.data.nomeContato is string && request.resource.data.nomeContato.size() <= 80);
+    }
     // Romaneios (PDF/foto) dos pedidos, guardados em partes
     match /anexos/{id} {
       allow get, create, delete: if ativo(); // lidos só pelo código guardado no pedido

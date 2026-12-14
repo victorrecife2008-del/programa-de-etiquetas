@@ -127,6 +127,9 @@ const FirebaseSync = (() => {
     db = fb.firestore();
     try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* sem cache offline neste navegador */ }
     auth = fb.auth();
+    // Página pública do fornecedor (link da cotação): não precisa de login
+    const mr = location.hash.match(/^#\/responder\/([A-Za-z0-9]{16,40})/);
+    if (mr) { await responderCotacao(mr[1]); return new Promise(() => {}); }
     for (;;) {
       let u = await new Promise((r) => { const un = auth.onAuthStateChanged((x) => { un(); r(x); }); });
       if (!u) { await pedirLogin(); u = auth.currentUser; }
@@ -172,6 +175,39 @@ const FirebaseSync = (() => {
     try { localStorage.removeItem(KP); } catch (e) { /* ok */ }
     if (auth) await auth.signOut();
     location.reload();
+  }
+  // ===== Fornecedor preenche os preços da cotação pelo link (sem login) =====
+  async function responderCotacao(token) {
+    const ref = db.doc('respostasCotacao/' + token);
+    const num = (v) => { const n = Number(String(v || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
+    const fmt = (n) => String(n).replace('.', ',');
+    let d;
+    try { const x = await ref.get(); if (!x.exists) throw new Error('nao'); d = x.data(); }
+    catch (e) { tela('<h1 style="margin:0;font-size:24px">Link de cotação</h1><p class="dica" style="margin:0;font-size:14px">' + (e && e.message === 'nao' ? 'Esta cotação não existe mais ou o link está incompleto.' : 'Não foi possível abrir agora. Confira a internet e tente de novo.') + '</p></div>'); return; }
+    const desenhar = (msg) => {
+      const fechada = d.status !== 'aberta', pr = d.precos || {};
+      tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + (d.fornecedor ? ' · para <b>' + esc(d.fornecedor) + '</b>' : '') + '</p></div>' +
+        (msg ? '<div class="aviso ' + (/Recebido/.test(msg) ? 'info' : 'warn') + '" role="status">' + msg + '</div>' : '') +
+        (fechada ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>' : '<p class="dica" style="margin:0">Escreva o <b>preço unitário</b> de cada item (deixe em branco o que não tiver) e o prazo de pagamento.</p>') +
+        '<form id="f-cot" style="display:flex;flex-direction:column;gap:8px">' +
+        (d.itens || []).map((i) => '<label class="card linha" style="padding:8px 10px 8px 14px;gap:8px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + esc(String(i.qtd).replace('.', ',')) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></span>' +
+          '<span style="font-size:13px">R$</span><input class="inp" name="p_' + esc(i.chave) + '" inputmode="decimal" autocomplete="off" value="' + (pr[i.chave] ? fmt(pr[i.chave]) : '') + '"' + (fechada ? ' disabled' : '') + ' style="width:100px;height:44px;text-align:right;font-weight:700;font-size:16px" aria-label="Preço de ' + esc(i.nome) + '"></label>').join('') +
+        '<div class="campo"><label class="lbl" for="c-prazo">Prazo de pagamento</label><input id="c-prazo" class="inp" value="' + esc(d.prazo || '') + '" placeholder="Ex.: 14 dias, à vista"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><label class="lbl" for="c-nome">Seu nome</label><input id="c-nome" class="inp" value="' + esc(d.nomeContato || '') + '" autocomplete="name"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><label class="lbl" for="c-obs">Observação (opcional)</label><input id="c-obs" class="inp" value="' + esc(d.obs || '') + '" placeholder="Ex.: entrega na quarta"' + (fechada ? ' disabled' : '') + '></div>' +
+        (fechada ? '' : '<button class="btn" type="submit">' + (d.respondidoEm ? 'Atualizar preços' : 'Enviar preços') + '</button>') + '</form>');
+      const f = document.getElementById('f-cot');
+      if (f) f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const precos = {}; (d.itens || []).forEach((i) => { const el = f.elements['p_' + i.chave]; const v = el ? num(el.value) : 0; if (v) precos[i.chave] = Math.round(v * 10000) / 10000; });
+        if (!Object.keys(precos).length) { desenhar('Escreva pelo menos um preço.'); return; }
+        const up = { precos, prazo: document.getElementById('c-prazo').value.trim().slice(0, 80), obs: document.getElementById('c-obs').value.trim().slice(0, 300), nomeContato: document.getElementById('c-nome').value.trim().slice(0, 80), respondidoEm: new Date().toISOString() };
+        const bt = f.querySelector('button[type=submit]'); if (bt) { bt.disabled = true; bt.textContent = 'Enviando…'; }
+        try { await ref.update(up); Object.assign(d, up); desenhar('<b>Recebido!</b> Os preços chegaram para a Pizzaria Matuta. Se precisar, você pode corrigir e enviar de novo.'); }
+        catch (er) { desenhar('Não foi possível enviar agora. Confira a internet e tente de novo.'); }
+      });
+    };
+    desenhar('');
   }
   return { conectar, criarUsuario, trocarSenha, sair, loginDe, DONO, get perfil() { return perfil; } };
 })();
