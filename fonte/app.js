@@ -1205,7 +1205,7 @@
         (aberto ? itensQ.map((i) => { const m = mel[i.chave]; return '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">' + esc(i.nome) + ' <span class="dica">(' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + ')</span></span>' +
             '<input class="inp" data-cp="' + fi + '|' + esc(i.chave) + '" inputmode="decimal" placeholder="R$ un." value="' + (preco(f, i) ? String(preco(f, i)).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:96px;height:40px;text-align:right' + (m && m.f === f.nome ? ';border-color:var(--green);font-weight:700' : '') + '"></label>'; }).join('') +
           '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">Prazo de pagamento</span><input class="inp" data-cpz="' + fi + '" value="' + esc(f.prazo || '') + '" placeholder="Ex.: 14 dias" ' + (fechada ? 'disabled ' : '') + 'style="width:140px;height:40px"></label>' +
-          (fechada ? '' : '<div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
+          (fechada ? '' : '<button class="btn peq" data-a="cotColar" data-i="' + fi + '">Colar a resposta do fornecedor</button><div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
     });
     if (!fechada) html += '<button class="btn sec2 peq" data-a="cotAddF">' + I.mais + 'Adicionar fornecedor</button>';
     // 3. comparação
@@ -1227,7 +1227,7 @@
     html += '</div>';
     const salvar = () => S.salvarCotacao(c);
     const linhaPdf = () => itensQ.map((i) => [i.nome, String(i.unidade || 'un').toLowerCase(), S.fmtNum(i.qtd)]);
-    const textoCot = (forn) => '*Cotação · ' + c.loja + ' · semana de ' + S.fmtData(S.deKey(c.dia)) + '*' + (forn ? '\nPara: ' + forn : '') + '\n\n' + itensQ.map((i) => '• ' + i.nome + ' — ' + S.fmtNum(i.qtd) + ' ' + String(i.unidade || 'un').toLowerCase()).join('\n') + '\n\nPor favor, mande o preço de cada item e o prazo de pagamento.';
+    const textoCot = (forn) => '*Cotação · ' + c.loja + ' · ' + S.fmtData(S.deKey(c.dia)) + '*' + (forn ? '\nPara: ' + forn : '') + '\n\n' + itensQ.map((i, k) => (k + 1) + ') ' + i.nome + ' — ' + S.fmtNum(i.qtd) + ' ' + String(i.unidade || 'un').toLowerCase() + ' — R$ ').join('\n') + '\n\nPrazo: \n\n_Por favor, copie esta mensagem, escreva o preço unitário depois de cada "R$" e o prazo de pagamento, e mande de volta._';
     return { html, semNav: true, acoes: {
       voltarCot: () => { ui.pedAba = 'cot'; },
       input: (el) => {
@@ -1264,6 +1264,21 @@
       },
       cotAbrirF: (b) => { const i = Number(b.dataset.i); ui.cotForn = ui.cotForn === i ? null : i; atualizar(); },
       cotTirarF: (b) => { const f = forns[Number(b.dataset.i)]; modal('<h3>Tirar ' + esc(f.nome) + '?</h3><p>Os preços dele somem desta cotação.</p><button class="btn perigo" data-m="sim">Tirar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { c.fornecedores = forns.filter((x) => x !== f); Object.keys(c.escolhas || {}).forEach((k) => { if (c.escolhas[k] === f.nome) delete c.escolhas[k]; }); fecharModal(); salvar(); atualizar(); } }); },
+      cotColar: (b) => {
+        const f = forns[Number(b.dataset.i)];
+        modal('<h3>Resposta de ' + esc(f.nome) + '</h3><p class="dica" style="margin:0">Copie a mensagem que o fornecedor mandou no WhatsApp e cole aqui. O app acha cada item e o preço.</p><textarea id="cr-txt" class="inp" rows="8" style="height:auto;padding:10px" placeholder="1) Tomate — 10 kg — R$ 5,50"></textarea><button class="btn" data-m="ler">Ler preços</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          nao: fecharModal,
+          ler: (bb, m) => {
+            const r = lerRespostaCotacao($('#cr-txt', m).value, itensQ);
+            const n = Object.keys(r.precos).length;
+            if (!n && !r.prazo) { toast('Não achei preços nesse texto.'); return; }
+            f.precos = Object.assign({}, f.precos || {}, r.precos); if (r.prazo) f.prazo = r.prazo;
+            fecharModal(); salvar(); ui.cotForn = Number(b.dataset.i); atualizar();
+            const faltam = itensQ.filter((i) => !(Number(f.precos[i.chave]) > 0)).map((i) => i.nome);
+            toast(plural(n, 'preço lido', 'preços lidos') + (r.prazo ? ' e o prazo' : '') + (faltam.length ? '. Sem preço: ' + faltam.slice(0, 3).join(', ') + (faltam.length > 3 ? '…' : '') : '.'));
+          }
+        });
+      },
       cotEsc: (b) => { c.escolhas = Object.assign({}, c.escolhas || {}, { [b.dataset.k]: b.dataset.v }); salvar(); atualizar(); },
       cotPdf: async (b) => { b.disabled = true; await tabelaPdf('COTAÇÃO', c.loja + ' · semana de ' + S.fmtData(S.deKey(c.dia)), [['Produto', 88], ['Unid.', 16], ['Quantidade', 26, true], ['Preço unit.', 28], ['Total', 28]], linhaPdf(), 'cotacao-' + nomeArquivo(c.loja) + '-' + c.dia + '.pdf'); atualizar(); },
       cotWpp: () => window.open('https://wa.me/?text=' + encodeURIComponent(textoCot('')), '_blank', 'noopener'),
@@ -1295,6 +1310,27 @@
       }
     } };
   };
+  // lê a resposta do fornecedor (texto do WhatsApp): número da linha ou nome do item + preço; e o prazo
+  function lerRespostaCotacao(txt, itens) {
+    const precos = {}; let prazo = '';
+    const pal = (t) => S.norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
+    String(txt || '').split(/\r?\n/).forEach((linha) => {
+      const L = linha.trim(); if (!L) return;
+      const pz = L.match(/^\*?prazo\*?\s*[:\-]?\s*(.+)$/i); if (pz) { if (pz[1].trim()) prazo = pz[1].trim(); return; }
+      // preço: o número depois de "R$" ou, sem isso, o último número com vírgula/ponto da linha
+      let m = L.match(/R\$\s*([\d.]*\d(?:,\d+)?|\d+(?:\.\d+)?)/i);
+      if (!m && /R\$/i.test(L)) return; // tem "R$" sem número: o fornecedor não pôs preço nesse item
+      let v = m ? m[1] : (L.match(/(\d+[.,]\d{1,2})(?!.*\d[.,]\d)/) || [])[1];
+      if (!v) return;
+      v = /,/.test(v) ? Number(v.replace(/\./g, '').replace(',', '.')) : Number(v);
+      if (!(v > 0)) return;
+      let it = null;
+      const num = L.match(/^\s*(\d{1,3})\s*[)\.\-–]/); if (num && itens[Number(num[1]) - 1]) { const cand = itens[Number(num[1]) - 1]; const ws = pal(cand.nome); if (!ws.length || ws.some((w) => S.norm(L).includes(w))) it = cand; }
+      if (!it) { const lw = new Set(pal(L.split(/R\$/i)[0])); let best = 0; itens.forEach((i) => { const ws = pal(i.nome); const k = ws.filter((w) => lw.has(w)).length / Math.max(1, ws.length); if (k > best) { best = k; it = i; } }); if (best < 0.5) it = null; }
+      if (it) precos[it.chave] = v;
+    });
+    return { precos, prazo };
+  }
   const uidCot = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   // PDF simples em A4 com uma tabela (cotação etc.)
   async function tabelaPdf(titulo, sub, cols, linhas, arquivo) {
