@@ -117,7 +117,14 @@ async def main():
         check((await dl.value).suggested_filename.endswith('.pdf'), 'PDF da cotação')
         # 4. emitir o pedido do fornecedor escolhido: seleciona os itens e manda o PDF
         check(await pg.locator('[data-a=cotEmitir]').count() >= 1, 'seção Emitir pedidos por fornecedor')
-        await pg.locator('.card:has-text("Assaí") [data-a=cotEmitir]').first.click(); await pg.wait_for_selector('.modal >> text=Pedido para Assaí')
+        # editar antes de emitir e guardar
+        await pg.locator('.card:has-text("Assaí") [data-a=cotEmitir][data-modo=editar]').first.click(); await pg.wait_for_selector('.modal >> text=Editar o pedido de Assaí')
+        await pg.fill('.modal [data-eq]', '11'); await pg.dispatch_event('.modal [data-eq]', 'change')
+        await pg.click('.modal [data-m=guardar]'); await pg.wait_for_timeout(300)
+        cardA = await pg.inner_text('.card:has-text("Assaí"):has([data-a=cotEmitir])')
+        check('R$ 53,90' in cardA and 'editado' in cardA, f'Editar guarda o pedido e o total muda no cartão: {cardA!r}')
+        await pg.locator('.card:has-text("Assaí") [data-a=cotEmitir]:not([data-modo])').first.click(); await pg.wait_for_selector('.modal >> text=Pedido para Assaí')
+        check(await pg.input_value('.modal [data-eq]') == '11', 'ao emitir, vem com o que foi editado')
         check(await pg.locator('.modal [data-m=tog][aria-pressed=true]').count() == 1, 'item escolhido para o fornecedor já vem marcado')
         await pg.click('.modal button[data-m=tog]:has-text("Excluir")'); await pg.wait_for_timeout(150)
         check(await pg.locator('.modal [data-m=tog][aria-pressed=true]').count() == 0 and await pg.locator('.modal [data-m=sim][disabled]').count() == 1, 'desmarcar tira o item (sem item não emite)')

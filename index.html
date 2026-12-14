@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'd29374f00b'; window.__VERSAO_EM = '2026-12-14T16:44:33Z';
+window.__VERSAO = '30146e3022'; window.__VERSAO_EM = '2026-12-14T16:48:02Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4183,6 +4183,13 @@ const BtPrinter = (() => {
     const fechada = c.status === 'fechada', mel = melhoresCot(c), forns = c.fornecedores || [];
     const esc0 = (i) => (c.escolhas || {})[i.chave] || (mel[i.chave] && mel[i.chave].f) || '';
     const preco = (f, i) => Number((f.precos || {})[i.chave]) || 0;
+    // rascunho do pedido de cada fornecedor (itens marcados, quantidade e preço editados antes de emitir)
+    const rascF = (f) => {
+      const cand = itensQ.filter((i) => !emitidoCot(i) && preco(f, i) > 0), aj = f.ajuste || {};
+      const marc = new Set(Array.isArray(aj.marc) ? aj.marc.filter((k) => cand.some((i) => i.chave === k)) : cand.filter((i) => esc0(i) === f.nome).map((i) => i.chave));
+      const q = {}, pr = {}; cand.forEach((i) => { q[i.chave] = (aj.q || {})[i.chave] != null ? aj.q[i.chave] : i.qtd; pr[i.chave] = (aj.p || {})[i.chave] != null ? aj.p[i.chave] : preco(f, i); });
+      return { cand, marc, q, pr, editado: !!(f.ajuste && (Array.isArray(aj.marc) || Object.keys(aj.q || {}).length || Object.keys(aj.p || {}).length)) };
+    };
     const emitidoCot = (i) => { const id = (c.emitidos || {})[i.chave]; const p = id && S.pedido(id); return p || null; };
     const itensQ = c.itens.filter((i) => i.qtd > 0).sort(ordCat(c));
     let html = '<header class="hdr sub"><a class="voltar" href="#/cotacoes" aria-label="Voltar">' + I.voltar + '</a><h1>Cotação</h1></header><div class="sec">' +
@@ -4233,13 +4240,14 @@ const BtPrinter = (() => {
       html += '<div class="card linha"><span class="tx"><span class="t1">Total escolhido</span><span class="t2">★ = mais barato</span></span><b style="font-size:18px">' + R2c(totEsc) + '</b></div>';
       // 4. emitir: um pedido por fornecedor, escolhendo os itens, e manda o PDF no WhatsApp
       if (!fechada) {
-        const porF = forns.map((f, fi) => ({ f, fi, itens: itensQ.filter((i) => !emitidoCot(i) && esc0(i) === f.nome && preco(f, i) > 0) })).filter((x) => x.itens.length || forns.length <= 6 && itensQ.some((i) => !emitidoCot(i) && preco(x.f, i) > 0));
+        const porF = forns.map((f, fi) => { const r = rascF(f); return { f, fi, r, itens: r.cand.filter((i) => r.marc.has(i.chave)) }; }).filter((x) => x.itens.length || forns.length <= 6 && x.r.cand.length);
         html += '<div class="sec-t" style="padding:10px 0 0"><h2>4. Emitir pedidos</h2></div><p class="dica" style="margin:0">Toque no fornecedor, confira os itens dele e o app gera o pedido e abre o WhatsApp com o PDF.</p>';
         if (!porF.length) html += '<div class="vazio">' + (itensQ.every((i) => emitidoCot(i)) ? 'Todos os itens já estão em pedidos.' : 'Escolha os fornecedores dos itens acima.') + '</div>';
-        porF.forEach(({ f, fi, itens }) => {
-          const tot = itens.reduce((a, i) => a + preco(f, i) * i.qtd, 0);
+        porF.forEach(({ f, fi, itens, r }) => {
+          const tot = itens.reduce((a, i) => a + (r.pr[i.chave] || 0) * (r.q[i.chave] || 0), 0);
           html += '<div class="card linha" style="padding:10px 10px 10px 14px"><span class="tx"><span class="t1">' + esc(f.nome) + '</span><span class="t2">' + (itens.length ? plural(itens.length, 'item escolhido', 'itens escolhidos') + ' · ' + R2c(tot) : 'nenhum item escolhido') + (f.entrega ? ' · entrega ' + S.fmtData(S.deKey(f.entrega)) : '') + '</span></span>' +
-            '<button class="btn wpp peq" data-a="cotEmitir" data-i="' + fi + '" style="width:auto;padding:0 14px">' + I.wpp + 'Emitir pedido</button></div>';
+            (r.editado ? '<span class="pill" style="background:#FDECC8;color:#7A4B00;margin-right:4px">editado</span>' : '') +
+            '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn sec2 peq" data-a="cotEmitir" data-i="' + fi + '" data-modo="editar" style="width:auto;padding:0 14px;min-height:38px">✎ Editar</button><button class="btn wpp peq" data-a="cotEmitir" data-i="' + fi + '" style="width:auto;padding:0 14px;min-height:38px">' + I.wpp + 'Emitir pedido</button></div></div>';
         });
         if (porF.filter((x) => x.itens.length).length > 1) html += '<button class="btn sec2 peq" data-a="cotGerar">Gerar todos os pedidos de uma vez</button>';
       }
@@ -4387,15 +4395,20 @@ const BtPrinter = (() => {
       },
       cotEmitir: (b) => {
         const f = forns[Number(b.dataset.i)]; if (!f) return;
-        const cand = itensQ.filter((i) => !emitidoCot(i) && preco(f, i) > 0);
+        const r0 = rascF(f), cand = r0.cand, editar = b.dataset.modo === 'editar';
         if (!cand.length) { toast(f.nome + ' não tem preço nos itens que faltam.'); return; }
-        const marc = new Set(cand.filter((i) => esc0(i) === f.nome).map((i) => i.chave));
+        const marc = r0.marc;
         const amanha = S.diaKey(S.addDias(new Date(), 1));
-        // dá para ajustar quantidade e preço de cada item antes de emitir (só neste pedido)
-        const qE = {}, pE = {}; cand.forEach((i) => { qE[i.chave] = i.qtd; pE[i.chave] = preco(f, i); });
+        // dá para ajustar quantidade e preço de cada item antes de emitir (fica guardado como rascunho do pedido)
+        const qE = r0.q, pE = r0.pr;
+        const guardar = () => {
+          const aj = { marc: Array.from(marc), q: {}, p: {} };
+          cand.forEach((i) => { if (qE[i.chave] !== i.qtd) aj.q[i.chave] = qE[i.chave]; if (pE[i.chave] !== preco(f, i)) aj.p[i.chave] = pE[i.chave]; });
+          f.ajuste = aj; salvar();
+        };
         const totM = () => cand.filter((i) => marc.has(i.chave)).reduce((a, i) => a + (pE[i.chave] || 0) * (qE[i.chave] || 0), 0);
         const n2v = (v) => String(Math.round((Number(v) || 0) * 10000) / 10000).replace('.', ',');
-        const corpo = () => '<h3>Pedido para ' + esc(f.nome) + '</h3><p class="dica" style="margin:0">Confira os itens: dá para mudar a quantidade e o preço ou excluir o item antes de emitir.' + (f.prazo ? ' Prazo: <b>' + esc(f.prazo) + '</b>.' : '') + '</p>' +
+        const corpo = () => '<h3>' + (editar ? 'Editar o pedido de ' : 'Pedido para ') + esc(f.nome) + '</h3><p class="dica" style="margin:0">Confira os itens: dá para mudar a quantidade e o preço ou excluir o item antes de emitir.' + (f.prazo ? ' Prazo: <b>' + esc(f.prazo) + '</b>.' : '') + '</p>' +
           '<div style="display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto">' + cand.map((i) => { const outro = esc0(i) && esc0(i) !== f.nome ? esc0(i) : '';
             const on = marc.has(i.chave), k = esc(i.chave);
             return '<div class="card" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (on ? 'var(--green)' : 'var(--line)') + (on ? '' : ';opacity:.6') + '">' +
@@ -4405,7 +4418,8 @@ const BtPrinter = (() => {
               (on ? '<div style="display:flex;gap:6px;align-items:center;font-size:13px"><label style="display:flex;align-items:center;gap:4px">Qtd<input class="inp" data-eq="' + k + '" inputmode="decimal" value="' + n2v(qE[i.chave]) + '" style="width:70px;height:38px;text-align:center;font-weight:700"></label><span>' + esc(String(i.unidade || 'un').toLowerCase()) + ' ×</span>' +
                 '<label style="display:flex;align-items:center;gap:4px">R$<input class="inp" data-ep="' + k + '" inputmode="decimal" value="' + n2v(pE[i.chave]) + '" style="width:82px;height:38px;text-align:right"></label><b data-es="' + k + '" style="margin-left:auto">' + R2c((pE[i.chave] || 0) * (qE[i.chave] || 0)) + '</b></div>' : '') + '</div>'; }).join('') + '</div>' +
           '<div class="campo"><label class="lbl" for="ce-dia">Dia da entrega</label><input id="ce-dia" class="inp" type="date" value="' + (f.entrega || amanha) + '"></div>' +
-          '<button class="btn wpp" data-m="sim"' + (marc.size ? '' : ' disabled') + '>' + I.wpp + 'Emitir ' + plural(marc.size, 'item', 'itens') + ' · ' + R2c(totM()) + ' e mandar o PDF</button><button class="lnk" data-m="nao">Cancelar</button>';
+          '<button class="btn wpp" data-m="sim"' + (marc.size ? '' : ' disabled') + '>' + I.wpp + 'Emitir ' + plural(marc.size, 'item', 'itens') + ' · ' + R2c(totM()) + ' e mandar o PDF</button>' +
+          '<button class="btn sec2" data-m="guardar">Salvar alterações (emitir depois)</button>' + (f.ajuste ? '<button class="lnk" data-m="desfazer">Voltar ao que veio da cotação</button>' : '') + '<button class="lnk" data-m="nao">Cancelar</button>';
         let diaSel = f.entrega || amanha;
         const acoesM = {
           change: (el) => {
@@ -4416,6 +4430,8 @@ const BtPrinter = (() => {
           },
           tog: (bb, m) => { const dd = $('#ce-dia', m); if (dd) diaSel = dd.value || diaSel; const k = bb.dataset.k; if (marc.has(k)) marc.delete(k); else marc.add(k); modal(corpo(), acoesM); const d2 = $('#ce-dia'); if (d2) d2.value = diaSel; },
           nao: fecharModal,
+          guardar: (bb, m) => { m.querySelectorAll('[data-eq],[data-ep]').forEach((el) => { const k = el.dataset.eq || el.dataset.ep; if (el.dataset.eq) qE[k] = numBR(el.value); else pE[k] = numBR(el.value); }); guardar(); fecharModal(); toast('Pedido de ' + f.nome + ' salvo. Emita quando quiser.'); atualizar(); },
+          desfazer: () => { delete f.ajuste; salvar(); fecharModal(); toast('Voltou ao que veio da cotação.'); atualizar(); },
           sim: async (bb, m) => {
             m.querySelectorAll('[data-eq],[data-ep]').forEach((el) => { const k = el.dataset.eq || el.dataset.ep; if (el.dataset.eq) qE[k] = numBR(el.value); else pE[k] = numBR(el.value); });
             const semQtd = cand.filter((i) => marc.has(i.chave) && !(qE[i.chave] > 0)).map((i) => nomeF(i));
@@ -4424,7 +4440,7 @@ const BtPrinter = (() => {
             const itens = cand.filter((i) => marc.has(i.chave)).map((i) => { const mca = (f.marcas || {})[i.chave]; return { produtoId: i.produtoId || '', nome: nomeF(i) + (mca ? ' · ' + mca : ''), marca: mca || '', produtoNome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: qE[i.chave], preco: pE[i.chave] || 0 }; });
             const p = { id: uidCot(), fornecedor: f.nome, loja: c.loja, dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
             p.seq = await S.proximoNumeroPedido();
-            S.salvarPedido(p);
+            S.salvarPedido(p); delete f.ajuste;
             c.emitidos = Object.assign({}, c.emitidos || {}); cand.filter((i) => marc.has(i.chave)).forEach((i) => { c.emitidos[i.chave] = p.id; c.escolhas = Object.assign({}, c.escolhas || {}, { [i.chave]: f.nome }); });
             c.pedidos = (c.pedidos || []).concat([p.id]);
             const todos = itensQ.every((i) => c.emitidos[i.chave]);
@@ -4438,8 +4454,9 @@ const BtPrinter = (() => {
       },
       cotGerar: () => {
         const grupos = {};
-        itensQ.forEach((i) => { const e = esc0(i); if (!e || emitidoCot(i)) return; const f = forns.find((x) => x.nome === e); const v = f ? preco(f, i) : 0; const mca = f && (f.marcas || {})[i.chave]; (grupos[e] = grupos[e] || []).push({ produtoId: i.produtoId || '', nome: nomeF(i) + (mca ? ' · ' + mca : ''), marca: mca || '', produtoNome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: i.qtd, preco: v }); });
-        const semPreco = itensQ.filter((i) => !esc0(i) && !emitidoCot(i)).map((i) => nomeF(i));
+        const usados = new Set();
+        forns.forEach((f) => { const r = rascF(f); r.cand.filter((i) => r.marc.has(i.chave) && !usados.has(i.chave) && r.q[i.chave] > 0).forEach((i) => { usados.add(i.chave); const mca = (f.marcas || {})[i.chave]; (grupos[f.nome] = grupos[f.nome] || []).push({ chave: i.chave, produtoId: i.produtoId || '', nome: nomeF(i) + (mca ? ' · ' + mca : ''), marca: mca || '', produtoNome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: r.q[i.chave], preco: r.pr[i.chave] || 0 }); }); });
+        const semPreco = itensQ.filter((i) => !usados.has(i.chave) && !emitidoCot(i)).map((i) => nomeF(i));
         const nomes = Object.keys(grupos); if (!nomes.length) { toast('Coloque os preços e escolha os fornecedores.'); return; }
         const amanha = S.diaKey(S.addDias(new Date(), 1));
         modal('<h3>Gerar ' + plural(nomes.length, 'pedido', 'pedidos') + '?</h3><p>' + nomes.map((n) => '<b>' + esc(n) + '</b>: ' + plural(grupos[n].length, 'item', 'itens') + ' · ' + R2c(grupos[n].reduce((a, i) => a + i.qtd * i.preco, 0))).join('<br>') + '</p>' +
@@ -4454,7 +4471,7 @@ const BtPrinter = (() => {
               const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia: f.entrega || dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
               p.seq = await S.proximoNumeroPedido();
               S.salvarPedido(p); ids.push(p.id);
-              c.emitidos = Object.assign({}, c.emitidos || {}); itensQ.filter((i) => !emitidoCot(i) && esc0(i) === n).forEach((i) => { c.emitidos[i.chave] = p.id; });
+              c.emitidos = Object.assign({}, c.emitidos || {}); itens.forEach((i) => { c.emitidos[i.chave] = p.id; }); delete f.ajuste;
             }
             c.status = 'fechada'; c.pedidos = (c.pedidos || []).concat(ids); c.fechadaEm = new Date().toISOString(); salvar(); fecharModal();
             fecharLinksCot();
