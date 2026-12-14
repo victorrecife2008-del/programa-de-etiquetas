@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '13674e75ff'; window.__VERSAO_EM = '2026-12-14T13:00:03Z';
+window.__VERSAO = '218c53c0e8'; window.__VERSAO_EM = '2026-12-14T13:03:49Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -3965,16 +3965,16 @@ const BtPrinter = (() => {
     const nCot = S.cotacoes().filter((c) => c.status !== 'fechada').length;
     return '<div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="tablist" aria-label="Pedidos">' +
       '<button role="tab" data-a="pedAba" data-v="rec" aria-pressed="' + (at === 'rec') + '">A receber' + (nRec ? ' · ' + nRec : '') + '</button>' +
-      '<button role="tab" data-a="pedAba" data-v="cot" aria-pressed="' + (at === 'cot') + '">Da semana' + (nCot ? ' · ' + nCot : '') + '</button>' +
+      '<button role="tab" data-a="pedAba" data-v="cot" aria-pressed="' + (at === 'cot') + '">Cotação' + (nCot ? ' · ' + nCot : '') + '</button>' +
       '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button></div>';
   }
   // ===== Pedido da semana / cotação: itens com quanto tem em estoque e quanto pedir; preços de cada fornecedor; gera os pedidos =====
   function viewListaCotacoes() {
     const cs = S.cotacoes(), loja = S.minhaLoja();
     let html = '<header class="hdr"><h1><span class="sup">Compras</span>Pedidos</h1></header><div class="sec">' + abasPedidos('cot') +
-      '<p class="dica" style="margin:0">Monte a lista de compras da semana: o app mostra <b>quanto tem em estoque</b> de cada item e você diz <b>quanto vai pedir</b>. Mande para os fornecedores cotarem, anote os preços e o app mostra o mais barato e gera os pedidos.</p>' +
-      '<button class="btn" data-a="cotNova">' + I.mais + 'Novo pedido da semana · ' + esc(loja) + '</button>';
-    if (!cs.length) html += '<div class="vazio">Nenhum pedido da semana ainda.</div>';
+      '<p class="dica" style="margin:0">Monte a lista de compras (ex.: da semana): o app mostra <b>quanto tem em estoque</b> de cada item e você diz <b>quanto vai pedir</b>. Mande para os fornecedores cotarem, anote os preços e o app mostra o mais barato e gera os pedidos.</p>' +
+      '<button class="btn" data-a="cotNova">' + I.mais + 'Nova cotação · ' + esc(loja) + '</button>';
+    if (!cs.length) html += '<div class="vazio">Nenhuma cotação ainda.</div>';
     cs.forEach((c) => {
       const tot = c.itens.filter((i) => i.qtd > 0).length;
       html += '<a class="card linha" href="#/cotacao/' + c.id + '" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Semana de ' + S.fmtData(S.deKey(c.dia)) + ' · ' + esc(c.loja) + '</span><span class="t2">' + plural(tot, 'item', 'itens') + ' · ' + plural((c.fornecedores || []).length, 'fornecedor', 'fornecedores') + (c.por ? ' · ' + esc(c.por) : '') + '</span></span>' +
@@ -4005,7 +4005,7 @@ const BtPrinter = (() => {
     const esc0 = (i) => (c.escolhas || {})[i.chave] || (mel[i.chave] && mel[i.chave].f) || '';
     const preco = (f, i) => Number((f.precos || {})[i.chave]) || 0;
     const itensQ = c.itens.filter((i) => i.qtd > 0);
-    let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" data-a="voltarCot" aria-label="Voltar">' + I.voltar + '</a><h1>Pedido da semana</h1></header><div class="sec">' +
+    let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" data-a="voltarCot" aria-label="Voltar">' + I.voltar + '</a><h1>Cotação</h1></header><div class="sec">' +
       '<div class="card linha"><span class="tx"><span class="t1">' + esc(c.loja) + ' · semana de ' + S.fmtData(S.deKey(c.dia)) + '</span><span class="t2">' + plural(itensQ.length, 'item para pedir', 'itens para pedir') + (c.por ? ' · ' + esc(c.por) : '') + (fechada ? ' · <b style="color:var(--green)">pedidos gerados</b>' : '') + '</span></span></div>';
     // 1. itens
     html += '<div class="sec-t" style="padding:6px 0 0"><h2>1. Itens</h2></div>';
@@ -4046,7 +4046,7 @@ const BtPrinter = (() => {
       if (!fechada) html += '<button class="btn" data-a="cotGerar">Gerar os pedidos</button>';
       else if ((c.pedidos || []).length) html += '<div class="dica">Pedidos gerados: ' + c.pedidos.map((id) => { const p = S.pedido(id); return p ? '<a href="#/pedidos/' + id + '">nº ' + S.numPedido(p) + ' ' + esc(p.fornecedor) + '</a>' : ''; }).join(' · ') + '</div>';
     }
-    if (!fechada && S.ehAdmin) html += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center">Apagar este pedido da semana</button>';
+    if (!fechada && S.ehAdmin) html += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center">Apagar esta cotação</button>';
     html += '</div>';
     const salvar = () => S.salvarCotacao(c);
     const linhaPdf = () => itensQ.map((i) => [i.nome, String(i.unidade || 'un').toLowerCase(), S.fmtNum(i.qtd)]);
@@ -4088,10 +4088,10 @@ const BtPrinter = (() => {
       cotAbrirF: (b) => { const i = Number(b.dataset.i); ui.cotForn = ui.cotForn === i ? null : i; atualizar(); },
       cotTirarF: (b) => { const f = forns[Number(b.dataset.i)]; modal('<h3>Tirar ' + esc(f.nome) + '?</h3><p>Os preços dele somem desta cotação.</p><button class="btn perigo" data-m="sim">Tirar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { c.fornecedores = forns.filter((x) => x !== f); Object.keys(c.escolhas || {}).forEach((k) => { if (c.escolhas[k] === f.nome) delete c.escolhas[k]; }); fecharModal(); salvar(); atualizar(); } }); },
       cotEsc: (b) => { c.escolhas = Object.assign({}, c.escolhas || {}, { [b.dataset.k]: b.dataset.v }); salvar(); atualizar(); },
-      cotPdf: async (b) => { b.disabled = true; await tabelaPdf('PEDIDO DA SEMANA · COTAÇÃO', c.loja + ' · semana de ' + S.fmtData(S.deKey(c.dia)), [['Produto', 88], ['Unid.', 16], ['Quantidade', 26, true], ['Preço unit.', 28], ['Total', 28]], linhaPdf(), 'cotacao-' + nomeArquivo(c.loja) + '-' + c.dia + '.pdf'); atualizar(); },
+      cotPdf: async (b) => { b.disabled = true; await tabelaPdf('COTAÇÃO', c.loja + ' · semana de ' + S.fmtData(S.deKey(c.dia)), [['Produto', 88], ['Unid.', 16], ['Quantidade', 26, true], ['Preço unit.', 28], ['Total', 28]], linhaPdf(), 'cotacao-' + nomeArquivo(c.loja) + '-' + c.dia + '.pdf'); atualizar(); },
       cotWpp: () => window.open('https://wa.me/?text=' + encodeURIComponent(textoCot('')), '_blank', 'noopener'),
       cotWppF: (b) => { const f = forns[Number(b.dataset.i)]; window.open('https://wa.me/?text=' + encodeURIComponent(textoCot(f.nome)), '_blank', 'noopener'); },
-      cotExcluir: () => modal('<h3>Apagar este pedido da semana?</h3><button class="btn perigo" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { fecharModal(); S.excluirCotacao(c.id); ui.pedAba = 'cot'; ir('#/pedidos'); } }),
+      cotExcluir: () => modal('<h3>Apagar esta cotação?</h3><button class="btn perigo" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { fecharModal(); S.excluirCotacao(c.id); ui.pedAba = 'cot'; ir('#/pedidos'); } }),
       cotGerar: () => {
         const grupos = {};
         itensQ.forEach((i) => { const e = esc0(i); if (!e) return; const f = forns.find((x) => x.nome === e); const v = f ? preco(f, i) : 0; (grupos[e] = grupos[e] || []).push({ produtoId: i.produtoId || '', nome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: i.qtd, preco: v }); });
@@ -4107,7 +4107,7 @@ const BtPrinter = (() => {
             const ids = [];
             for (const n of nomes) {
               const f = forns.find((x) => x.nome === n) || {}, itens = grupos[n];
-              const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado do pedido da semana', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
+              const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
               p.seq = await S.proximoNumeroPedido();
               S.salvarPedido(p); ids.push(p.id);
             }

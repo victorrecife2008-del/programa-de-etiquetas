@@ -41,7 +41,7 @@ async def main():
         async with pg.expect_download() as dl: await pg.click('[data-a=cotPdf]')
         check((await dl.value).suggested_filename.endswith('.pdf'), 'PDF da cotação')
         await pg.click('[data-a=cotGerar]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(800)
-        ps = await pg.evaluate("Store.pedidos().filter(p => p.obs === 'Gerado do pedido da semana').map(p => [p.fornecedor, p.valor, p.itens.length, !!p.seq])")
+        ps = await pg.evaluate("Store.pedidos().filter(p => p.obs === 'Gerado da cotação').map(p => [p.fornecedor, p.valor, p.itens.length, !!p.seq])")
         check(ps == [['Assaí', 49, 1, True]], f'gera o pedido do fornecedor escolhido: {ps}')
         check('Pedidos gerados' in await pg.inner_text('body'), 'cotação fechada com os pedidos')
         check(not erros, f'sem erros: {erros}')
