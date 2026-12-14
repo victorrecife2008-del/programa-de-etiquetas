@@ -1,6 +1,8 @@
 import asyncio, pathlib, sys
 from playwright.async_api import async_playwright
 URL='http://localhost:8765/'
+import datetime
+ENTREGA=(datetime.date.today()+datetime.timedelta(days=2)).isoformat()
 falhas=[]
 def check(c,m):
     print(('OK   ' if c else 'FALHA')+' '+m)
@@ -72,14 +74,21 @@ async def main():
         check(await pg2.locator('[data-tok]').count() == 0 and 'Assaí' not in tg and 'Atacadão' not in tg and 'Makro' not in tg, 'link único não mostra os outros fornecedores')
         await pg2.screenshot(path='test/shots/cotacao-link-geral.png')
         await pg2.fill('#c-emp', 'makro'); await pg2.click('#f-nova button'); await pg2.wait_for_selector('#f-cot')
-        await pg2.fill('#f-cot input[name^=p_]', '4,60'); await pg2.click('#f-cot button[type=submit]'); await pg2.wait_for_selector('text=Recebido')
+        await pg2.fill('#f-cot input[name^=p_]', '4,60'); await pg2.click('#f-cot button[type=submit]'); await pg2.wait_for_timeout(500)
+        check('Escreva a marca de' in await pg2.inner_text('body') and 'Recebido' not in await pg2.inner_text('body'), 'sem a marca não salva')
+        await pg2.fill('#f-cot input[name^=m_]', 'Camil'); await pg2.click('#f-cot button[type=submit]'); await pg2.wait_for_timeout(400)
+        check('Escolha a data de entrega' in await pg2.inner_text('body'), 'sem a data de entrega não salva')
+        await pg2.fill('#c-entrega', ENTREGA); await pg2.click('#f-cot button[type=submit]'); await pg2.wait_for_timeout(400)
+        check('Escreva o prazo de pagamento' in await pg2.inner_text('body') and 'Recebido' not in await pg2.inner_text('body'), 'sem o prazo não salva')
+        await pg2.fill('#c-prazo', '14 dias'); await pg2.click('#f-cot button[type=submit]'); await pg2.wait_for_selector('text=Recebido')
         await pg.wait_for_timeout(1500)
         mk = await pg.evaluate("Store.cotacoes()[0].fornecedores.filter(f => f.nome.toLowerCase() === 'makro').map(f => Object.values(f.precos))")
+        check(await pg.evaluate("Store.cotacoes()[0].fornecedores.find(f => f.nome === 'Makro').entrega") == ENTREGA, 'data de entrega chega na cotação')
         check(mk == [[4.6]], f'nome igual a um fornecedor já colocado: preços vão para ele, sem duplicar: {mk}')
         await pg2.goto(ug); await pg2.reload(); await pg2.wait_for_selector('text=Qual é o nome da sua empresa?')
         await pg2.fill('#c-emp', 'Novo Atacarejo'); await pg2.click('#f-nova button'); await pg2.wait_for_selector('#f-cot')
         check('para Novo Atacarejo' in await pg2.inner_text('body') and 'Arroz Tio João 5kg' in await pg2.inner_text('body'), 'empresa fora da lista escreve o nome e abre o formulário')
-        await pg2.fill('#f-cot input[name^=p_]', '6,10'); await pg2.click('#f-cot button[type=submit]'); await pg2.wait_for_selector('text=Recebido')
+        await pg2.fill('#f-cot input[name^=p_]', '6,10'); await pg2.fill('#f-cot input[name^=m_]', 'Prato Fino'); await pg2.fill('#c-entrega', ENTREGA); await pg2.fill('#c-prazo', '7 dias'); await pg2.click('#f-cot button[type=submit]'); await pg2.wait_for_selector('text=Recebido')
         await pg.wait_for_timeout(1500)
         nv = await pg.evaluate("(Store.cotacoes()[0].fornecedores.find(f => f.nome === 'Novo Atacarejo') || {}).precos")
         check(nv and list(nv.values()) == [6.1], f'empresa nova entra sozinha na cotação com o preço: {nv}')
@@ -90,7 +99,7 @@ async def main():
         tf = await pf.inner_text('body')
         check('Cotação · Pizzaria Matuta' in tf and 'Arroz Tio João 5kg' in tf and 'Entrar' not in tf, 'fornecedor abre sem login e vê os itens com o nome da cotação')
         await pf.screenshot(path='test/shots/cotacao-fornecedor.png', full_page=True)
-        await pf.fill('#f-cot input[name^=p_]', '4,20'); await pf.fill('#f-cot input[name^=m_]', 'Tio João'); await pf.fill('#c-prazo', '28 dias'); await pf.fill('#c-nome', 'Carlos')
+        await pf.fill('#f-cot input[name^=p_]', '4,20'); await pf.fill('#f-cot input[name^=m_]', 'Tio João'); await pf.fill('#c-prazo', '28 dias'); await pf.fill('#c-entrega', ENTREGA); await pf.fill('#c-nome', 'Carlos')
         await pf.click('#f-cot button[type=submit]'); await pf.wait_for_selector('text=Recebido')
         await pg.wait_for_timeout(1200)
         f = await pg.evaluate("Store.cotacoes()[0].fornecedores.find(x => x.nome === 'Mix Mateus')")

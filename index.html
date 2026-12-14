@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '0c7cc3bf51'; window.__VERSAO_EM = '2026-12-14T15:24:37Z';
+window.__VERSAO = '40f1327601'; window.__VERSAO_EM = '2026-12-14T15:30:29Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -2494,25 +2494,38 @@ const FirebaseSync = (() => {
       const fechada = d.status !== 'aberta', pr = d.precos || {}, mc = d.marcas || {};
       tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + (d.fornecedor ? ' · para <b>' + esc(d.fornecedor) + '</b>' : '') + '</p></div>' +
         (msg ? '<div class="aviso ' + (/Recebido/.test(msg) ? 'info' : 'warn') + '" role="status">' + msg + '</div>' : '') +
-        (fechada ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>' : '<p class="dica" style="margin:0">Escreva o <b>preço unitário</b> e a <b>marca</b> de cada item (deixe em branco o que não tiver) e o prazo de pagamento.</p>') +
+        (fechada ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>' : '<p class="dica" style="margin:0">Escreva o <b>preço unitário</b> e a <b>marca</b> de cada item (a marca é obrigatória em todo item com preço; deixe em branco o que não tiver) e o prazo de pagamento.</p>') +
         '<form id="f-cot" style="display:flex;flex-direction:column;gap:8px">' +
         (d.itens || []).map((i) => '<div class="card" style="padding:8px 10px 8px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:center;gap:8px"><span class="tx" style="flex:1;min-width:0;display:flex;flex-direction:column"><span class="t1" style="font-weight:600">' + esc(i.nome) + '</span><span class="t2 dica" style="margin:0">' + esc(String(i.qtd).replace('.', ',')) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></span>' +
           '<span style="font-size:13px">R$</span><input class="inp" name="p_' + esc(i.chave) + '" inputmode="decimal" autocomplete="off" value="' + (pr[i.chave] ? fmt(pr[i.chave]) : '') + '"' + (fechada ? ' disabled' : '') + ' style="width:100px;height:44px;text-align:right;font-weight:700;font-size:16px" aria-label="Preço de ' + esc(i.nome) + '"></div>' +
-          '<input class="inp" name="m_' + esc(i.chave) + '" autocomplete="off" maxlength="40" placeholder="Marca" value="' + esc(mc[i.chave] || '') + '"' + (fechada ? ' disabled' : '') + ' style="height:40px;font-size:15px" aria-label="Marca de ' + esc(i.nome) + '"></div>').join('') +
-        '<div class="campo"><label class="lbl" for="c-prazo">Prazo de pagamento</label><input id="c-prazo" class="inp" value="' + esc(d.prazo || '') + '" placeholder="Ex.: 14 dias, à vista"' + (fechada ? ' disabled' : '') + '></div>' +
+          '<input class="inp" name="m_' + esc(i.chave) + '" autocomplete="off" maxlength="40" placeholder="Marca (obrigatória)" value="' + esc(mc[i.chave] || '') + '"' + (fechada ? ' disabled' : '') + ' style="height:40px;font-size:15px" aria-label="Marca de ' + esc(i.nome) + '"></div>').join('') +
+        '<div class="campo"><label class="lbl" for="c-entrega">Data de entrega (obrigatória)</label><input id="c-entrega" class="inp" type="date" min="' + new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) + '" value="' + esc(d.entrega || '') + '"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><label class="lbl" for="c-prazo">Prazo de pagamento (obrigatório)</label><input id="c-prazo" class="inp" value="' + esc(d.prazo || '') + '" placeholder="Ex.: 14 dias, à vista"' + (fechada ? ' disabled' : '') + '></div>' +
         '<div class="campo"><label class="lbl" for="c-nome">Seu nome</label><input id="c-nome" class="inp" value="' + esc(d.nomeContato || '') + '" autocomplete="name"' + (fechada ? ' disabled' : '') + '></div>' +
         '<div class="campo"><label class="lbl" for="c-obs">Observação (opcional)</label><input id="c-obs" class="inp" value="' + esc(d.obs || '') + '" placeholder="Ex.: entrega na quarta"' + (fechada ? ' disabled' : '') + '></div>' +
-        (fechada ? '' : '<button class="btn" type="submit">' + (d.respondidoEm ? 'Atualizar preços' : 'Enviar preços') + '</button>') + '</form>');
+        (fechada ? '' : '<div id="c-msg" class="aviso warn" role="alert" style="display:none"></div><button class="btn" type="submit">' + (d.respondidoEm ? 'Atualizar preços' : 'Enviar preços') + '</button>') + '</form>');
       const f = document.getElementById('f-cot');
       if (f) f.addEventListener('submit', async (e) => {
         e.preventDefault();
         const precos = {}, marcas = {}; (d.itens || []).forEach((i) => { const el = f.elements['p_' + i.chave]; const v = el ? num(el.value) : 0; if (v) precos[i.chave] = Math.round(v * 10000) / 10000; const em = f.elements['m_' + i.chave]; const mv = em ? em.value.trim().slice(0, 40) : ''; if (mv) marcas[i.chave] = mv; });
         if (!Object.keys(precos).length) { desenhar('Escreva pelo menos um preço.'); return; }
-        const up = { precos, marcas, prazo: document.getElementById('c-prazo').value.trim().slice(0, 80), obs: document.getElementById('c-obs').value.trim().slice(0, 300), nomeContato: document.getElementById('c-nome').value.trim().slice(0, 80), respondidoEm: new Date().toISOString() };
+        const prazoV = document.getElementById('c-prazo').value.trim(), entregaV = document.getElementById('c-entrega').value;
+        const avisar = (t, id) => { const msg = document.getElementById('c-msg'); if (msg) { msg.textContent = t; msg.style.display = ''; } const el = document.getElementById(id); if (el) { el.style.borderColor = '#B3261E'; el.focus(); } };
+        // marca é obrigatória em todo item que tiver preço
+        const semMarca = (d.itens || []).filter((i) => precos[i.chave] && !marcas[i.chave]);
+        if (semMarca.length) {
+          f.querySelectorAll('input[name^=m_]').forEach((el) => { const k = el.name.slice(2); el.style.borderColor = precos[k] && !marcas[k] ? '#B3261E' : ''; });
+          const msg = document.getElementById('c-msg'); if (msg) { msg.textContent = 'Escreva a marca de: ' + semMarca.map((i) => i.nome).join(', ') + '.'; msg.style.display = ''; }
+          const el = f.querySelector('input[name="m_' + semMarca[0].chave + '"]'); if (el) el.focus();
+          return;
+        }
+        if (!entregaV) { avisar('Escolha a data de entrega.', 'c-entrega'); return; }
+        if (!prazoV) { avisar('Escreva o prazo de pagamento.', 'c-prazo'); return; }
+        const up = { precos, marcas, entrega: entregaV, prazo: document.getElementById('c-prazo').value.trim().slice(0, 80), obs: document.getElementById('c-obs').value.trim().slice(0, 300), nomeContato: document.getElementById('c-nome').value.trim().slice(0, 80), respondidoEm: new Date().toISOString() };
         const bt = f.querySelector('button[type=submit]'); if (bt) { bt.disabled = true; bt.textContent = 'Enviando…'; }
         try {
           try { await ref.update(up); }
-          catch (e1) { if (!(e1 && /permission/i.test(e1.code || e1.message || ''))) throw e1; delete up.marcas; await ref.update(up); } // marca ainda não liberada no banco: manda só os preços
+          catch (e1) { if (!(e1 && /permission/i.test(e1.code || e1.message || ''))) throw e1; delete up.marcas; delete up.entrega; await ref.update(up); } // marca ainda não liberada no banco: manda só os preços
           Object.assign(d, up); desenhar('<b>Recebido!</b> Os preços chegaram para a Pizzaria Matuta. Se precisar, você pode corrigir e enviar de novo.'); }
         catch (er) { desenhar('Não foi possível enviar agora. Confira a internet e tente de novo.'); }
       });
@@ -4145,7 +4158,7 @@ const BtPrinter = (() => {
       ouvCot.set(f.token, S.ouvirLinkCotacao(f.token, (d) => {
         if (!d || !d.respondidoEm) return;
         const cc = S.cotacao(c.id); if (!cc) return; const ff = (cc.fornecedores || []).find((x) => x.token === f.token); if (!ff || ff.respondidoEm === d.respondidoEm) return;
-        ff.respondidoEm = d.respondidoEm; ff.respPrecos = d.precos || {}; ff.marcas = Object.assign({}, ff.marcas || {}, d.marcas || {}); ff.precos = Object.assign({}, ff.precos || {}, d.precos || {}); if (d.prazo) ff.prazo = d.prazo; ff.nomeContato = d.nomeContato || ''; ff.obsForn = d.obs || '';
+        ff.respondidoEm = d.respondidoEm; ff.respPrecos = d.precos || {}; ff.marcas = Object.assign({}, ff.marcas || {}, d.marcas || {}); if (d.entrega) ff.entrega = d.entrega; ff.precos = Object.assign({}, ff.precos || {}, d.precos || {}); if (d.prazo) ff.prazo = d.prazo; ff.nomeContato = d.nomeContato || ''; ff.obsForn = d.obs || '';
         S.salvarCotacao(cc); toast(ff.nome + ' mandou os preços pelo link.'); if (rota().nome === 'cotacao') atualizar();
       }));
     });
@@ -4179,7 +4192,7 @@ const BtPrinter = (() => {
       const tot = itensQ.reduce((a, i) => a + preco(f, i) * i.qtd, 0), nP = itensQ.filter((i) => preco(f, i) > 0).length;
       const aberto = ui.cotForn === fi;
       html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><button class="lnk" data-a="cotAbrirF" data-i="' + fi + '" style="min-height:0;padding:0;font-weight:700;font-size:16px;text-align:left">' + (aberto ? '▾ ' : '▸ ') + esc(f.nome) + '</button><span style="white-space:nowrap;font-size:13px">' + nP + '/' + itensQ.length + ' preços · <b>' + R2c(tot) + '</b></span></div>' +
-        (f.respondidoEm ? '<div><span class="pill" style="background:#E2F3E5;color:#1E6B2F">Respondeu pelo link</span></div>' : !fechada && f.token ? '<div><span class="pill" style="background:#FDECC8;color:#7A4B00">Aguardando resposta</span></div>' : '') +
+        (f.respondidoEm ? '<div><span class="pill" style="background:#E2F3E5;color:#1E6B2F">Respondeu pelo link</span>' + (f.entrega ? ' <span class="dica">Entrega ' + S.fmtData(S.deKey(f.entrega)) + (f.prazo ? ' · ' + esc(f.prazo) : '') + '</span>' : '') + '</div>' : !fechada && f.token ? '<div><span class="pill" style="background:#FDECC8;color:#7A4B00">Aguardando resposta</span></div>' : '') +
         (aberto ? itensQ.map((i) => { const m = mel[i.chave]; return '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">' + esc(nomeF(i)) + ' <span class="dica">(' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + ')</span>' + ((f.marcas || {})[i.chave] ? '<br><span class="dica">Marca: <b>' + esc(f.marcas[i.chave]) + '</b></span>' : '') + '</span>' +
             '<input class="inp" data-cp="' + fi + '|' + esc(i.chave) + '" inputmode="decimal" placeholder="R$ un." value="' + (preco(f, i) ? String(preco(f, i)).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:96px;height:40px;text-align:right' + (m && m.f === f.nome ? ';border-color:var(--green);font-weight:700' : '') + '"></label>'; }).join('') +
           '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">Prazo de pagamento</span><input class="inp" data-cpz="' + fi + '" value="' + esc(f.prazo || '') + '" placeholder="Ex.: 14 dias" ' + (fechada ? 'disabled ' : '') + 'style="width:140px;height:40px"></label>' +
@@ -4344,14 +4357,14 @@ const BtPrinter = (() => {
         const amanha = S.diaKey(S.addDias(new Date(), 1));
         modal('<h3>Gerar ' + plural(nomes.length, 'pedido', 'pedidos') + '?</h3><p>' + nomes.map((n) => '<b>' + esc(n) + '</b>: ' + plural(grupos[n].length, 'item', 'itens') + ' · ' + R2c(grupos[n].reduce((a, i) => a + i.qtd * i.preco, 0))).join('<br>') + '</p>' +
           (semPreco.length ? '<div class="aviso warn">Sem fornecedor escolhido (ficam de fora): ' + esc(semPreco.join(', ')) + '</div>' : '') +
-          '<div class="campo"><label class="lbl" for="cg-dia">Dia da entrega</label><input id="cg-dia" class="inp" type="date" value="' + amanha + '"></div><button class="btn" data-m="sim">Gerar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          '<div class="campo"><label class="lbl" for="cg-dia">' + (nomes.some((n) => (forns.find((x) => x.nome === n) || {}).entrega) ? 'Dia da entrega (para quem não informou; os outros usam a data que o fornecedor deu)' : 'Dia da entrega') + '</label><input id="cg-dia" class="inp" type="date" value="' + amanha + '"></div><button class="btn" data-m="sim">Gerar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
           nao: fecharModal,
           sim: async (b, m) => {
             const dia = $('#cg-dia', m).value || amanha; b.disabled = true; b.textContent = 'Gerando…';
             const ids = [];
             for (const n of nomes) {
               const f = forns.find((x) => x.nome === n) || {}, itens = grupos[n];
-              const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
+              const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia: f.entrega || dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
               p.seq = await S.proximoNumeroPedido();
               S.salvarPedido(p); ids.push(p.id);
             }

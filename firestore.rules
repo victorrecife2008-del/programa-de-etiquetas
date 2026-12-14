@@ -77,7 +77,7 @@ service cloud.firestore {
       allow list: if ativo();
       // pelo link único (lista de transmissão), um fornecedor fora da lista se cadastra: só cria o próprio formulário, vazio, numa cotação aberta
       allow create: if ativo() || (request.resource.data.autoCadastro == true
-        && request.resource.data.keys().hasOnly(['geral', 'autoCadastro', 'loja', 'cotacaoId', 'fornecedor', 'itens', 'precos', 'marcas', 'prazo', 'obs', 'nomeContato', 'respondidoEm', 'status', 'criadoEm'])
+        && request.resource.data.keys().hasOnly(['geral', 'autoCadastro', 'loja', 'cotacaoId', 'fornecedor', 'itens', 'precos', 'marcas', 'entrega', 'prazo', 'obs', 'nomeContato', 'respondidoEm', 'status', 'criadoEm'])
         && request.resource.data.status == 'aberta'
         && request.resource.data.fornecedor is string && request.resource.data.fornecedor.size() >= 2 && request.resource.data.fornecedor.size() <= 60
         && request.resource.data.precos is map && request.resource.data.precos.size() == 0
@@ -86,7 +86,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/respostasCotacao/$(request.resource.data.geral)).data.cotacaoId == request.resource.data.cotacaoId);
       allow delete: if ativo();
       allow update: if ativo() || (resource.data.status == 'aberta'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['precos', 'marcas', 'prazo', 'obs', 'nomeContato', 'respondidoEm'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['precos', 'marcas', 'entrega', 'prazo', 'obs', 'nomeContato', 'respondidoEm'])
         && (!('marcas' in request.resource.data) || (request.resource.data.marcas is map && request.resource.data.marcas.size() <= 300))
         && request.resource.data.precos is map && request.resource.data.precos.size() <= 300
         && request.resource.data.prazo is string && request.resource.data.prazo.size() <= 80

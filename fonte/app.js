@@ -1226,7 +1226,7 @@
       ouvCot.set(f.token, S.ouvirLinkCotacao(f.token, (d) => {
         if (!d || !d.respondidoEm) return;
         const cc = S.cotacao(c.id); if (!cc) return; const ff = (cc.fornecedores || []).find((x) => x.token === f.token); if (!ff || ff.respondidoEm === d.respondidoEm) return;
-        ff.respondidoEm = d.respondidoEm; ff.respPrecos = d.precos || {}; ff.marcas = Object.assign({}, ff.marcas || {}, d.marcas || {}); ff.precos = Object.assign({}, ff.precos || {}, d.precos || {}); if (d.prazo) ff.prazo = d.prazo; ff.nomeContato = d.nomeContato || ''; ff.obsForn = d.obs || '';
+        ff.respondidoEm = d.respondidoEm; ff.respPrecos = d.precos || {}; ff.marcas = Object.assign({}, ff.marcas || {}, d.marcas || {}); if (d.entrega) ff.entrega = d.entrega; ff.precos = Object.assign({}, ff.precos || {}, d.precos || {}); if (d.prazo) ff.prazo = d.prazo; ff.nomeContato = d.nomeContato || ''; ff.obsForn = d.obs || '';
         S.salvarCotacao(cc); toast(ff.nome + ' mandou os preços pelo link.'); if (rota().nome === 'cotacao') atualizar();
       }));
     });
@@ -1260,7 +1260,7 @@
       const tot = itensQ.reduce((a, i) => a + preco(f, i) * i.qtd, 0), nP = itensQ.filter((i) => preco(f, i) > 0).length;
       const aberto = ui.cotForn === fi;
       html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><button class="lnk" data-a="cotAbrirF" data-i="' + fi + '" style="min-height:0;padding:0;font-weight:700;font-size:16px;text-align:left">' + (aberto ? '▾ ' : '▸ ') + esc(f.nome) + '</button><span style="white-space:nowrap;font-size:13px">' + nP + '/' + itensQ.length + ' preços · <b>' + R2c(tot) + '</b></span></div>' +
-        (f.respondidoEm ? '<div><span class="pill" style="background:#E2F3E5;color:#1E6B2F">Respondeu pelo link</span></div>' : !fechada && f.token ? '<div><span class="pill" style="background:#FDECC8;color:#7A4B00">Aguardando resposta</span></div>' : '') +
+        (f.respondidoEm ? '<div><span class="pill" style="background:#E2F3E5;color:#1E6B2F">Respondeu pelo link</span>' + (f.entrega ? ' <span class="dica">Entrega ' + S.fmtData(S.deKey(f.entrega)) + (f.prazo ? ' · ' + esc(f.prazo) : '') + '</span>' : '') + '</div>' : !fechada && f.token ? '<div><span class="pill" style="background:#FDECC8;color:#7A4B00">Aguardando resposta</span></div>' : '') +
         (aberto ? itensQ.map((i) => { const m = mel[i.chave]; return '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">' + esc(nomeF(i)) + ' <span class="dica">(' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + ')</span>' + ((f.marcas || {})[i.chave] ? '<br><span class="dica">Marca: <b>' + esc(f.marcas[i.chave]) + '</b></span>' : '') + '</span>' +
             '<input class="inp" data-cp="' + fi + '|' + esc(i.chave) + '" inputmode="decimal" placeholder="R$ un." value="' + (preco(f, i) ? String(preco(f, i)).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:96px;height:40px;text-align:right' + (m && m.f === f.nome ? ';border-color:var(--green);font-weight:700' : '') + '"></label>'; }).join('') +
           '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">Prazo de pagamento</span><input class="inp" data-cpz="' + fi + '" value="' + esc(f.prazo || '') + '" placeholder="Ex.: 14 dias" ' + (fechada ? 'disabled ' : '') + 'style="width:140px;height:40px"></label>' +
@@ -1425,14 +1425,14 @@
         const amanha = S.diaKey(S.addDias(new Date(), 1));
         modal('<h3>Gerar ' + plural(nomes.length, 'pedido', 'pedidos') + '?</h3><p>' + nomes.map((n) => '<b>' + esc(n) + '</b>: ' + plural(grupos[n].length, 'item', 'itens') + ' · ' + R2c(grupos[n].reduce((a, i) => a + i.qtd * i.preco, 0))).join('<br>') + '</p>' +
           (semPreco.length ? '<div class="aviso warn">Sem fornecedor escolhido (ficam de fora): ' + esc(semPreco.join(', ')) + '</div>' : '') +
-          '<div class="campo"><label class="lbl" for="cg-dia">Dia da entrega</label><input id="cg-dia" class="inp" type="date" value="' + amanha + '"></div><button class="btn" data-m="sim">Gerar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          '<div class="campo"><label class="lbl" for="cg-dia">' + (nomes.some((n) => (forns.find((x) => x.nome === n) || {}).entrega) ? 'Dia da entrega (para quem não informou; os outros usam a data que o fornecedor deu)' : 'Dia da entrega') + '</label><input id="cg-dia" class="inp" type="date" value="' + amanha + '"></div><button class="btn" data-m="sim">Gerar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
           nao: fecharModal,
           sim: async (b, m) => {
             const dia = $('#cg-dia', m).value || amanha; b.disabled = true; b.textContent = 'Gerando…';
             const ids = [];
             for (const n of nomes) {
               const f = forns.find((x) => x.nome === n) || {}, itens = grupos[n];
-              const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
+              const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia: f.entrega || dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
               p.seq = await S.proximoNumeroPedido();
               S.salvarPedido(p); ids.push(p.id);
             }
