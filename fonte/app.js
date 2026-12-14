@@ -1168,7 +1168,7 @@
     let html = '<header class="hdr"><a class="voltar" href="#/estoque" aria-label="Voltar">‹</a><h1><span class="sup">Estoque</span>Fichas técnicas</h1></header><div class="sec">';
     if (!F.lista.length) html += '<div class="vazio">Ainda não há fichas técnicas. Elas vêm da Saipos (Estoque › Ficha técnica).</div>';
     else {
-      html += '<p class="dica" style="margin:0">Quantas porções de cada recheio vão em cada pizza, trazido da Saipos' + (F.atualizadoEm ? ' em ' + S.fmtData(new Date(F.atualizadoEm)) : '') + '. ' + plural(F.lista.length, 'ficha', 'fichas') + '. Com isso o app vai calcular o que as vendas consomem.</p>' +
+      html += '<p class="dica" style="margin:0">Quantas porções de cada recheio vão em cada pizza, trazido da Saipos' + (F.atualizadoEm ? ' em ' + S.fmtData(new Date(F.atualizadoEm)) : '') + '. ' + plural(new Set(F.lista.map((f) => f.sabor)).size, 'sabor', 'sabores') + ', ' + plural(F.lista.length, 'tamanho', 'tamanhos') + '. Com isso o app vai calcular o que as vendas consomem.</p>' +
         '<input class="inp" id="ficha-busca" placeholder="Buscar sabor ou recheio" value="' + esc(ui.fichaBusca || '') + '">';
       const vis = F.lista.filter((f) => !b || S.norm(f.nome).includes(b) || f.itens.some((i) => S.norm(i.nome).includes(b)));
       let sab = null;

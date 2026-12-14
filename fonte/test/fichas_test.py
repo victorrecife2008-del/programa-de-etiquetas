@@ -40,6 +40,16 @@ async def main():
         await pg.fill('#ficha-busca', 'presunto'); await pg.wait_for_timeout(200)
         t = await pg.inner_text('body')
         check('PORTUGUESA' in t and 'CALABRESA' not in t.split('Buscar')[-1], 'busca por recheio')
+        # formato novo (porções da Saipos): tamanho vem da porção, não do nome
+        porc = [[50, 'BRIGADEIRO', [['MEDIA', {'61': 1, '62': 1}, [[900, 1]]]]], [51, 'BRIGADEIRO', [['GRANDE', {'61': 2, '63': 1}, [[901, 2]]], ['CIDADE', {'61': 2, '63': 1}, [[902, 3]]]]], [52, 'BACON PORÇÃO', [['UN', {'64': 1}, []]]], [53, 'ROMAEU E JULIETA', [['GRANDE', {'65': 2}, []]]]]
+        insp = {'61': 'BRIGADEIRO PORÇÃO', '62': 'MUSSARELA MEDIA PORÇÃO', '63': 'MUSSARELA GRANDE PORÇÃO', '64': 'BACON', '65': 'DOCE DE GOIABA PORÇÃO'}
+        await pg.evaluate("a => firebase.firestore().doc('config/fichasSaipos').set({ porcoes: a[0], insumosPorcoes: a[1] }, { merge: true })", [json.dumps(porc), json.dumps(insp)])
+        await pg.wait_for_timeout(300); await pg.fill('#ficha-busca', ''); await pg.wait_for_timeout(200)
+        L = await pg.evaluate("Store.fichasTecnicas().lista.map(f => f.sabor + '|' + f.tamanho + '|' + f.itens.map(i => i.q + i.nome).join('+'))")
+        check(L == ['BRIGADEIRO|Grande|2BRIGADEIRO PORÇÃO+1MUSSARELA GRANDE PORÇÃO', 'BRIGADEIRO|Média|1BRIGADEIRO PORÇÃO+1MUSSARELA MEDIA PORÇÃO', 'BRIGADEIRO|Cidade|2BRIGADEIRO PORÇÃO+1MUSSARELA GRANDE PORÇÃO', 'ROMEU E JULIETA|Grande|2DOCE DE GOIABA PORÇÃO'], f'porções da Saipos, sem fichas de porção: {L}')
+        pares = await pg.evaluate("Store.fichasTecnicas().lista[0].pares")
+        check(pares == {'901:2': {'61': 2, '63': 1}}, f'liga ao produto/opção que dá baixa: {pares}')
+        t = await pg.inner_text('body'); check('Cidade' in t and 'BACON PORÇÃO' not in t, 'tela mostra Cidade e não mostra ficha de porção')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

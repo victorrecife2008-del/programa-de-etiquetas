@@ -1194,11 +1194,31 @@ const Store = (() => {
   // cada ficha: { id, nome, sabor, tamanho, itens:[{insId, nome, q}], variacoes:[{par, itens}], produtos:[nomes] }
   function fichasTecnicas() {
     if (mem.fichasCache) return mem.fichasCache;
-    const f = mem.fichasSaipos; if (!f || !f.fichas) return (mem.fichasCache = { lista: [], atualizadoEm: null });
+    const f = mem.fichasSaipos; if (!f || !(f.fichas || f.porcoes)) return (mem.fichasCache = { lista: [], atualizadoEm: null });
     let fichas = [], insumos = {}, menu = { menu: [], ci: {}, ch: {} };
-    try { fichas = JSON.parse(f.fichas); insumos = JSON.parse(f.insumos || '{}'); menu = JSON.parse(f.menu || '{}'); } catch (e) { return (mem.fichasCache = { lista: [], atualizadoEm: f.atualizadoEm, erro: true }); }
+    try { fichas = JSON.parse(f.fichas || '[]'); insumos = JSON.parse(f.insumos || '{}'); menu = JSON.parse(f.menu || '{}'); } catch (e) { return (mem.fichasCache = { lista: [], atualizadoEm: f.atualizadoEm, erro: true }); }
     const ivProd = {}; (menu.menu || []).forEach(([id, nome, cat, vars]) => (vars || []).forEach((v) => { ivProd[v[0]] = { produto: nome, variacao: v[2] }; }));
     const aj = mem.fichasAjustes || {};
+    if (f.porcoes) { // formato novo: cada ficha da Saipos tem suas porções (GRANDE, MEDIA, CIDADE…) com os recheios e os produtos/opções que dão baixa
+      let porc = [], insP = {};
+      try { porc = JSON.parse(f.porcoes); insP = JSON.parse(f.insumosPorcoes || '{}'); } catch (e) { return (mem.fichasCache = { lista: [], atualizadoEm: f.atualizadoEm, erro: true }); }
+      const TAM = { GRANDE: 'Grande', MEDIA: 'Média', 'MÉDIA': 'Média', CIDADE: 'Cidade' }, ORD = { Grande: 1, 'Média': 2, Cidade: 3 };
+      const lista = [];
+      porc.forEach(([id, nome, porcoes]) => {
+        const n = String(nome).trim(); if (/POR[CÇ][AÃ]O/i.test(n)) return; // fichas de porções (ingrediente beneficiado) não entram
+        const sabor = n.replace(/\s+M[EÉ]DIA$/i, '').replace(/^ROMAEU\b/i, 'ROMEU');
+        (porcoes || []).forEach(([desc, its, vars]) => {
+          const tam = TAM[String(desc).trim().toUpperCase()] || (String(desc).charAt(0).toUpperCase() + String(desc).slice(1).toLowerCase());
+          const fid = id + ':' + String(desc).trim().toUpperCase(), ajF = aj[fid] || {};
+          const itens = Object.keys(Object.assign({}, its, ajF)).map((k) => ({ insId: k, nome: insP[k] || insumos[k] || ('insumo ' + k), q: ajF[k] != null ? Number(ajF[k]) : Number(its[k]) || 0, ajustado: ajF[k] != null && Number(ajF[k]) !== Number(its[k]) })).filter((i) => i.q > 0 || i.ajustado);
+          const pares = {}; (vars || []).forEach(([iv, ch]) => { pares[iv + ':' + (ch == null ? 'null' : ch)] = Object.fromEntries(itens.map((i) => [i.insId, i.q])); });
+          const prods = Array.from(new Set((vars || []).map(([iv]) => (ivProd[iv] || {}).produto).filter(Boolean)));
+          lista.push({ id: fid, nome: sabor + ' · ' + tam, sabor, tamanho: tam, ordTam: ORD[tam] || 9, itens, variacoes: [], produtos: prods, pares });
+        });
+      });
+      lista.sort((a, b) => a.sabor.localeCompare(b.sabor, 'pt-BR') || a.ordTam - b.ordTam);
+      return (mem.fichasCache = { lista, atualizadoEm: f.atualizadoEm, origem: f.origem, insumos: Object.assign({}, insumos, insP), menu });
+    }
     const lista = fichas.map(([id, nome, pares]) => {
       const perf = {}; // perfil (conjunto insumo:qtd) mais comum = a ficha "padrão"
       Object.entries(pares || {}).forEach(([par, its]) => { const k = JSON.stringify(Object.entries(its).sort()); (perf[k] = perf[k] || { its, pares: [] }).pares.push(par); });
