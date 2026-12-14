@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '3de110db37'; window.__VERSAO_EM = '2026-12-14T23:26:00Z';
+window.__VERSAO = 'b787ecf528'; window.__VERSAO_EM = '2026-12-14T23:30:48Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4436,7 +4436,7 @@ const BtPrinter = (() => {
     function telaSimplesCot() {
       const respond = forns.filter((f) => f.respondidoEm || itensQ.some((i) => preco(f, i) > 0));
       const passo = fechada ? 4 : (ui.cotPasso || {})[c.id] || (respond.length ? 3 : c.linkGeral ? 2 : 1);
-      const barra = '<div style="display:flex;gap:6px">' + ['O que comprar', 'Mandar', 'Fechar'].map((t, k) => '<div style="flex:1;text-align:center;font-size:12px;' + (passo === k + 1 ? 'font-weight:700' : 'color:var(--quiet)') + '"><i style="display:block;height:6px;border-radius:6px;margin-bottom:4px;background:' + (passo >= k + 1 ? 'var(--green)' : 'var(--line)') + '"></i>' + (k + 1) + '. ' + t + '</div>').join('') + '</div>';
+      const barra = '<div style="display:flex;gap:6px">' + ['O que comprar', 'Mandar', 'Pedidos'].map((t, k) => '<div style="flex:1;text-align:center;font-size:12px;' + (passo === k + 1 ? 'font-weight:700' : 'color:var(--quiet)') + '"><i style="display:block;height:6px;border-radius:6px;margin-bottom:4px;background:' + (passo >= k + 1 ? 'var(--green)' : 'var(--line)') + '"></i>' + (k + 1) + '. ' + t + '</div>').join('') + '</div>';
       const titulo = (t, sub) => '<h2 style="margin:4px 0 0;font-size:21px">' + t + '</h2>' + (sub ? '<p class="dica" style="margin:0">' + sub + '</p>' : '');
       const mais = (txt) => '<details class="card" style="padding:10px 14px;border:1px dashed var(--line);box-shadow:none"><summary style="font-weight:700;cursor:pointer">Mais opções</summary><p class="dica">' + txt + '</p><button class="btn sec2 peq" data-a="cotModo" data-v="completo">Abrir a tela completa</button></details>';
       let h = '<header class="hdr sub"><a class="voltar" href="#/cotacoes" aria-label="Voltar">' + I.voltar + '</a><h1>Cotação' + (c.tipoCot ? ' de ' + esc(c.tipoCot) : '') + ' · ' + esc(c.loja) + '</h1></header><div class="sec">' + barra;
@@ -4471,20 +4471,26 @@ const BtPrinter = (() => {
         }
         h += '<button class="lnk" data-a="cotSimPasso" data-v="1">← voltar para a lista</button>';
       } else if (passo === 3) {
-        h += titulo('Fechar a compra', 'Em verde, o mais barato de cada item. Já está escolhido: é só conferir.');
+        h += titulo('Montar os pedidos', 'Em verde, o mais barato de cada item, já escolhido. Para comprar de outro, toque no preço dele.');
         const { grupos, semPreco } = gruposPedidosCot();
         let cat = null;
         itensQ.filter((i) => !emitidoCot(i)).forEach((i) => {
           const ct = catCot(c, i); if (ct !== cat) { cat = ct; h += cabCat(ct); }
           const ps = forns.filter((f) => preco(f, i) > 0).sort((a, b) => preco(a, i) - preco(b, i)), e = esc0(i);
           h += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:4px"><b>' + esc(nomeF(i)) + ' <span class="dica">· ' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></b>' +
-            (ps.length ? ps.slice(0, 3).map((f, k) => '<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:4px 8px;border-radius:8px' + (f.nome === e ? ';background:#E2F3E5;color:#1E6B2F;font-weight:800' : '') + '"><span>' + esc(f.nome) + ((f.marcas || {})[i.chave] ? ' · ' + esc(f.marcas[i.chave]) : '') + (k === 0 ? ' <span class="pill" style="background:var(--green);color:#fff">mais barato</span>' : '') + '</span><span>' + R2c(preco(f, i)) + '</span></div>').join('') : '<span class="dica" style="color:#B3261E">Ninguém cotou: fica de fora</span>') + '</div>';
+            (ps.length ? ps.slice(0, 4).map((f, k) => '<button type="button" data-a="cotEsc" data-k="' + esc(i.chave) + '" data-v="' + esc(f.nome) + '" aria-pressed="' + (f.nome === e) + '" style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:6px 8px;border-radius:8px;border:1px solid ' + (f.nome === e ? '#1E6B2F;background:#E2F3E5;color:#1E6B2F;font-weight:800' : 'transparent;background:none;color:inherit') + ';text-align:left;width:100%"><span>' + (f.nome === e ? '✓ ' : '') + esc(f.nome) + ((f.marcas || {})[i.chave] ? ' · ' + esc(f.marcas[i.chave]) : '') + (k === 0 ? ' <span class="pill" style="background:var(--green);color:#fff">mais barato</span>' : '') + '</span><span style="white-space:nowrap">' + R2c(preco(f, i)) + '</span></button>').join('') : '<span class="dica" style="color:#B3261E">Ninguém cotou: fica de fora</span>') + '</div>';
         });
         const nomesG = Object.keys(grupos), soma = (n) => grupos[n].reduce((a, x) => a + x.qtd * x.preco, 0);
-        h += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><b>Vai virar ' + plural(nomesG.length, 'pedido', 'pedidos') + '</b>' + nomesG.map((n) => { const f = forns.find((x) => x.nome === n) || {}; return '<div style="display:flex;justify-content:space-between;font-size:14px"><span>' + esc(n) + ' · ' + plural(grupos[n].length, 'item', 'itens') + (f.entrega ? ' · entrega ' + S.fmtData(S.deKey(f.entrega)) : '') + '</span><span style="white-space:nowrap">' + R2c(soma(n)) + '</span></div>'; }).join('') +
-          '<div style="display:flex;justify-content:space-between;font-weight:800;font-size:17px;border-top:1px solid var(--line);padding-top:6px;margin-top:4px"><span>Total</span><span>' + R2c(nomesG.reduce((a, n) => a + soma(n), 0)) + '</span></div>' + (semPreco.length ? '<span class="dica" style="margin:0">Sem preço (fica de fora): ' + esc(semPreco.map((i) => nomeF(i)).join(', ')) + '</span>' : '') + '</div>';
-        h += mais('Trocar o fornecedor de um item, editar quantidade ou preço, tirar um item ou mudar a data de entrega.');
-        h += '<button class="btn" data-a="cotSimFechar"' + (nomesG.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">✓ Fazer ' + (nomesG.length === 1 ? 'o pedido' : 'os ' + nomesG.length + ' pedidos') + '</button><button class="lnk" data-a="cotSimPasso" data-v="2">← esperar mais respostas</button>';
+        h += cabCat('Pedidos para mandar');
+        if (!nomesG.length) h += '<div class="vazio">' + (itensQ.every((i) => emitidoCot(i)) ? 'Todos os itens já estão em pedidos.' : 'Nenhum item com preço ainda.') + '</div>';
+        nomesG.forEach((n) => { const f = forns.find((x) => x.nome === n) || {}, fi = forns.indexOf(f);
+          h += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;justify-content:space-between;gap:8px"><span><b>' + esc(n) + '</b><br><span class="dica" style="margin:0">' + plural(grupos[n].length, 'item', 'itens') + (f.prazo ? ' · ' + esc(f.prazo) : '') + (f.entrega ? ' · entrega ' + S.fmtData(S.deKey(f.entrega)) : '') + '</span></span><b style="white-space:nowrap">' + R2c(soma(n)) + '</b></div>' +
+            '<button class="btn wpp" data-a="cotEmitir" data-i="' + fi + '" style="min-height:50px">' + I.wpp + 'Montar o pedido e mandar</button></div>'; });
+        if (semPreco.length) h += '<p class="dica" style="margin:0">Sem preço (fica de fora): ' + esc(semPreco.map((i) => nomeF(i)).join(', ')) + '</p>';
+        if ((c.pedidos || []).length) h += cardsPedidosCot(c);
+        h += mais('Trocar a data de entrega, digitar preços ou ver tudo lado a lado.');
+        if (nomesG.length > 1) h += '<button class="lnk" data-a="cotSimFechar">Fazer todos os pedidos de uma vez (mando depois)</button>';
+        h += '<button class="lnk" data-a="cotSimPasso" data-v="2">← esperar mais respostas</button>';
       } else {
         h += titulo('Pronto!', 'Os pedidos estão em Pedidos › A receber. Agora mande cada um no WhatsApp.') + cardsPedidosCot(c);
       }
