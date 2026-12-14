@@ -482,7 +482,7 @@ const Store = (() => {
   const estoqueRel = (nome) => mem.estoque.get(idEstoqueRel(nome)) || null;
   const estoqueCarregado = (nome) => modo !== 'nuvem' || !!mem.estoqueTodos || !!(mem.estoqueVisto && mem.estoqueVisto.has(idEstoqueRel(nome))) || !!estoqueRel(nome);
   // ----- Contagem diária às cegas: antes de usar o app, o responsável do estoque conta alguns itens sorteados do dia -----
-  const CONTAGEM_PADRAO = { ativo: true, grupos: [{ nome: 'Porções', busca: 'porc', n: 3 }, { nome: 'Bebidas', busca: 'bebida', n: 2 }], pessoal: { desde: '2026-12-15', n: 3 } };
+  const CONTAGEM_PADRAO = { ativo: true, grupos: [{ nome: 'Porções', busca: 'porc', n: 3 }, { nome: 'Bebidas', busca: 'bebida', n: 2 }], pessoal: { desde: '', n: 0 } }; // pessoal desligado: quem conta é o responsável com "estoque" no nome
   const cfgContagem = () => Object.assign({}, CONTAGEM_PADRAO, mem.config.contagemDiaria || {});
   function sorteio(seed) { let h = 2166136261; for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; }; }
   // itens do dia: sorteados pela loja + dia (os mesmos em qualquer aparelho), só de itens que a loja controla

@@ -80,7 +80,7 @@ async def main():
         check('Pedro estoque' in t and '1 item com diferença' in t, 'admin vê o relatório')
         await pg.screenshot(path='test/shots/contagens-admin.png', full_page=True)
         # contagem individual (vale a partir de 15/12; aqui ligamos para hoje)
-        check(await pg.evaluate("Store.contagemPessoalAtiva('2026-12-15') && !Store.contagemPessoalAtiva('2026-12-14')"), 'contagem individual começa em 15/12')
+        check(await pg.evaluate("!Store.contagemPessoalAtiva('2026-12-15') && !Store.contagemPessoalAtiva('2027-01-10')"), 'contagem individual desligada (só o responsável do estoque conta)')
         await pg.evaluate("(() => { Store.config().contagemDiaria = { pessoal: { desde: Store.diaKey(new Date()), n: 3 } }; return Store.salvarConfig(); })()"); await pg.wait_for_timeout(300)
         await sair(pg)
         await entrar(pg, 'ana@x.com', 'senha-a'); await pg.wait_for_timeout(600)
