@@ -183,7 +183,7 @@
   const VIEWS = {};
   // cada tela pertence a uma área de acesso (Ajustes › Equipe diz o que cada responsável pode abrir)
   const AREA_TELA = { nova: 'etiquetas', imprimir: 'etiquetas', produtos: 'produtos', produto: 'produtos', classificar: 'produtos', custos: 'produtos', transf: 'transf', nfe: 'nfe', req: 'req',
-    estoque: 'estoque', inventario: 'estoque', cmv: 'estoque', 'unidades-lojas': 'estoque', pedidos: 'pedidos', cotacoes: 'cotacoes', cotacao: 'cotacoes', relatorio: 'relatorio' };
+    estoque: 'estoque', inventario: 'estoque', fichas: 'estoque', cmv: 'estoque', 'unidades-lojas': 'estoque', pedidos: 'pedidos', cotacoes: 'cotacoes', cotacao: 'cotacoes', relatorio: 'relatorio' };
   const telaSemAcesso = (area) => () => ({ html: '<header class="hdr"><h1>Sem acesso</h1></header><div class="sec"><div class="aviso warn">Você não tem acesso a <b>' + esc(((S.ACESSOS.find((a) => a[0] === area) || [])[1]) || area) + '</b>. Fale com um administrador.</div><a class="btn" href="#/inicio">Voltar ao início</a></div>', aba: 'inicio' });
   let acoes = {};
   let carregado = false;
@@ -1160,6 +1160,45 @@
       '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button></div>';
   }
   // ===== Pedido da semana / cotação: itens com quanto tem em estoque e quanto pedir; preços de cada fornecedor; gera os pedidos =====
+  // ===== Fichas técnicas (trazidas da Saipos): quanto de cada porção vai em cada pizza =====
+  VIEWS.fichas = () => {
+    const F = S.fichasTecnicas(), b = S.norm(ui.fichaBusca || '');
+    const doc = S.estoqueRel(S.lojaCotacao ? S.lojaCotacao() : S.minhaLoja());
+    const temNoEstoque = (n) => !!(doc && (doc.itens || []).some((i) => S.norm(i.nome) === S.norm(n)));
+    let html = '<header class="hdr"><a class="voltar" href="#/estoque" aria-label="Voltar">‹</a><h1><span class="sup">Estoque</span>Fichas técnicas</h1></header><div class="sec">';
+    if (!F.lista.length) html += '<div class="vazio">Ainda não há fichas técnicas. Elas vêm da Saipos (Estoque › Ficha técnica).</div>';
+    else {
+      html += '<p class="dica" style="margin:0">Quantas porções de cada recheio vão em cada pizza, trazido da Saipos' + (F.atualizadoEm ? ' em ' + S.fmtData(new Date(F.atualizadoEm)) : '') + '. ' + plural(F.lista.length, 'ficha', 'fichas') + '. Com isso o app vai calcular o que as vendas consomem.</p>' +
+        '<input class="inp" id="ficha-busca" placeholder="Buscar sabor ou recheio" value="' + esc(ui.fichaBusca || '') + '">';
+      const vis = F.lista.filter((f) => !b || S.norm(f.nome).includes(b) || f.itens.some((i) => S.norm(i.nome).includes(b)));
+      let sab = null;
+      vis.forEach((f) => {
+        if (f.sabor !== sab) { sab = f.sabor; html += '<div class="sec-t" style="padding:8px 0 0"><h2 style="font-size:15px">' + esc(f.sabor) + '</h2></div>'; }
+        html += '<button class="card" type="button" data-a="fichaVer" data-v="' + esc(f.id) + '" style="text-align:left;padding:10px 12px;display:flex;flex-direction:column;gap:4px;width:100%">' +
+          '<span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(f.tamanho) + '</b>' + (f.itens.some((i) => i.ajustado) ? '<span class="pill" style="background:#FDECC8;color:#7A4B00">ajustada no app</span>' : '') + '</span>' +
+          '<span style="font-size:14px">' + (f.itens.length ? f.itens.map((i) => '<span style="white-space:nowrap">' + esc(S.fmtNum(i.q)) + '× ' + esc(i.nome.replace(/\s*PORÇÃO$/i, '').toLowerCase()) + (temNoEstoque(i.nome) ? '' : ' <b style="color:#B3261E" title="não está no estoque">!</b>') + '</span>').join(' · ') : '<span class="dica">sem recheio cadastrado</span>') + '</span>' +
+          (f.variacoes.length ? '<span class="dica" style="margin:0">+ ' + plural(f.variacoes.length, 'variação', 'variações') + ' em combos/meia pizza</span>' : '') + '</button>';
+      });
+      if (!vis.length) html += '<div class="vazio">Nada com esse nome.</div>';
+    }
+    html += '</div>';
+    return { html, aba: 'estoque', acoes: {
+      input: (el) => { if (el.id === 'ficha-busca') { ui.fichaBusca = el.value; atualizar(); setTimeout(() => { const i = $('#ficha-busca'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 0); } },
+      fichaVer: (bt) => {
+        const f = F.lista.find((x) => x.id === bt.dataset.v); if (!f) return;
+        const edit = S.ehAdmin;
+        modal('<h3>' + esc(f.nome) + '</h3><p class="dica" style="margin:0">Porções por pizza ' + esc(f.tamanho.toLowerCase()) + '.' + (f.produtos.length ? ' Usada em: ' + esc(f.produtos.slice(0, 6).join(', ')) + (f.produtos.length > 6 ? '…' : '') + '.' : '') + '</p>' +
+          f.itens.map((i) => '<div style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(i.nome) + '</span>' + (edit ? '<input class="inp" data-fq="' + esc(i.insId) + '" inputmode="decimal" value="' + esc(String(i.q).replace('.', ',')) + '" style="width:80px;height:40px;text-align:center;font-weight:700">' : '<b>' + S.fmtNum(i.q) + '</b>') + '</div>').join('') +
+          (f.variacoes.length ? '<p class="dica" style="margin:0"><b>Em combos ou meia pizza</b> a Saipos usa: ' + f.variacoes.map((v) => esc(v.itens.map((i) => S.fmtNum(i.q) + '× ' + i.nome.replace(/\s*PORÇÃO$/i, '').toLowerCase()).join(', '))).join(' · ') + '</p>' : '') +
+          (edit ? '<p class="dica" style="margin:0">Coloque 0 para tirar o recheio. A mudança vale só no app (a Saipos não muda).</p><button class="btn" data-m="ok">Salvar</button>' + (f.itens.some((i) => i.ajustado) ? '<button class="btn sec2" data-m="volta">Voltar ao que está na Saipos</button>' : '') : '') +
+          '<button class="lnk" data-m="nao">Fechar</button>', {
+          nao: fecharModal,
+          volta: () => { S.ajustarFicha(f.id, {}); fecharModal(); toast('Ficha voltou a ser a da Saipos.'); atualizar(); },
+          ok: (b2, m) => { const it = {}; m.querySelectorAll('[data-fq]').forEach((el) => { const v = S.num(el.value); it[el.dataset.fq] = isFinite(v) && v >= 0 ? v : 0; }); S.ajustarFicha(f.id, it); fecharModal(); toast('Ficha salva.'); atualizar(); }
+        });
+      }
+    } };
+  };
   VIEWS.cotacoes = () => { if (!S.podeCotar()) { setTimeout(() => ir('#/inicio'), 0); return { html: '', semNav: true }; } return viewListaCotacoes(); };
   function viewListaCotacoes() {
     const cs = S.cotacoes(), loja = S.lojaCotacao();
@@ -2772,6 +2811,7 @@
     let html = '<header class="hdr"><h1><span class="sup">Entradas, saídas e ajustes</span>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="grid3"><button class="btn" data-a="mov" data-v="entrada" style="padding:0 6px">+ Entrada</button><button class="btn" data-a="mov" data-v="saida" style="padding:0 6px;background:#9A3412;border-color:#9A3412">− Saída</button><button class="btn sec2" data-a="mov" data-v="ajuste" style="padding:0 6px">Ajuste</button></div>' +
       '<a class="btn sec2" href="#/cmv">CMV por loja</a>' +
+      '<a class="btn sec2" href="#/fichas">Fichas técnicas das pizzas</a>' +
       '<a class="btn sec2" href="#/inventario">' + (doc && doc.inventario && doc.inventario.base === 'produtos' ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + S.produtos().length + ' contados' : 'Inventário') + '</a>' +
       (() => { const n = prodPendentes().length; return '<a class="btn sec2" href="#/estoque/producao">Conferir produção' + (n ? ' · <b style="color:var(--warn)">' + n + ' pendente' + (n > 1 ? 's' : '') + '</b>' : '') + '</a>'; })() +
       '<a class="btn sec2" href="#/estoque/dia">' + I.pdf + 'Estoque de um dia (abertura ou fechamento)</a>' +

@@ -244,6 +244,9 @@ const Store = (() => {
       if (ehAdm() && perfil && (mem.config.matrizNome !== ((matriz() || {}).nome || '') || !mem.config.lojasMigradas)) migrarLojas();
       pronto(); if (mem.pronto) emitir('dados');
     }, erroSub);
+    // fichas técnicas trazidas da Saipos (sabor × tamanho → porções de cada insumo) e os ajustes feitos no app
+    rdb.doc('config/fichasSaipos').onSnapshot((s2) => { mem.fichasSaipos = s2.exists ? s2.data() : null; mem.fichasCache = null; if (mem.pronto) emitir('dados'); }, () => {});
+    rdb.doc('config/fichasAjustes').onSnapshot((s2) => { mem.fichasAjustes = s2.exists ? s2.data() : {}; mem.fichasCache = null; if (mem.pronto) emitir('dados'); }, () => {});
     let assinado = false, mapeando = false;
     if (opcoes && opcoes.usuarios) {
       rdb.doc('config/emailStatus').onSnapshot((s) => { mem.emailStatus = s.exists ? clone(s.data()) : null; if (mem.pronto) emitir('dados'); }, () => {});
@@ -1187,6 +1190,33 @@ const Store = (() => {
   const ACESSOS = [['etiquetas', 'Produção e etiquetas'], ['produtos', 'Produtos'], ['transf', 'Transferências'], ['nfe', 'Emitir NF-e da transferência'], ['req', 'Requisição'], ['estoque', 'Estoque e inventário'], ['pedidos', 'Pedidos'], ['cotacoes', 'Cotação'], ['relatorio', 'Relatório']];
   function temAcesso(k) { if (ehAdm()) return true; const eu = mem.usuarios.find((u) => u.uid === perfil.uid) || perfil; return !(Array.isArray(eu.semAcesso) ? eu.semAcesso : []).includes(k); }
   const podeCotar = () => temAcesso('cotacoes') && (ehAdm() || lojasPermitidas().some((n) => norm(n) === norm(lojaCotacao())));
+  // ----- Fichas técnicas (da Saipos) -----
+  // cada ficha: { id, nome, sabor, tamanho, itens:[{insId, nome, q}], variacoes:[{par, itens}], produtos:[nomes] }
+  function fichasTecnicas() {
+    if (mem.fichasCache) return mem.fichasCache;
+    const f = mem.fichasSaipos; if (!f || !f.fichas) return (mem.fichasCache = { lista: [], atualizadoEm: null });
+    let fichas = [], insumos = {}, menu = { menu: [], ci: {}, ch: {} };
+    try { fichas = JSON.parse(f.fichas); insumos = JSON.parse(f.insumos || '{}'); menu = JSON.parse(f.menu || '{}'); } catch (e) { return (mem.fichasCache = { lista: [], atualizadoEm: f.atualizadoEm, erro: true }); }
+    const ivProd = {}; (menu.menu || []).forEach(([id, nome, cat, vars]) => (vars || []).forEach((v) => { ivProd[v[0]] = { produto: nome, variacao: v[2] }; }));
+    const aj = mem.fichasAjustes || {};
+    const lista = fichas.map(([id, nome, pares]) => {
+      const perf = {}; // perfil (conjunto insumo:qtd) mais comum = a ficha "padrão"
+      Object.entries(pares || {}).forEach(([par, its]) => { const k = JSON.stringify(Object.entries(its).sort()); (perf[k] = perf[k] || { its, pares: [] }).pares.push(par); });
+      const ord = Object.values(perf).sort((a, b) => b.pares.length - a.pares.length);
+      const base = ord[0] ? ord[0].its : {};
+      const ajF = aj[String(id)] || {};
+      const itens = Object.keys(Object.assign({}, base, ajF)).filter((k) => !(ajF[k] === null)).map((k) => ({ insId: k, nome: insumos[k] || ('insumo ' + k), q: ajF[k] != null ? Number(ajF[k]) : Number(base[k]) || 0, ajustado: ajF[k] != null && Number(ajF[k]) !== Number(base[k]) }));
+      const n = String(nome).trim(), media = /\bMEDIA$|\bMÉDIA$/i.test(n);
+      const prods = Array.from(new Set(Object.keys(pares || {}).map((par) => (ivProd[par.split(':')[0]] || {}).produto).filter(Boolean)));
+      return { id: String(id), nome: n, sabor: n.replace(/\s+M[EÉ]DIA$/i, ''), tamanho: media ? 'Média' : 'Grande', itens, variacoes: ord.slice(1).map((o) => ({ pares: o.pares.length, itens: Object.entries(o.its).map(([k, q]) => ({ nome: insumos[k] || k, q })) })), produtos: prods, pares };
+    }).sort((a, b) => a.sabor.localeCompare(b.sabor, 'pt-BR') || a.tamanho.localeCompare(b.tamanho));
+    return (mem.fichasCache = { lista, atualizadoEm: f.atualizadoEm, origem: f.origem, insumos, menu });
+  }
+  function ajustarFicha(id, itens) {
+    // itens: { insId: qtd | null (tirar) }
+    const aj = Object.assign({}, mem.fichasAjustes || {}); aj[String(id)] = itens; mem.fichasAjustes = aj; mem.fichasCache = null; emitir('dados');
+    return escrever('config/fichasAjustes', aj);
+  }
   const cotacoes = () => Array.from(mem.pedidos.values()).filter((c) => c.tipo === 'cotacao' && podeCotar() && norm(c.loja) === norm(lojaCotacao())).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
   const cotacao = (id) => { const c = mem.pedidos.get(id); return c && c.tipo === 'cotacao' ? c : null; };
   function salvarCotacao(c) { c.tipo = 'cotacao'; c.atualizadoEm = new Date().toISOString(); mem.pedidos.set(c.id, c); const { id, ...corpo } = c; emitir('dados'); return escrever('pedidos/' + id, corpo); }
@@ -1582,7 +1612,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
