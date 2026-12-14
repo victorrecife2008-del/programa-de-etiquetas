@@ -1444,6 +1444,7 @@
       } else {
         h += titulo('Pronto!', 'Os pedidos estão em Pedidos › A receber. Agora mande cada um no WhatsApp.') + cardsPedidosCot(c);
       }
+      if (!fechada && S.ehAdmin) h += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center;margin-top:8px">Apagar esta cotação</button>';
       return h + '</div>';
     }
     const salvar = () => S.salvarCotacao(c);

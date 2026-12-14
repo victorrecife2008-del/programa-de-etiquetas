@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '5bd49cc951'; window.__VERSAO_EM = '2026-12-14T22:55:59Z';
+window.__VERSAO = '7dbf890f1a'; window.__VERSAO_EM = '2026-12-14T23:09:17Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4479,6 +4479,7 @@ const BtPrinter = (() => {
       } else {
         h += titulo('Pronto!', 'Os pedidos estão em Pedidos › A receber. Agora mande cada um no WhatsApp.') + cardsPedidosCot(c);
       }
+      if (!fechada && S.ehAdmin) h += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center;margin-top:8px">Apagar esta cotação</button>';
       return h + '</div>';
     }
     const salvar = () => S.salvarCotacao(c);
