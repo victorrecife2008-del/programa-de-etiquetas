@@ -1182,6 +1182,8 @@ const Store = (() => {
   // link para o fornecedor preencher os preços: documento público só com os itens da cotação (sem estoque nem valores internos)
   // grava direto (sem a fila) para o app saber se o link foi criado de verdade
   function salvarLinkCotacao(token, dados) { if (!rdb || modo !== 'nuvem') return escrever('respostasCotacao/' + token, dados); return rdb.doc('respostasCotacao/' + token).set(clone(dados)); }
+  // fornecedores que se cadastraram sozinhos pelo link único (lista de transmissão)
+  function ouvirLinkGeral(geral, cb) { if (!rdb || modo !== 'nuvem') return () => {}; return rdb.collection('respostasCotacao').where('geral', '==', geral).onSnapshot((q) => cb(q.docs.map((d) => Object.assign({ token: d.id }, clone(d.data())))), () => cb([])); }
   function ouvirLinkCotacao(token, cb) { if (!rdb || modo !== 'nuvem') return () => {}; return rdb.doc('respostasCotacao/' + token).onSnapshot((d) => cb(d.exists ? clone(d.data()) : null), () => cb(null)); }
   function excluirCotacao(id) { mem.pedidos.delete(id); emitir('dados'); return escrever('pedidos/' + id, null); }
   // Número sequencial do pedido de compra (um contador só para todas as lojas, no banco)
@@ -1527,7 +1529,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,

@@ -191,7 +191,21 @@ const FirebaseSync = (() => {
         (d.status !== 'aberta' ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>'
           : '<p style="margin:0;font-size:16px"><b>Qual é a sua empresa?</b></p><div style="display:flex;flex-direction:column;gap:8px">' +
             emp.map((x) => '<button class="btn sec2" type="button" data-tok="' + esc(x.token) + '">' + esc(x.nome) + '</button>').join('') + '</div>' +
-            '<p class="dica" style="margin:0">Sua empresa não está na lista? Fale com a Pizzaria Matuta para receber o link.</p>'));
+            '<form id="f-nova" style="display:flex;flex-direction:column;gap:8px;margin-top:6px"><label class="lbl" for="c-emp">Sua empresa não está na lista? Escreva o nome:</label><input id="c-emp" class="inp" maxlength="60" autocomplete="organization" placeholder="Nome da empresa"><button class="btn" type="submit">Continuar</button><span id="c-err" class="dica" style="margin:0;color:#B3261E"></span></form>'));
+      const fn = document.getElementById('f-nova');
+      if (fn) fn.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const nome = document.getElementById('c-emp').value.trim().replace(/\s+/g, ' ');
+        if (nome.length < 2) { document.getElementById('c-err').textContent = 'Escreva o nome da empresa.'; return; }
+        const igual = emp.find((x) => x.nome.toLowerCase() === nome.toLowerCase());
+        if (igual) { location.hash = '#/responder/' + igual.token; location.reload(); return; }
+        const tok = Array.from(crypto.getRandomValues(new Uint8Array(20))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('');
+        const bt = fn.querySelector('button'); bt.disabled = true; bt.textContent = 'Abrindo…';
+        try {
+          await db.doc('respostasCotacao/' + tok).set({ geral: token, autoCadastro: true, loja: d.loja || '', cotacaoId: d.cotacaoId || '', fornecedor: nome, itens: d.itens || [], precos: {}, marcas: {}, prazo: '', obs: '', nomeContato: '', respondidoEm: '', status: 'aberta', criadoEm: new Date().toISOString() });
+          location.hash = '#/responder/' + tok; location.reload();
+        } catch (er) { bt.disabled = false; bt.textContent = 'Continuar'; document.getElementById('c-err').textContent = 'Não foi possível agora. Tente de novo ou fale com a Pizzaria Matuta.'; }
+      });
       document.querySelectorAll('[data-tok]').forEach((bt) => bt.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); location.hash = '#/responder/' + bt.dataset.tok; location.reload(); }));
       return;
     }
