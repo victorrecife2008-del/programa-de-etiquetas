@@ -1168,8 +1168,9 @@
       '<button class="btn" data-a="cotNova">' + I.mais + 'Nova cotação · ' + esc(loja) + '</button>';
     if (!cs.length) html += '<div class="vazio">Nenhuma cotação ainda.</div>';
     cs.forEach((c) => {
-      const tot = c.itens.filter((i) => i.qtd > 0).length;
-      html += '<a class="card linha" href="#/cotacao/' + c.id + '" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Semana de ' + S.fmtData(S.deKey(c.dia)) + ' · ' + esc(c.loja) + '</span><span class="t2">' + plural(tot, 'item', 'itens') + ' · ' + plural((c.fornecedores || []).length, 'fornecedor', 'fornecedores') + (c.por ? ' · ' + esc(c.por) : '') + '</span></span>' +
+      const its = c.itens.filter((i) => i.qtd > 0), tot = its.length;
+      const porCat = CATS_COT.map((t) => [t, its.filter((i) => catCot(c, i) === t).length]).filter((x) => x[1]);
+      html += '<a class="card linha" href="#/cotacao/' + c.id + '" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">' + (porCat.length ? esc(porCat.map((x) => x[0]).join(' · ')) + ' · ' : '') + 'semana de ' + S.fmtData(S.deKey(c.dia)) + '</span><span class="t2">' + (porCat.length > 1 ? esc(porCat.map((x) => x[0] + ' ' + x[1]).join(' · ')) : plural(tot, 'item', 'itens')) + ' · ' + plural((c.fornecedores || []).length, 'fornecedor', 'fornecedores') + (c.por ? ' · ' + esc(c.por) : '') + '</span></span>' +
         '<span class="pill" style="background:' + (c.status === 'fechada' ? '#E2F3E5;color:#1E6B2F' : '#FDECC8;color:#7A4B00') + '">' + (c.status === 'fechada' ? 'Pedidos gerados' : 'Em cotação') + '</span></a>';
     });
     html += '</div>';
@@ -1253,7 +1254,7 @@
     const emitidoCot = (i) => { const id = (c.emitidos || {})[i.chave]; const p = id && S.pedido(id); return p || null; };
     const itensQ = c.itens.filter((i) => i.qtd > 0).sort(ordCat(c));
     let html = '<header class="hdr sub"><a class="voltar" href="#/cotacoes" aria-label="Voltar">' + I.voltar + '</a><h1>Cotação</h1></header><div class="sec">' +
-      '<div class="card linha"><span class="tx"><span class="t1">' + esc(c.loja) + ' · semana de ' + S.fmtData(S.deKey(c.dia)) + '</span><span class="t2">' + plural(itensQ.length, 'item para pedir', 'itens para pedir') + (c.por ? ' · ' + esc(c.por) : '') + (fechada ? ' · <b style="color:var(--green)">pedidos gerados</b>' : '') + '</span></span></div>';
+      '<div class="card linha"><span class="tx"><span class="t1">' + esc(CATS_COT.filter((t) => itensQ.some((i) => catCot(c, i) === t)).concat([c.loja]).join(' · ')) + ' · semana de ' + S.fmtData(S.deKey(c.dia)) + '</span><span class="t2">' + plural(itensQ.length, 'item para pedir', 'itens para pedir') + (c.por ? ' · ' + esc(c.por) : '') + (fechada ? ' · <b style="color:var(--green)">pedidos gerados</b>' : '') + '</span></span></div>';
     // 1. itens
     html += '<div class="sec-t" style="padding:6px 0 0"><h2>1. Itens</h2></div>';
     if (!c.itens.length) html += '<div class="vazio">Adicione os produtos ou use "Sugerir pelo estoque".</div>';
