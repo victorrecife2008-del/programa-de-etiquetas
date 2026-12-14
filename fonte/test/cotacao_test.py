@@ -52,7 +52,7 @@ async def main():
         # link para o fornecedor preencher
         await pg.click('[data-a=cotAddF]'); await pg.fill('#cf-nome', 'Mix Mateus'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(300)
         # escolher a unidade: kg, un ou cx
-        check(await pg.eval_on_selector('[data-cu="0"]', 'e => [...e.options].map(o => o.value).slice(0,3).join()') == 'kg,un,cx', 'tem kg, un e cx')
+        check(await pg.eval_on_selector('[data-cu="0"]', 'e => [...e.options].map(o => o.value).slice(0,4).join()') == 'un,cx,balde,kg', 'tem un, cx, balde e kg')
         await pg.select_option('[data-cu="0"]', 'cx'); await pg.wait_for_timeout(300)
         check(await pg.evaluate("Store.cotacoes()[0].itens[0].unidade") == 'cx', 'item passa a ser em caixa')
         await pg.select_option('[data-cu="0"]', 'un'); await pg.wait_for_timeout(300)
