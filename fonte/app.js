@@ -1219,7 +1219,7 @@
     });
     html += '</div>';
     return { html, aba: 'cotacoes', acoes: {
-      cotNova: () => { const c = S.novaCotacao(loja); ir('#/cotacao/' + c.id); }
+      cotNova: () => { const c = S.novaCotacao(loja); c.modo = 'simples'; sugerirItensCot(c); S.salvarCotacao(c); ir('#/cotacao/' + c.id); }
     } };
   }
   // pedidos gerados da cotação: cada um com o PDF no modelo da planilha para mandar ao fornecedor; vão para Pedidos › A receber (conferência na entrega)
@@ -1235,8 +1235,9 @@
   const textoLink = (f, url) => '*Cotação · Pizzaria Matuta*\nOlá, ' + f.nome + '! Por favor, preencha os preços pelo link abaixo (não precisa de cadastro):\n' + url;
   function abrirWhatsTexto(txt) {
     const u = 'https://wa.me/?text=' + encodeURIComponent(txt);
-    const w = window.open(u, '_blank', 'noopener');
-    if (!w) { try { location.href = u; } catch (e) { /* nada */ } }
+    // com 'noopener' o navegador sempre devolve null: abre sem e corta o vínculo depois (senão o app saía da tela)
+    const w = window.open(u, '_blank');
+    if (w) { try { w.opener = null; } catch (e) { /* nada */ } } else { try { location.href = u; } catch (e) { /* nada */ } }
   }
   const nomeF = (i) => i.nomeCot || i.nome; // nome que o fornecedor vê (o produto continua o mesmo)
   const R2c = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
@@ -1257,6 +1258,20 @@
   }
   const ordCat = (c) => (a, b) => CATS_COT.indexOf(catCot(c, a)) - CATS_COT.indexOf(catCot(c, b));
   const cabCat = (t) => '<div class="sec-t" style="padding:4px 0 0"><h2 style="font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--green)">' + esc(t) + '</h2></div>';
+  // sugere os itens que faltam (uso de 7 dias + mínimo − estoque); devolve quantos entraram
+  function sugerirItensCot(c) {
+    const doc = S.estoqueRel(c.loja); if (!doc) return -1;
+    let n = 0;
+    S.produtos().forEach((p) => {
+      const it = itemEstoqueDo(p.nome, doc); if (!it || it.controla === false) return;
+      const venda = Number(it.vendaDia) || 0, min = Number(it.minimo) || 0, atual = Number(it.atual) || 0;
+      const precisa = Math.ceil(Math.max(0, venda * 7 + min - atual));
+      if (!(precisa > 0)) return;
+      const ex = c.itens.find((i) => i.produtoId === p.id);
+      if (ex) { if (!ex.qtd) { ex.qtd = precisa; n++; } } else { c.itens.push({ chave: uidCot(), produtoId: p.id, nome: p.nome, unidade: String(it.unidade || unidadeDoProduto(p)).toLowerCase(), qtd: precisa }); n++; }
+    });
+    return n;
+  }
   // mais barato por item entre os fornecedores com preço
   function melhoresCot(c) {
     const out = {};
@@ -1372,12 +1387,99 @@
       if ((c.pedidos || []).length) html += cardsPedidosCot(c);
     }
     if (!fechada && S.ehAdmin) html += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center">Apagar esta cotação</button>';
+    if (c.modo === 'completo') html += '<button class="btn sec2 peq" data-a="cotModo" data-v="simples">Voltar ao modo simples</button>';
     html += '</div>';
+    if (c.modo === 'simples') html = telaSimplesCot();
+    function telaSimplesCot() {
+      const respond = forns.filter((f) => f.respondidoEm || itensQ.some((i) => preco(f, i) > 0));
+      const passo = fechada ? 4 : (ui.cotPasso || {})[c.id] || (respond.length ? 3 : c.linkGeral ? 2 : 1);
+      const barra = '<div style="display:flex;gap:6px">' + ['O que comprar', 'Mandar', 'Fechar'].map((t, k) => '<div style="flex:1;text-align:center;font-size:12px;' + (passo === k + 1 ? 'font-weight:700' : 'color:var(--quiet)') + '"><i style="display:block;height:6px;border-radius:6px;margin-bottom:4px;background:' + (passo >= k + 1 ? 'var(--green)' : 'var(--line)') + '"></i>' + (k + 1) + '. ' + t + '</div>').join('') + '</div>';
+      const titulo = (t, sub) => '<h2 style="margin:4px 0 0;font-size:21px">' + t + '</h2>' + (sub ? '<p class="dica" style="margin:0">' + sub + '</p>' : '');
+      const mais = (txt) => '<details class="card" style="padding:10px 14px;border:1px dashed var(--line);box-shadow:none"><summary style="font-weight:700;cursor:pointer">Mais opções</summary><p class="dica">' + txt + '</p><button class="btn sec2 peq" data-a="cotModo" data-v="completo">Abrir a tela completa</button></details>';
+      let h = '<header class="hdr sub"><a class="voltar" href="#/cotacoes" aria-label="Voltar">' + I.voltar + '</a><h1>Cotação · ' + esc(c.loja) + '</h1></header><div class="sec">' + barra;
+      if (passo === 1) {
+        h += titulo('O que vamos comprar?', 'Já marquei o que está faltando em ' + esc(c.loja) + '. Desmarque o que não quer ou mude a quantidade.');
+        if (!c.itens.length) h += '<div class="vazio">Nada para sugerir pelo estoque. Toque em "Adicionar item".</div>';
+        let cat = null;
+        c.itens.slice().sort(ordCat(c)).forEach((i) => {
+          const ct = catCot(c, i); if (ct !== cat) { cat = ct; h += cabCat(ct); }
+          const on = i.qtd > 0, e = estoqueDoItemCot(c, i), un = String(i.unidade || (e && e.unidade) || 'un').toLowerCase(), k = c.itens.indexOf(i);
+          h += '<div class="card" style="padding:10px 10px 10px 12px;display:flex;gap:10px;align-items:center' + (on ? '' : ';opacity:.5') + '">' +
+            '<button type="button" data-a="cotSimTog" data-k="' + esc(i.chave) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Tirar ' : 'Pôr ') + esc(nomeF(i)) + '" style="width:30px;height:30px;flex:none;border-radius:8px;border:2px solid var(--green);background:' + (on ? 'var(--green);color:#fff' : '#fff') + ';font-weight:800">' + (on ? '✓' : '') + '</button>' +
+            '<span style="flex:1;min-width:0"><b>' + esc(nomeF(i)) + '</b><span class="dica" style="display:block;margin:0">' + (e ? 'tem ' + S.fmtNum(e.atual) + (e.minimo ? ' · mínimo ' + S.fmtNum(e.minimo) : '') : 'sem estoque no app') + '</span></span>' +
+            (on ? '<span style="display:flex;align-items:center;gap:4px;flex:none"><button type="button" class="btn sec2 peq" data-a="cotSimMais" data-k="' + esc(i.chave) + '" data-d="-1" aria-label="Menos" style="width:38px;min-height:38px;padding:0;font-size:20px">−</button>' +
+              '<label style="display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--quiet)"><input class="inp" data-cq="' + k + '" inputmode="decimal" value="' + String(i.qtd).replace('.', ',') + '" aria-label="Quantidade de ' + esc(nomeF(i)) + '" style="width:58px;height:38px;text-align:center;font-weight:800;font-size:16px;padding:0">' + esc(un) + '</label>' +
+              '<button type="button" class="btn sec2 peq" data-a="cotSimMais" data-k="' + esc(i.chave) + '" data-d="1" aria-label="Mais" style="width:38px;min-height:38px;padding:0;font-size:20px">+</button></span>' : '') + '</div>';
+        });
+        h += '<button class="btn sec2 peq" data-a="cotAdd">' + I.mais + 'Adicionar item</button>';
+        h += mais('Trocar a unidade (kg, un, cx), mudar o nome que o fornecedor vê, a categoria, adicionar fornecedor ou digitar preços.');
+        h += '<button class="btn" data-a="cotSimPasso" data-v="2"' + (itensQ.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">Continuar com ' + plural(itensQ.length, 'item', 'itens') + ' →</button>';
+      } else if (passo === 2) {
+        h += titulo('Mandar para os fornecedores', c.linkGeral ? 'Os preços aparecem aqui sozinhos. Pode sair do app e voltar depois.' : 'Um link só para todos. Cada fornecedor coloca o nome da empresa, os preços, a marca, o prazo e a entrega.');
+        if (!c.linkGeral) h += '<div class="card" style="padding:12px 14px"><p class="dica" style="margin:0"><b>Mensagem que vai no WhatsApp:</b><br>Olá, parceiro! Você está participando da cotação da Pizzaria Matuta. Favor ver o menor preço para os itens descritos no link.</p></div>' +
+          '<button class="btn wpp" data-a="cotSimZap" style="min-height:56px;font-size:17px">' + I.wpp + 'Mandar no WhatsApp</button><p class="dica" style="margin:0;text-align:center">Escolha a lista de transmissão dos fornecedores e envie.</p>';
+        else {
+          h += '<div class="card" style="padding:12px 14px"><div style="display:flex;justify-content:space-between;font-weight:800;font-size:17px"><span>Responderam</span><span>' + respond.length + '</span></div></div>';
+          if (!forns.length) h += '<div class="vazio">Ninguém respondeu ainda.</div>';
+          forns.forEach((f) => { const ok = respond.includes(f); h += '<div class="card linha" style="padding:10px 14px"><span style="width:12px;height:12px;border-radius:50%;flex:none;background:' + (ok ? 'var(--green)' : 'var(--line)') + '"></span><span class="tx" style="margin-left:10px"><span class="t1">' + esc(f.nome) + '</span></span><span class="dica" style="margin:0">' + (ok ? 'respondeu' : 'esperando…') + '</span></div>'; });
+          h += '<button class="btn" data-a="cotSimPasso" data-v="3"' + (respond.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">Ver os preços (' + plural(respond.length, 'resposta', 'respostas') + ') →</button><button class="lnk" data-a="cotSimZap">Mandar o link de novo</button>';
+        }
+        h += '<button class="lnk" data-a="cotSimPasso" data-v="1">← voltar para a lista</button>';
+      } else if (passo === 3) {
+        h += titulo('Fechar a compra', 'Em verde, o mais barato de cada item. Já está escolhido: é só conferir.');
+        const { grupos, semPreco } = gruposPedidosCot();
+        let cat = null;
+        itensQ.filter((i) => !emitidoCot(i)).forEach((i) => {
+          const ct = catCot(c, i); if (ct !== cat) { cat = ct; h += cabCat(ct); }
+          const ps = forns.filter((f) => preco(f, i) > 0).sort((a, b) => preco(a, i) - preco(b, i)), e = esc0(i);
+          h += '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:4px"><b>' + esc(nomeF(i)) + ' <span class="dica">· ' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></b>' +
+            (ps.length ? ps.slice(0, 3).map((f, k) => '<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:4px 8px;border-radius:8px' + (f.nome === e ? ';background:#E2F3E5;color:#1E6B2F;font-weight:800' : '') + '"><span>' + esc(f.nome) + ((f.marcas || {})[i.chave] ? ' · ' + esc(f.marcas[i.chave]) : '') + (k === 0 ? ' <span class="pill" style="background:var(--green);color:#fff">mais barato</span>' : '') + '</span><span>' + R2c(preco(f, i)) + '</span></div>').join('') : '<span class="dica" style="color:#B3261E">Ninguém cotou: fica de fora</span>') + '</div>';
+        });
+        const nomesG = Object.keys(grupos), soma = (n) => grupos[n].reduce((a, x) => a + x.qtd * x.preco, 0);
+        h += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><b>Vai virar ' + plural(nomesG.length, 'pedido', 'pedidos') + '</b>' + nomesG.map((n) => { const f = forns.find((x) => x.nome === n) || {}; return '<div style="display:flex;justify-content:space-between;font-size:14px"><span>' + esc(n) + ' · ' + plural(grupos[n].length, 'item', 'itens') + (f.entrega ? ' · entrega ' + S.fmtData(S.deKey(f.entrega)) : '') + '</span><span style="white-space:nowrap">' + R2c(soma(n)) + '</span></div>'; }).join('') +
+          '<div style="display:flex;justify-content:space-between;font-weight:800;font-size:17px;border-top:1px solid var(--line);padding-top:6px;margin-top:4px"><span>Total</span><span>' + R2c(nomesG.reduce((a, n) => a + soma(n), 0)) + '</span></div>' + (semPreco.length ? '<span class="dica" style="margin:0">Sem preço (fica de fora): ' + esc(semPreco.map((i) => nomeF(i)).join(', ')) + '</span>' : '') + '</div>';
+        h += mais('Trocar o fornecedor de um item, editar quantidade ou preço, tirar um item ou mudar a data de entrega.');
+        h += '<button class="btn" data-a="cotSimFechar"' + (nomesG.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">✓ Fazer ' + (nomesG.length === 1 ? 'o pedido' : 'os ' + nomesG.length + ' pedidos') + '</button><button class="lnk" data-a="cotSimPasso" data-v="2">← esperar mais respostas</button>';
+      } else {
+        h += titulo('Pronto!', 'Os pedidos estão em Pedidos › A receber. Agora mande cada um no WhatsApp.') + cardsPedidosCot(c);
+      }
+      return h + '</div>';
+    }
     const salvar = () => S.salvarCotacao(c);
     const linhaPdf = () => [].concat(...itensQ.map((i, k) => (k === 0 || catCot(c, itensQ[k - 1]) !== catCot(c, i) ? [['— ' + catCot(c, i).toUpperCase() + ' —', '', '']] : []).concat([[nomeF(i), String(i.unidade || 'un').toLowerCase(), S.fmtNum(i.qtd)]])));
     function fecharLinksCot() {
       if (c.linkGeral) S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'fechada', criadoEm: '', empresas: [] }).catch(() => {});
       forns.forEach((x) => toksF(x).forEach((tk) => { S.salvarLinkCotacao(tk, { loja: c.loja, fornecedor: x.nome, cotacaoId: c.id, status: 'fechada', criadoEm: x.linkEm || '', itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd, cat: catCot(c, i) })), precos: x.respPrecos || {}, marcas: x.marcas || {}, entrega: x.entrega || '', prazo: x.prazo || '', obs: x.obsForn || '', nomeContato: x.nomeContato || '', respondidoEm: x.respondidoEm || '' }).catch(() => {}); }));
+    }
+    // link único (lista de transmissão): devolve o texto da mensagem, ou '' se não deu
+    const novoTokenCot = () => Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
+    const textoLinkGeral = () => '*Cotação · Pizzaria Matuta*\nOlá, parceiro! Você está participando da cotação da Pizzaria Matuta. Favor ver o menor preço para os itens descritos no link.\n' + URL_APP + '#/responder/' + c.linkGeral;
+    async function criarLinkGeral() {
+      if (!c.linkGeral) c.linkGeral = novoTokenCot();
+      try { await S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'aberta', criadoEm: new Date().toISOString(), empresas: [], itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd, cat: catCot(c, i) })) }); }
+      catch (e) { return ''; }
+      salvar(); ouvirLinksCot(c);
+      return textoLinkGeral();
+    }
+    // itens de cada fornecedor (o escolhido ou o mais barato), sem os já emitidos
+    function gruposPedidosCot() {
+      const grupos = {}, usados = new Set();
+      forns.forEach((f) => { const r = rascF(f); r.cand.filter((i) => r.marc.has(i.chave) && !usados.has(i.chave) && r.q[i.chave] > 0).forEach((i) => { usados.add(i.chave); const mca = (f.marcas || {})[i.chave]; (grupos[f.nome] = grupos[f.nome] || []).push({ chave: i.chave, produtoId: i.produtoId || '', nome: nomeF(i) + (mca ? ' · ' + mca : ''), marca: mca || '', produtoNome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: r.q[i.chave], preco: r.pr[i.chave] || 0 }); }); });
+      return { grupos, semPreco: itensQ.filter((i) => !usados.has(i.chave) && !emitidoCot(i)) };
+    }
+    async function gerarPedidosCot(diaPadrao) {
+      const { grupos } = gruposPedidosCot(), nomes = Object.keys(grupos); if (!nomes.length) return 0;
+      const ids = [];
+      for (const n of nomes) {
+        const f = forns.find((x) => x.nome === n) || {}, itens = grupos[n];
+        const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia: f.entrega || diaPadrao, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
+        p.seq = await S.proximoNumeroPedido();
+        S.salvarPedido(p); ids.push(p.id);
+        c.emitidos = Object.assign({}, c.emitidos || {}); itens.forEach((i) => { c.emitidos[i.chave] = p.id; }); delete f.ajuste;
+      }
+      c.status = 'fechada'; c.pedidos = (c.pedidos || []).concat(ids); c.fechadaEm = new Date().toISOString(); salvar();
+      fecharLinksCot();
+      return ids.length;
     }
     async function criarLinkForn(f, semAviso) {
       if (!f.token) f.token = Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
@@ -1399,16 +1501,7 @@
         if (c.itens.some((i) => i.produtoId === x.id)) { toast(x.nome + ' já está na lista.'); return; }
         c.itens.push({ chave: uidCot(), produtoId: x.id, nome: x.nome, unidade: unidadeDoProduto(x), qtd: 0 }); salvar(); atualizar(); }),
       cotSugerir: () => {
-        const doc = S.estoqueRel(c.loja); if (!doc) { toast(c.loja + ' não tem estoque no sistema.'); return; }
-        let n = 0;
-        S.produtos().forEach((p) => {
-          const it = itemEstoqueDo(p.nome, doc); if (!it || it.controla === false) return;
-          const venda = Number(it.vendaDia) || 0, min = Number(it.minimo) || 0, atual = Number(it.atual) || 0;
-          const precisa = Math.ceil(Math.max(0, venda * 7 + min - atual));
-          if (!(precisa > 0)) return;
-          const ex = c.itens.find((i) => i.produtoId === p.id);
-          if (ex) { if (!ex.qtd) { ex.qtd = precisa; n++; } } else { c.itens.push({ chave: uidCot(), produtoId: p.id, nome: p.nome, unidade: String(it.unidade || unidadeDoProduto(p)).toLowerCase(), qtd: precisa }); n++; }
-        });
+        const n = sugerirItensCot(c); if (n < 0) { toast(c.loja + ' não tem estoque no sistema.'); return; }
         salvar(); atualizar(); toast(n ? plural(n, 'item sugerido', 'itens sugeridos') + ' (uso de 7 dias + mínimo − estoque). Ajuste as quantidades.' : 'Nada para sugerir: o estoque cobre a semana.');
       },
       cotTirar: (b) => { c.itens.splice(Number(b.dataset.i), 1); salvar(); atualizar(); },
@@ -1446,14 +1539,32 @@
           copiar: async () => { try { await navigator.clipboard.writeText(textoLink(f, url)); toast('Mensagem com o link copiada. Cole no WhatsApp do fornecedor.'); } catch (e) { toast('Selecione o link e copie.'); } },
           nao: fecharModal });
       },
+      cotSimZap: async (b) => {
+        if (!itensQ.length) { toast('Marque pelo menos um item.'); return; }
+        // abre o WhatsApp na hora do toque (depois de esperar a internet o celular bloqueia a janela) e grava o link em seguida
+        const tokenNovo = !c.linkGeral; if (tokenNovo) c.linkGeral = novoTokenCot();
+        abrirWhatsTexto(textoLinkGeral());
+        b.disabled = true;
+        const txt = await criarLinkGeral(); if (!txt) { if (tokenNovo) delete c.linkGeral; b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet e mande de novo.'); return; }
+        c.enviadoEm = c.enviadoEm || new Date().toISOString(); salvar(); atualizar();
+      },
+      cotSimPasso: (b) => { ui.cotPasso = Object.assign({}, ui.cotPasso, { [c.id]: Number(b.dataset.v) }); atualizar(); window.scrollTo(0, 0); },
+      cotModo: (b) => { c.modo = b.dataset.v; salvar(); atualizar(); window.scrollTo(0, 0); },
+      cotSimTog: (b) => { const i = c.itens.find((x) => x.chave === b.dataset.k); if (!i) return; if (i.qtd > 0) { i.qtdAnt = i.qtd; i.qtd = 0; } else i.qtd = i.qtdAnt || 1; salvar(); atualizar(); },
+      cotSimMais: (b) => { const i = c.itens.find((x) => x.chave === b.dataset.k); if (!i) return; i.qtd = Math.max(0, Math.round(((Number(i.qtd) || 0) + Number(b.dataset.d)) * 1000) / 1000); if (i.qtd <= 0) { i.qtdAnt = 1; i.qtd = 0; } salvar(); atualizar(); },
+      cotSimFechar: async (b) => {
+        b.disabled = true; b.textContent = 'Gerando os pedidos…';
+        const n = await gerarPedidosCot(S.diaKey(S.addDias(new Date(), 1)));
+        if (!n) { b.disabled = false; atualizar(); toast('Nenhum item tem preço ainda.'); return; }
+        toast(plural(n, 'pedido gerado', 'pedidos gerados') + '. Agora mande cada um no WhatsApp.'); atualizar(); window.scrollTo(0, 0);
+      },
       cotLinkGeral: async (b) => {
         if (!itensQ.length) { toast('Coloque a quantidade dos itens antes de mandar o link.'); return; }
         b.disabled = true; b.textContent = 'Criando o link…';
-        if (!c.linkGeral) c.linkGeral = Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
-        try { await S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'aberta', criadoEm: new Date().toISOString(), empresas: [], itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd, cat: catCot(c, i) })) }); }
-        catch (e) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; }
-        salvar(); ouvirLinksCot(c); atualizar();
-        const url = URL_APP + '#/responder/' + c.linkGeral, txt = '*Cotação · Pizzaria Matuta*\nOlá, parceiro! Você está participando da cotação da Pizzaria Matuta. Favor ver o menor preço para os itens descritos no link.\n' + url;
+        const txt = await criarLinkGeral();
+        if (!txt) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; }
+        salvar(); atualizar();
+        const url = URL_APP + '#/responder/' + c.linkGeral;
         modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, escreve o nome da empresa dele (sem ver os outros) e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
           '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Abrir o WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar a mensagem</button><p class="dica" style="margin:0">Quem responder entra sozinho na cotação. Se o nome for igual ao de um fornecedor que você já colocou, os preços vão para ele.</p><button class="lnk" data-m="nao">Fechar</button>', {
           wpp: () => { fecharModal(); abrirWhatsTexto(txt); },
@@ -1571,10 +1682,7 @@
         modal(corpo(), acoesM);
       },
       cotGerar: () => {
-        const grupos = {};
-        const usados = new Set();
-        forns.forEach((f) => { const r = rascF(f); r.cand.filter((i) => r.marc.has(i.chave) && !usados.has(i.chave) && r.q[i.chave] > 0).forEach((i) => { usados.add(i.chave); const mca = (f.marcas || {})[i.chave]; (grupos[f.nome] = grupos[f.nome] || []).push({ chave: i.chave, produtoId: i.produtoId || '', nome: nomeF(i) + (mca ? ' · ' + mca : ''), marca: mca || '', produtoNome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: r.q[i.chave], preco: r.pr[i.chave] || 0 }); }); });
-        const semPreco = itensQ.filter((i) => !usados.has(i.chave) && !emitidoCot(i)).map((i) => nomeF(i));
+        const g0 = gruposPedidosCot(), grupos = g0.grupos, semPreco = g0.semPreco.map((i) => nomeF(i));
         const nomes = Object.keys(grupos); if (!nomes.length) { toast('Coloque os preços e escolha os fornecedores.'); return; }
         const amanha = S.diaKey(S.addDias(new Date(), 1));
         modal('<h3>Gerar ' + plural(nomes.length, 'pedido', 'pedidos') + '?</h3><p>' + nomes.map((n) => '<b>' + esc(n) + '</b>: ' + plural(grupos[n].length, 'item', 'itens') + ' · ' + R2c(grupos[n].reduce((a, i) => a + i.qtd * i.preco, 0))).join('<br>') + '</p>' +
@@ -1583,17 +1691,8 @@
           nao: fecharModal,
           sim: async (b, m) => {
             const dia = $('#cg-dia', m).value || amanha; b.disabled = true; b.textContent = 'Gerando…';
-            const ids = [];
-            for (const n of nomes) {
-              const f = forns.find((x) => x.nome === n) || {}, itens = grupos[n];
-              const p = { id: uidCot(), fornecedor: n, loja: c.loja, dia: f.entrega || dia, criadoEm: new Date().toISOString(), criadoPor: S.perfil ? S.perfil.nome : '', status: 'aguardando', obs: 'Gerado da cotação', prazo: f.prazo || '', itens, valor: Math.round(itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100, anexos: [], cotacao: c.id };
-              p.seq = await S.proximoNumeroPedido();
-              S.salvarPedido(p); ids.push(p.id);
-              c.emitidos = Object.assign({}, c.emitidos || {}); itens.forEach((i) => { c.emitidos[i.chave] = p.id; }); delete f.ajuste;
-            }
-            c.status = 'fechada'; c.pedidos = (c.pedidos || []).concat(ids); c.fechadaEm = new Date().toISOString(); salvar(); fecharModal();
-            fecharLinksCot();
-            toast(plural(ids.length, 'pedido gerado', 'pedidos gerados') + '. Agora mande cada um ao fornecedor.'); atualizar();
+            const n = await gerarPedidosCot(dia); fecharModal();
+            toast(plural(n, 'pedido gerado', 'pedidos gerados') + '. Agora mande cada um ao fornecedor.'); atualizar();
           }
         });
       }

@@ -28,7 +28,7 @@ async def main():
         await pg.wait_for_timeout(300)
         await pg.click('.nav a:has-text("Cotação")'); await pg.wait_for_timeout(300)
         check('Cotação' in await pg.inner_text('h1') and not await pg.query_selector('[data-a=pedAba]'), 'cotação tem aba própria no menu')
-        await pg.click('[data-a=cotNova]'); await pg.wait_for_selector('text=1. Itens')
+        await pg.click('[data-a=cotNova]'); await pg.wait_for_selector('text=O que vamos comprar?'); await pg.locator('summary:has-text("Mais opções")').click(); await pg.click('[data-a=cotModo][data-v=completo]'); await pg.wait_for_selector('text=1. Itens')
         await pg.click('[data-a=cotAdd]'); await pg.fill('#m-busca', pr[0]['nome'][:5]); await pg.wait_for_timeout(200)
         await pg.click(f'.modal [data-m=pick][data-id="{pr[0]["id"]}"]'); await pg.wait_for_timeout(300)
         t = await pg.inner_text('body')
@@ -178,7 +178,7 @@ async def main():
         check(it['nome'] == 'Arroz Camil tipo 1 5kg' and it['produtoNome'] == pr[0]['nome'] and it['produtoId'], f'troca o nome no pedido e mantém o produto: {it["nome"]}')
         # nova cotação: adicionar todos os fornecedores de uma vez
         await pg.evaluate("(() => { const a = document.createElement('a'); a.href = '#/cotacoes'; document.body.appendChild(a); a.click(); a.remove(); })()"); await pg.wait_for_timeout(300)
-        await pg.click('[data-a=cotNova]'); await pg.wait_for_selector('text=1. Itens')
+        await pg.click('[data-a=cotNova]'); await pg.wait_for_selector('text=O que vamos comprar?'); await pg.locator('summary:has-text("Mais opções")').click(); await pg.click('[data-a=cotModo][data-v=completo]'); await pg.wait_for_selector('text=1. Itens')
         await pg.click('[data-a=cotAddF]'); await pg.wait_for_timeout(200)
         await pg.screenshot(path='test/shots/cotacao-todos.png')
         await pg.click('.modal [data-m=todos]'); await pg.wait_for_timeout(300)
