@@ -2,7 +2,8 @@
  * TESTE da API de Dados da Saipos — só lê, não grava nada no app.
  *
  * 1) Em Configurações do projeto › Propriedades do script, crie:
- *      SAIPOS_TOKEN = o token da aba "API DE DADOS" da Saipos
+ *      SAIPOS_TOKEN_TESTE = o token da aba "API DE DADOS" da Saipos
+ *    (nome de TESTE de propósito: com SAIPOS_TOKEN o robô começaria a sincronizar sozinho de hora em hora)
  * 2) Selecione a função testarApiSaipos e clique em Executar.
  * 3) Copie o "Registro de execução" e mande no chat.
  *
@@ -13,8 +14,8 @@ const SAIPOS_DATA = 'https://data.saipos.io/v1';
 const CAMPOS_PESSOAIS = /cpf|cnpj|phone|fone|email|name_customer|customer|cliente|address|endereco|street|document/i;
 
 function saiposGet_(caminho, params, modoAuth) {
-  const token = String(PropertiesService.getScriptProperties().getProperty('SAIPOS_TOKEN') || '').trim();
-  if (!token) throw new Error('Falta a propriedade SAIPOS_TOKEN (Configurações do projeto › Propriedades do script).');
+  const token = String(PropertiesService.getScriptProperties().getProperty('SAIPOS_TOKEN_TESTE') || '').trim();
+  if (!token) throw new Error('Falta a propriedade SAIPOS_TOKEN_TESTE (Configurações do projeto › Propriedades do script).');
   const qs = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
   const headers = modoAuth === 'bearer' ? { Authorization: 'Bearer ' + token } : { Authorization: token };
   const r = UrlFetchApp.fetch(SAIPOS_DATA + caminho + '?' + qs, { method: 'get', headers: headers, muteHttpExceptions: true });
