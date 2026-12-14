@@ -1232,6 +1232,35 @@ const Store = (() => {
     }).sort((a, b) => a.sabor.localeCompare(b.sabor, 'pt-BR') || a.tamanho.localeCompare(b.tamanho));
     return (mem.fichasCache = { lista, atualizadoEm: f.atualizadoEm, origem: f.origem, insumos, menu });
   }
+  // TESTE: resumo das vendas do dia puxado pela API da Saipos (o robô grava em config/testeVendasApi); só leitura
+  async function testeVendasApi() {
+    if (!rdb || modo !== 'nuvem') return mem.testeVendas || null;
+    try { const x = await rdb.doc('config/testeVendasApi').get(); return x.exists ? x.data() : null; } catch (e) { return null; }
+  }
+  // aplica as fichas técnicas nas vendas (por nome do produto + sabor escolhido) e diz o que baixaria de cada item, por loja. Não mexe no estoque.
+  function consumoPelasVendas(T) {
+    const F = fichasTecnicas(), N = (t) => norm(t).replace(/\s+/g, ' ').trim(), N2 = (t) => norm(t).replace(/[^a-z0-9]/g, '');
+    const ivN = {}; ((F.menu || {}).menu || []).forEach(([id, nome, cat, vars]) => (vars || []).forEach((v) => { ivN[v[0]] = nome; }));
+    const ci = (F.menu || {}).ci || {}, mapa = {};
+    F.lista.forEach((f) => Object.keys(f.pares || {}).forEach((p) => { const [iv, ch] = p.split(':'); const k = N(ivN[iv] || '#' + iv) + '|' + (ch === 'null' ? '' : N(ci[ch] || '#' + ch)); if (!mapa[k]) mapa[k] = f; }));
+    let L = {}, C = {}, V = {}; try { L = JSON.parse(T.linhas || '{}'); C = JSON.parse(T.cancelados || '{}'); V = JSON.parse(T.vendas || '{}'); } catch (e) { /* nada */ }
+    const out = {};
+    Object.keys(L).forEach((loja) => {
+      const doc = estoqueRel(loja), itensEst = (doc && doc.itens) || [];
+      const r = { vendas: V[loja] || 0, cancelados: C[loja] || 0, itens: {}, semFicha: {}, pizzas: 0 };
+      const somar = (nome, q) => { r.itens[nome] = Math.round(((r.itens[nome] || 0) + q) * 1000) / 1000; };
+      Object.entries(L[loja]).forEach(([k, q]) => {
+        const [prod, esc] = k.split('||'), chs = esc ? esc.split('##') : [];
+        let usou = false;
+        chs.forEach((c) => { const f = mapa[N(prod) + '|' + N(c)]; if (f) { usou = true; r.pizzas += q; f.itens.forEach((i) => somar(i.nome, i.q * q)); } });
+        if (!usou && mapa[N(prod) + '|']) { usou = true; r.pizzas += q; mapa[N(prod) + '|'].itens.forEach((i) => somar(i.nome, i.q * q)); }
+        if (!usou) { const it = itensEst.find((i) => N2(i.nome) === N2(prod)); if (it) { usou = true; somar(it.nome, q); } } // bebida e item vendido direto: 1 por unidade
+        if (!usou) r.semFicha[prod] = (r.semFicha[prod] || 0) + q;
+      });
+      out[loja] = r;
+    });
+    return out;
+  }
   function ajustarFicha(id, itens) {
     // itens: { insId: qtd | null (tirar) }
     const aj = Object.assign({}, mem.fichasAjustes || {}); aj[String(id)] = itens; mem.fichasAjustes = aj; mem.fichasCache = null; emitir('dados');
@@ -1632,7 +1661,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { testeVendasApi, consumoPelasVendas, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,

@@ -57,3 +57,35 @@ function testarApiSaipos() {
   testarEndpoint_('Movimentação de estoque', '/search_ingredient_movement', 'date_movement');
   testarEndpoint_('Itens de venda', '/sales_items', 'shift_date');
 }
+
+/**
+ * TESTE do consumo pelas vendas (só cálculo, NÃO mexe no estoque).
+ * Puxa as vendas do dia pela API de Dados e grava um resumo em config/testeVendasApi.
+ * O app (Estoque › Fichas técnicas › Teste com as vendas) aplica as fichas e mostra o que baixaria.
+ * Olinda fica de fora. Para outro dia: testeConsumoVendas('2026-12-13').
+ */
+const LOJAS_TESTE = { '65858': 'Boa Viagem', '65857': 'Casa Forte', '65860': 'Caxangá', '65861': 'Piedade' };
+function testeConsumoVendas(dia) {
+  dia = typeof dia === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : Utilities.formatDate(new Date(), 'America/Fortaleza', 'yyyy-MM-dd');
+  const linhas = {}, cancel = {}, vendas = {};
+  Object.keys(LOJAS_TESTE).forEach(function (id) { linhas[LOJAS_TESTE[id]] = {}; cancel[LOJAS_TESTE[id]] = 0; vendas[LOJAS_TESTE[id]] = 0; });
+  for (let off = 0; off < 50000; off += 1000) {
+    let r = null;
+    for (let t = 0; t < 3; t++) { r = saiposGet_('/sales_items', { p_date_column_filter: 'shift_date', p_filter_date_start: dia + ' 00:00:00', p_filter_date_end: dia + ' 23:59:59', p_limit: 1000, p_offset: off }, 'bearer'); if (r.codigo < 300) break; Utilities.sleep(3000); }
+    if (r.codigo >= 300) throw new Error('Saipos HTTP ' + r.codigo + ': ' + r.texto.slice(0, 200));
+    const d = JSON.parse(r.texto), lista = Array.isArray(d) ? d : (d.data || d.items || []);
+    lista.forEach(function (v) {
+      const loja = LOJAS_TESTE[String(v.id_store)]; if (!loja) return; // Olinda e outras: fora
+      vendas[loja]++;
+      (v.items || []).forEach(function (i) {
+        if (i.deleted !== 'N') { cancel[loja] += Number(i.quantity) || 0; return; }
+        const esc = (i.choices || []).filter(function (c) { return c.deleted === 'N'; }).map(function (c) { return String(c.desc_store_choice_item || c.desc_sale_item_choice || '').trim(); }).sort();
+        const k = String(i.desc_sale_item || '').trim() + '||' + esc.join('##');
+        linhas[loja][k] = (linhas[loja][k] || 0) + (Number(i.quantity) || 0);
+      });
+    });
+    if (lista.length < 1000) break;
+  }
+  gravarDoc_('config/testeVendasApi', { dia: dia, geradoEm: new Date().toISOString(), linhas: JSON.stringify(linhas), cancelados: JSON.stringify(cancel), vendas: JSON.stringify(vendas) });
+  Logger.log('Teste gravado (' + dia + '): ' + JSON.stringify(vendas) + ' vendas · nada foi baixado do estoque.');
+}

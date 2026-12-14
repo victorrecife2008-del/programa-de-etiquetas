@@ -183,7 +183,7 @@
   const VIEWS = {};
   // cada tela pertence a uma área de acesso (Ajustes › Equipe diz o que cada responsável pode abrir)
   const AREA_TELA = { nova: 'etiquetas', imprimir: 'etiquetas', produtos: 'produtos', produto: 'produtos', classificar: 'produtos', custos: 'produtos', transf: 'transf', nfe: 'nfe', req: 'req',
-    estoque: 'estoque', inventario: 'estoque', fichas: 'estoque', cmv: 'estoque', 'unidades-lojas': 'estoque', pedidos: 'pedidos', cotacoes: 'cotacoes', cotacao: 'cotacoes', relatorio: 'relatorio' };
+    estoque: 'estoque', inventario: 'estoque', fichas: 'estoque', 'fichas-teste': 'estoque', cmv: 'estoque', 'unidades-lojas': 'estoque', pedidos: 'pedidos', cotacoes: 'cotacoes', cotacao: 'cotacoes', relatorio: 'relatorio' };
   const telaSemAcesso = (area) => () => ({ html: '<header class="hdr"><h1>Sem acesso</h1></header><div class="sec"><div class="aviso warn">Você não tem acesso a <b>' + esc(((S.ACESSOS.find((a) => a[0] === area) || [])[1]) || area) + '</b>. Fale com um administrador.</div><a class="btn" href="#/inicio">Voltar ao início</a></div>', aba: 'inicio' });
   let acoes = {};
   let carregado = false;
@@ -1162,6 +1162,7 @@
   // ===== Pedido da semana / cotação: itens com quanto tem em estoque e quanto pedir; preços de cada fornecedor; gera os pedidos =====
   // ===== Fichas técnicas (trazidas da Saipos): quanto de cada porção vai em cada pizza =====
   VIEWS.fichas = () => {
+    ui.testeV = undefined; // o teste com as vendas é lido de novo ao abrir
     const F = S.fichasTecnicas(), b = S.norm(ui.fichaBusca || '');
     const doc = S.estoqueRel(S.lojaCotacao ? S.lojaCotacao() : S.minhaLoja());
     const temNoEstoque = (n) => !!(doc && (doc.itens || []).some((i) => S.norm(i.nome) === S.norm(n)));
@@ -1169,6 +1170,7 @@
     if (!F.lista.length) html += '<div class="vazio">Ainda não há fichas técnicas. Elas vêm da Saipos (Estoque › Ficha técnica).</div>';
     else {
       html += '<p class="dica" style="margin:0">Quantas porções de cada recheio vão em cada pizza, trazido da Saipos' + (F.atualizadoEm ? ' em ' + S.fmtData(new Date(F.atualizadoEm)) : '') + '. ' + plural(new Set(F.lista.map((f) => f.sabor)).size, 'sabor', 'sabores') + ', ' + plural(F.lista.length, 'tamanho', 'tamanhos') + '. Com isso o app vai calcular o que as vendas consomem.</p>' +
+        (S.ehAdmin ? '<a class="btn sec2 peq" href="#/fichas-teste">Teste com as vendas de hoje (API)</a>' : '') +
         '<input class="inp" id="ficha-busca" placeholder="Buscar sabor ou recheio" value="' + esc(ui.fichaBusca || '') + '">';
       const tams = Array.from(new Set(F.lista.map((f) => f.tamanho))), tamSel = tams.includes(ui.fichaTam) ? ui.fichaTam : tams[0];
       const rot = (t) => t === 'Cidade' ? 'Cidade das Pizzas' : t;
@@ -1203,6 +1205,33 @@
         });
       }
     } };
+  };
+  // TESTE: o que as vendas do dia (API da Saipos) baixariam pelas fichas técnicas. Não mexe no estoque.
+  VIEWS['fichas-teste'] = () => {
+    if (ui.testeV === undefined) { ui.testeV = null; S.testeVendasApi().then((t) => { ui.testeV = t || false; atualizar(); }); }
+    let html = '<header class="hdr"><a class="voltar" href="#/fichas" aria-label="Voltar">‹</a><h1><span class="sup">Fichas técnicas</span>Teste com as vendas</h1></header><div class="sec">';
+    const T = ui.testeV;
+    if (T === null) html += '<div class="vazio">Carregando…</div>';
+    else if (!T) html += '<div class="vazio">Ainda não tem teste. O robô do Google grava aqui as vendas do dia quando roda o teste.</div>';
+    else {
+      const R = S.consumoPelasVendas(T), lojas = Object.keys(R), sel = lojas.includes(ui.testeLoja) ? ui.testeLoja : lojas[0];
+      html += '<div class="aviso info" style="margin:0"><b>Só teste: nada foi baixado do estoque.</b> Vendas de ' + S.fmtData(S.deKey(T.dia)) + ' pela API da Saipos (puxadas às ' + S.fmtHora(new Date(T.geradoEm)) + '), calculadas com as fichas técnicas. Olinda fica de fora.</div>' +
+        '<div class="chips">' + lojas.map((l) => '<button class="chip" data-a="testeLoja" data-v="' + esc(l) + '" aria-pressed="' + (l === sel) + '">' + esc(l) + '</button>').join('') + '</div>';
+      const r = R[sel], doc = S.estoqueRel(sel);
+      if (r) {
+        html += '<div class="card linha"><span class="tx"><span class="t1">' + plural(r.vendas, 'venda', 'vendas') + ' · ' + plural(r.pizzas, 'pizza/sabor com ficha', 'pizzas/sabores com ficha') + '</span><span class="t2">' + (r.cancelados ? plural(r.cancelados, 'item cancelado', 'itens cancelados') + ' (não contam)' : 'nenhum item cancelado') + '</span></span></div>';
+        html += '<div class="sec-t" style="padding:4px 0 0"><h2>O que baixaria</h2></div>';
+        const its = Object.entries(r.itens).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+        if (!its.length) html += '<div class="vazio">Nada.</div>';
+        its.forEach(([n, q]) => { const it = doc && (doc.itens || []).find((i) => S.norm(i.nome) === S.norm(n));
+          html += '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span><span class="t2">' + (it ? 'tem ' + S.fmtNum(it.atual) + ' ' + esc(String(it.unidade || '').toLowerCase()) + ' → ficaria ' + S.fmtNum(Math.round((Number(it.atual) - q) * 1000) / 1000) : '<b style="color:#B3261E">não está no estoque desta loja</b>') + '</span></span><b style="font-size:18px">−' + S.fmtNum(q) + '</b></div>'; });
+        const sem = Object.entries(r.semFicha).sort((a, b) => b[1] - a[1]);
+        if (sem.length) html += '<div class="sec-t" style="padding:8px 0 0"><h2>Sem ficha (não baixaria)</h2></div><p class="dica" style="margin:0">Produtos vendidos que não acharam ficha técnica nem item com o mesmo nome no estoque.</p>' +
+          sem.map(([n, q]) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span></span><b>' + S.fmtNum(q) + '</b></div>').join('');
+      }
+    }
+    html += '</div>';
+    return { html, aba: 'estoque', acoes: { testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); } } };
   };
   VIEWS.cotacoes = () => { if (!S.podeCotar()) { setTimeout(() => ir('#/inicio'), 0); return { html: '', semNav: true }; } return viewListaCotacoes(); };
   function viewListaCotacoes() {
