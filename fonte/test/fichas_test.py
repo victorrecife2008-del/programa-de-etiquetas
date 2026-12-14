@@ -17,7 +17,7 @@ async def main():
         await pg.goto(URL); await pg.wait_for_selector('#l-email')
         await pg.fill('#l-email', await pg.evaluate('FirebaseSync.DONO')); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
         await pg.wait_for_selector('.nav'); await pg.wait_for_timeout(400)
-        fic = [[1, "CALABRESA", {"100:1": {"11": 2, "12": 1}, "200:2": {"11": 2, "12": 1}, "300:null": {"11": 1, "12": 1}}], [2, "CALABRESA MEDIA", {"101:3": {"11": 1, "13": 1}}], [3, "PORTUGUESA", {"100:4": {"12": 1, "14": 2}}]]
+        fic = [[1, "CALABRESA", {"100:1": {"11": 2, "12": 1}, "200:2": {"11": 2, "12": 1}, "300:null": {"11": 1, "12": 1}}], [2, "CALABRESA MEDIA", {"101:3": {"11": 1, "13": 1}}], [3, "PORTUGUESA", {"100:4": {"12": 1, "14": 2}}], [4, "PORTUGUESA", {"101:5": {"13": 1, "14": 1}}]]
         ins = {"11": "CALABRESA PORÇÃO", "12": "MUSSARELA GRANDE PORÇÃO", "13": "MUSSARELA MEDIA PORÇÃO", "14": "PRESUNTO PORÇÃO"}
         menu = {"menu": [[9, "GRANDE(MASSA ALIMENTICIA)", "PIZZAS", [[100, 1, "Único", []]], [5]]], "ci": {}, "ch": {}}
         import json
@@ -29,6 +29,8 @@ async def main():
         t = await pg.inner_text('body')
         check('CALABRESA' in t and 'Grande' in t and 'Média' in t and '2× calabresa' in t and '1× mussarela grande' in t, 'lista as fichas por sabor e tamanho')
         check('variação' in t, 'avisa que há variações (meia/combos)')
+        tam = await pg.evaluate("Store.fichasTecnicas().lista.filter(f => f.sabor === 'PORTUGUESA').map(f => f.tamanho).sort().join()")
+        check(tam == 'Grande,Média', f'ficha média sem MEDIA no nome vira Média pela mussarela: {tam}')
         await pg.screenshot(path='test/shots/fichas.png', full_page=True)
         await pg.click('[data-a=fichaVer][data-v="1"]'); await pg.wait_for_selector('.modal [data-fq]')
         await pg.fill('.modal [data-fq="11"]', '3'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(300)

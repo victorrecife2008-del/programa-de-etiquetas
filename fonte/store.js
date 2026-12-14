@@ -1206,7 +1206,7 @@ const Store = (() => {
       const base = ord[0] ? ord[0].its : {};
       const ajF = aj[String(id)] || {};
       const itens = Object.keys(Object.assign({}, base, ajF)).filter((k) => !(ajF[k] === null)).map((k) => ({ insId: k, nome: insumos[k] || ('insumo ' + k), q: ajF[k] != null ? Number(ajF[k]) : Number(base[k]) || 0, ajustado: ajF[k] != null && Number(ajF[k]) !== Number(base[k]) }));
-      const n = String(nome).trim(), media = /\bMEDIA$|\bMÉDIA$/i.test(n);
+      const n = String(nome).trim(), media = /\bM[EÉ]DIA$/i.test(n) || itens.some((i) => /\bM[EÉ]DIA\b/i.test(i.nome)); // a Saipos tem fichas médias sem "MEDIA" no nome: vê pela mussarela média
       const prods = Array.from(new Set(Object.keys(pares || {}).map((par) => (ivProd[par.split(':')[0]] || {}).produto).filter(Boolean)));
       return { id: String(id), nome: n, sabor: n.replace(/\s+M[EÉ]DIA$/i, ''), tamanho: media ? 'Média' : 'Grande', itens, variacoes: ord.slice(1).map((o) => ({ pares: o.pares.length, itens: Object.entries(o.its).map(([k, q]) => ({ nome: insumos[k] || k, q })) })), produtos: prods, pares };
     }).sort((a, b) => a.sabor.localeCompare(b.sabor, 'pt-BR') || a.tamanho.localeCompare(b.tamanho));
