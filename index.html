@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'bedcf2ddeb'; window.__VERSAO_EM = '2026-12-14T15:13:00Z';
+window.__VERSAO = 'ad2faeef1b'; window.__VERSAO_EM = '2026-12-14T15:19:46Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4178,15 +4178,14 @@ const BtPrinter = (() => {
       const tot = itensQ.reduce((a, i) => a + preco(f, i) * i.qtd, 0), nP = itensQ.filter((i) => preco(f, i) > 0).length;
       const aberto = ui.cotForn === fi;
       html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><button class="lnk" data-a="cotAbrirF" data-i="' + fi + '" style="min-height:0;padding:0;font-weight:700;font-size:16px;text-align:left">' + (aberto ? '▾ ' : '▸ ') + esc(f.nome) + '</button><span style="white-space:nowrap;font-size:13px">' + nP + '/' + itensQ.length + ' preços · <b>' + R2c(tot) + '</b></span></div>' +
-        (fechada ? '' : '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn wpp peq" data-a="cotLink" data-i="' + fi + '" style="flex:1;min-width:150px">' + I.wpp + (f.token ? 'Mandar o link de novo' : 'Mandar link para preencher') + '</button>' +
-          (f.respondidoEm ? '<span class="pill" style="background:#E2F3E5;color:#1E6B2F">Respondeu</span>' : f.token ? '<span class="pill" style="background:#FDECC8;color:#7A4B00">Link enviado</span>' : '') + '</div>') +
+        (f.respondidoEm ? '<div><span class="pill" style="background:#E2F3E5;color:#1E6B2F">Respondeu pelo link</span></div>' : !fechada && f.token ? '<div><span class="pill" style="background:#FDECC8;color:#7A4B00">Aguardando resposta</span></div>' : '') +
         (aberto ? itensQ.map((i) => { const m = mel[i.chave]; return '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">' + esc(nomeF(i)) + ' <span class="dica">(' + S.fmtNum(i.qtd) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + ')</span>' + ((f.marcas || {})[i.chave] ? '<br><span class="dica">Marca: <b>' + esc(f.marcas[i.chave]) + '</b></span>' : '') + '</span>' +
             '<input class="inp" data-cp="' + fi + '|' + esc(i.chave) + '" inputmode="decimal" placeholder="R$ un." value="' + (preco(f, i) ? String(preco(f, i)).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:96px;height:40px;text-align:right' + (m && m.f === f.nome ? ';border-color:var(--green);font-weight:700' : '') + '"></label>'; }).join('') +
           '<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">Prazo de pagamento</span><input class="inp" data-cpz="' + fi + '" value="' + esc(f.prazo || '') + '" placeholder="Ex.: 14 dias" ' + (fechada ? 'disabled ' : '') + 'style="width:140px;height:40px"></label>' +
           (f.respondidoEm ? '<div class="aviso info" style="margin:0;font-size:13px">Respondeu pelo link em ' + S.fmtData(new Date(f.respondidoEm), true) + ' ' + S.fmtHora(new Date(f.respondidoEm)) + (f.nomeContato ? ' · ' + esc(f.nomeContato) : '') + (f.obsForn ? ' · ' + esc(f.obsForn) : '') + '</div>' : '') +
           (fechada ? '' : '<button class="btn sec2 peq" data-a="cotColar" data-i="' + fi + '">Colar a resposta do fornecedor</button><div class="grid2"><button class="btn sec2 peq" data-a="cotWppF" data-i="' + fi + '">Pedir cotação no WhatsApp</button><button class="btn sec2 peq perigo" data-a="cotTirarF" data-i="' + fi + '">Tirar fornecedor</button></div>') : '') + '</div>';
     });
-    if (!fechada && forns.length > 1) html += '<button class="btn wpp" data-a="cotLinkGeral">' + I.wpp + 'Um link só (lista de transmissão)</button><button class="btn sec2" data-a="cotLinkTodos">' + I.wpp + 'Mandar um link para cada (' + forns.length + ')</button>';
+    if (!fechada) html += '<button class="btn wpp" data-a="cotLinkGeral">' + I.wpp + 'Mandar link da cotação (lista de transmissão)</button>';
     if (!fechada) html += '<button class="btn sec2 peq" data-a="cotAddF">' + I.mais + 'Adicionar fornecedor</button>';
     // 3. comparação
     if (forns.length && itensQ.length) {
@@ -4283,7 +4282,7 @@ const BtPrinter = (() => {
         catch (e) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; }
         salvar(); ouvirLinksCot(c); atualizar();
         const url = URL_APP + '#/responder/' + c.linkGeral, txt = '*Cotação · Pizzaria Matuta*\nOlá! Por favor, abra o link abaixo, escolha a sua empresa e preencha os preços (não precisa de cadastro):\n' + url;
-        modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, escolhe a empresa dele (' + esc(forns.map((f) => f.nome).join(', ')) + ') ou escreve o nome, se não estiver na lista, e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
+        modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, ' + (forns.length ? 'escolhe a empresa dele (' + esc(forns.map((f) => f.nome).join(', ')) + ') ou escreve o nome, se não estiver na lista,' : 'escreve o nome da empresa') + ' e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
           '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Abrir o WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar a mensagem</button><p class="dica" style="margin:0">Quem escrever o nome entra sozinho na cotação. Se adicionar outro fornecedor por aqui, toque de novo neste botão para ele aparecer na lista do link.</p><button class="lnk" data-m="nao">Fechar</button>', {
           wpp: () => { fecharModal(); abrirWhatsTexto(txt); },
           copiar: async () => { try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada. Cole na lista de transmissão.'); } catch (e) { toast('Selecione o link e copie.'); } },
