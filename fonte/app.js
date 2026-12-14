@@ -20,6 +20,7 @@
     share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
     nav: {
       estoque: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><rect x="8" y="3" width="8" height="8" rx="1"/></svg>',
+      cotacoes: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6a1 1 0 0 1 1 1v2H8V4a1 1 0 0 1 1-1z"/><path d="M16 5h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/><path d="M12 10v8"/><path d="M14.5 11.5h-3.25a1.25 1.25 0 0 0 0 2.5h1.5a1.25 1.25 0 0 1 0 2.5H9.5"/></svg>',
       pedidos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6h13v10H1z"/><path d="M14 9h4l3 3v4h-7z"/><circle cx="5.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>',
       inicio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
       produtos: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
@@ -329,7 +330,7 @@
     return S.aviso ? '<div class="sec" style="padding-top:12px"><div class="aviso warn" role="alert" style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.aviso) + '</span><button class="lnk" style="min-height:0;padding:0" data-a="fecharAviso">Fechar</button></div></div>' : '';
   }
   function navHtml(aba) {
-    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['estoque', 'Estoque'], ['pedidos', 'Pedidos'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
+    const it = [['inicio', 'Início'], ['produtos', 'Produtos'], ['transf', 'Transferir'], ['req', 'Requisição'], ['estoque', 'Estoque'], ['pedidos', 'Pedidos'], ['cotacoes', 'Cotação'], ['relatorio', 'Relatório'], ['ajustes', 'Ajustes']];
     return '<div class="nav-in">' + it.map(([k, t]) =>
       '<a href="#/' + k + '"' + (k === aba ? ' aria-current="page"' : '') + '>' + I.nav[k] + t + '</a>').join('') + '</div>';
   }
@@ -1085,7 +1086,7 @@
     if (ui.pedSem == null) ui.pedSem = 0;
     if (S.ehAdmin && !ui.pedNumerou) { ui.pedNumerou = true; setTimeout(() => S.numerarPedidosAntigos().then((n) => { if (n) { toast(plural(n, 'pedido antigo ganhou número', 'pedidos antigos ganharam número') + '.'); atualizar(); } }), 1500); }
     if (ui.pedAba === 'conf') return viewPedidosConferidos();
-    if (ui.pedAba === 'cot') return viewListaCotacoes();
+    if (ui.pedAba === 'cot') ui.pedAba = 'rec';
     if (ui.pedLoja == null || S.lojas().length > 1) ui.pedLoja = ''; // multiloja: só os pedidos da loja em uso
     const ini = S.addDias(inicioSemana(new Date()), 7 * ui.pedSem), dias = Array.from({ length: 7 }, (_, i) => S.diaKey(S.addDias(ini, i)));
     const daLoja = (p) => !ui.pedLoja || S.norm(p.loja) === S.norm(ui.pedLoja);
@@ -1139,16 +1140,15 @@
   }
   function abasPedidos(at) {
     const nConf = S.pedidos().filter(pedRecebido).length, nRec = S.pedidos().filter((p) => !pedRecebido(p)).length;
-    const nCot = S.cotacoes().filter((c) => c.status !== 'fechada').length;
-    return '<div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="tablist" aria-label="Pedidos">' +
+    return '<div class="seg" style="grid-template-columns:1fr 1fr" role="tablist" aria-label="Pedidos">' +
       '<button role="tab" data-a="pedAba" data-v="rec" aria-pressed="' + (at === 'rec') + '">A receber' + (nRec ? ' · ' + nRec : '') + '</button>' +
-      '<button role="tab" data-a="pedAba" data-v="cot" aria-pressed="' + (at === 'cot') + '">Cotação' + (nCot ? ' · ' + nCot : '') + '</button>' +
       '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button></div>';
   }
   // ===== Pedido da semana / cotação: itens com quanto tem em estoque e quanto pedir; preços de cada fornecedor; gera os pedidos =====
+  VIEWS.cotacoes = () => viewListaCotacoes();
   function viewListaCotacoes() {
     const cs = S.cotacoes(), loja = S.minhaLoja();
-    let html = '<header class="hdr"><h1><span class="sup">Compras</span>Pedidos</h1></header><div class="sec">' + abasPedidos('cot') +
+    let html = '<header class="hdr"><h1><span class="sup">Compras</span>Cotação</h1></header><div class="sec">' +
       '<p class="dica" style="margin:0">Monte a lista de compras (ex.: da semana): o app mostra <b>quanto tem em estoque</b> de cada item e você diz <b>quanto vai pedir</b>. Mande para os fornecedores cotarem, anote os preços e o app mostra o mais barato e gera os pedidos.</p>' +
       '<button class="btn" data-a="cotNova">' + I.mais + 'Nova cotação · ' + esc(loja) + '</button>';
     if (!cs.length) html += '<div class="vazio">Nenhuma cotação ainda.</div>';
@@ -1158,8 +1158,7 @@
         '<span class="pill" style="background:' + (c.status === 'fechada' ? '#E2F3E5;color:#1E6B2F' : '#FDECC8;color:#7A4B00') + '">' + (c.status === 'fechada' ? 'Pedidos gerados' : 'Em cotação') + '</span></a>';
     });
     html += '</div>';
-    return { html, aba: 'pedidos', acoes: {
-      pedAba: (b) => { ui.pedAba = b.dataset.v; atualizar(); },
+    return { html, aba: 'cotacoes', acoes: {
       cotNova: () => { const c = S.novaCotacao(loja); ir('#/cotacao/' + c.id); }
     } };
   }
@@ -1190,12 +1189,12 @@
   VIEWS.cotacao = (r) => {
     const c = S.cotacao(r.arg);
     if (c && c.status !== 'fechada') ouvirLinksCot(c);
-    if (!c) { setTimeout(() => { ui.pedAba = 'cot'; ir('#/pedidos'); }, 0); return { html: '', semNav: true }; }
+    if (!c) { setTimeout(() => ir('#/cotacoes'), 0); return { html: '', semNav: true }; }
     const fechada = c.status === 'fechada', mel = melhoresCot(c), forns = c.fornecedores || [];
     const esc0 = (i) => (c.escolhas || {})[i.chave] || (mel[i.chave] && mel[i.chave].f) || '';
     const preco = (f, i) => Number((f.precos || {})[i.chave]) || 0;
     const itensQ = c.itens.filter((i) => i.qtd > 0);
-    let html = '<header class="hdr sub"><a class="voltar" href="#/pedidos" data-a="voltarCot" aria-label="Voltar">' + I.voltar + '</a><h1>Cotação</h1></header><div class="sec">' +
+    let html = '<header class="hdr sub"><a class="voltar" href="#/cotacoes" aria-label="Voltar">' + I.voltar + '</a><h1>Cotação</h1></header><div class="sec">' +
       '<div class="card linha"><span class="tx"><span class="t1">' + esc(c.loja) + ' · semana de ' + S.fmtData(S.deKey(c.dia)) + '</span><span class="t2">' + plural(itensQ.length, 'item para pedir', 'itens para pedir') + (c.por ? ' · ' + esc(c.por) : '') + (fechada ? ' · <b style="color:var(--green)">pedidos gerados</b>' : '') + '</span></span></div>';
     // 1. itens
     html += '<div class="sec-t" style="padding:6px 0 0"><h2>1. Itens</h2></div>';
@@ -1243,7 +1242,6 @@
     const linhaPdf = () => itensQ.map((i) => [i.nome, String(i.unidade || 'un').toLowerCase(), S.fmtNum(i.qtd)]);
     const textoCot = (forn) => '*Cotação · ' + c.loja + ' · ' + S.fmtData(S.deKey(c.dia)) + '*' + (forn ? '\nPara: ' + forn : '') + '\n\n' + itensQ.map((i, k) => (k + 1) + ') ' + i.nome + ' — ' + S.fmtNum(i.qtd) + ' ' + String(i.unidade || 'un').toLowerCase() + ' — R$ ').join('\n') + '\n\nPrazo: \n\n_Por favor, copie esta mensagem, escreva o preço unitário depois de cada "R$" e o prazo de pagamento, e mande de volta._';
     return { html, semNav: true, acoes: {
-      voltarCot: () => { ui.pedAba = 'cot'; },
       input: (el) => {
         if (el.dataset.cq != null) { const i = c.itens[Number(el.dataset.cq)]; if (i) { i.qtd = numBR(el.value); clearTimeout(ui.cotT); ui.cotT = setTimeout(salvar, 600); } }
         if (el.dataset.cp != null) { const [fi, ch] = el.dataset.cp.split('|'); const f = forns[Number(fi)]; if (f) { f.precos = f.precos || {}; f.precos[ch] = numBR(el.value); clearTimeout(ui.cotT); ui.cotT = setTimeout(salvar, 600); } }
@@ -1311,7 +1309,7 @@
       cotPdf: async (b) => { b.disabled = true; await tabelaPdf('COTAÇÃO', c.loja + ' · semana de ' + S.fmtData(S.deKey(c.dia)), [['Produto', 88], ['Unid.', 16], ['Quantidade', 26, true], ['Preço unit.', 28], ['Total', 28]], linhaPdf(), 'cotacao-' + nomeArquivo(c.loja) + '-' + c.dia + '.pdf'); atualizar(); },
       cotWpp: () => window.open('https://wa.me/?text=' + encodeURIComponent(textoCot('')), '_blank', 'noopener'),
       cotWppF: (b) => { const f = forns[Number(b.dataset.i)]; window.open('https://wa.me/?text=' + encodeURIComponent(textoCot(f.nome)), '_blank', 'noopener'); },
-      cotExcluir: () => modal('<h3>Apagar esta cotação?</h3><button class="btn perigo" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { fecharModal(); S.excluirCotacao(c.id); ui.pedAba = 'cot'; ir('#/pedidos'); } }),
+      cotExcluir: () => modal('<h3>Apagar esta cotação?</h3><button class="btn perigo" data-m="sim">Apagar</button><button class="btn sec2" data-m="nao">Cancelar</button>', { nao: fecharModal, sim: () => { fecharModal(); S.excluirCotacao(c.id); ir('#/cotacoes'); } }),
       cotGerar: () => {
         const grupos = {};
         itensQ.forEach((i) => { const e = esc0(i); if (!e) return; const f = forns.find((x) => x.nome === e); const v = f ? preco(f, i) : 0; (grupos[e] = grupos[e] || []).push({ produtoId: i.produtoId || '', nome: i.nome, unidade: String(i.unidade || 'un').toUpperCase(), qtd: i.qtd, preco: v }); });
