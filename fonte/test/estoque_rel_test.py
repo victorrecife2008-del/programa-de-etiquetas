@@ -176,6 +176,8 @@ async def main():
         tp = await pg.inner_text('body')
         check('· hoje' in tp and 'pendente' in tp and '7 dias' in tp, 'conferência separada por dia, com filtro de período')
         await pg.screenshot(path='test/shots/conferir-producao-dias.png')
+        check(await pg.locator('[data-a=prodConfG]').count() == 1, 'abre no total por produto')
+        await pg.click('[data-a=prodAgr][data-v=lote]'); await pg.wait_for_timeout(150)
         await pg.click('[data-a=prodConf][data-v=lp1]'); await pg.wait_for_timeout(200)
         check(await pg.eval_on_selector('#cp-ins', 'e => e.value') == 'MUSSARELA PEÇA', 'sugere o insumo bruto certo (Mussarela peça)')
         await pg.screenshot(path='test/shots/conferir-producao.png')
@@ -186,6 +188,17 @@ async def main():
         await pg.click('[data-a=prodVer][data-v=feitas]'); await pg.click('[data-a=prodDesf][data-v=lp1]'); await pg.click('.modal [data-m=sim]'); await pg.wait_for_timeout(400)
         e = {i['id']: i for i in (await pg.evaluate("Store.estoqueRel('Boa Viagem')"))['itens']}
         check(abs(e['mussarela-peca']['atual'] - m0) < 1e-6 and e['mussarela-grande-porcao']['atual'] == p0, 'desfazer a conferência devolve o estoque')
+        # conferir pelo total do produto (montante do dia): dois lançamentos viram uma conferência
+        await pg.evaluate("""(() => { const l = JSON.parse(JSON.stringify(Store.lancamento('lp1'))); delete l.id; delete l.conferido; l.lote = 'L-P2'; l.qtdProd = 2; l.porcoes = 20; l.criadoEm = new Date().toISOString(); return firebase.firestore().doc('lancamentos/lp2').set(l); })()"""); await pg.wait_for_timeout(400)
+        await pg.click('[data-a=prodVer][data-v=pend]'); await pg.click('[data-a=prodAgr][data-v=produto]'); await pg.wait_for_timeout(200)
+        cg = await pg.inner_text('.card:has([data-a=prodConfG])')
+        check('5 kg' in cg and '50 porções' in cg and '2 lançamentos' in cg, f'total por produto soma os lançamentos: {cg!r}')
+        await pg.click('[data-a=prodConfG]'); await pg.wait_for_timeout(200)
+        check(await pg.input_value('#cp-kg') == '5' and await pg.input_value('#cp-q') == '50', 'conferência do total já vem com 5 kg e 50 porções')
+        await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(500)
+        e = {i['id']: i for i in (await pg.evaluate("Store.estoqueRel('Boa Viagem')"))['itens']}
+        c1 = await pg.evaluate("Store.lancamento('lp1').conferido"); c2 = await pg.evaluate("Store.lancamento('lp2').conferido")
+        check(abs(e['mussarela-peca']['atual'] - (m0 - 5)) < 1e-6 and e['mussarela-grande-porcao']['atual'] == p0 + 50 and c1['kg'] == 3 and c2['kg'] == 2 and c1['qtdEntra'] == 30 and c2['qtdEntra'] == 20, f'total conferido e dividido entre os lotes: {c1["kg"]}/{c2["kg"]}')
         # quantidade ao lado de cada produto na lista de produtos
         await pg.evaluate("Store.salvarProduto({ nome: 'Guaraná 1L', categoria: Store.categorias()[0], dias: { r: 3, c: 0, a: 0 }, alergenicos: [], maisUsados: false, codigos: [] })"); await pg.wait_for_timeout(200)
         g = await pg.evaluate("Store.estoqueRel('Boa Viagem').itens.find(i => i.id === 'guarana-1l').atual")

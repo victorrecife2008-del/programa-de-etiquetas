@@ -3581,20 +3581,23 @@
     itens.forEach((i) => { const n = nomeCusto(i.nome); let k = pal.filter((w) => n.split(/\s+/).includes(w)).length; if (!k) return; if (/brut/i.test(i.grupo)) k += 0.5; if (n.split(/\s+/)[0] === pal[0]) k += 0.5; if (k > nota) { nota = k; melhor = i; } });
     return melhor;
   }
-  function conferirLancModal(l, depois) {
+  function conferirLancModal(lx, depois) {
+    // aceita uma produção ou várias do mesmo produto (conferência pelo total)
+    const ls = Array.isArray(lx) ? lx : [lx], l = ls[0], varios = ls.length > 1;
+    const qTot = Math.round(ls.reduce((a, x) => a + (Number(x.qtdProd) || 0), 0) * 1000) / 1000, pTot = ls.reduce((a, x) => a + (Number(x.porcoes) || 0), 0);
     const loja = lojaDoLanc(l), doc = S.estoqueRel(loja), p = S.produto(l.produtoId);
     const insumos = ((doc && doc.itens) || []).filter((i) => /^(KG|L|G)$/i.test(String(i.unidade || ''))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     const palpite = palpiteInsumo(l, insumos);
     const entra = (p && p.estoque && p.estoque.entraComo) || l.produtoNome;
-    const porc = Number(l.porcoes) || 0;
+    const porc = pTot;
     const d = new Date(l.manipulacao);
-    modal('<h3>Conferir produção</h3><p style="margin:0"><b>' + esc(l.produtoNome) + '</b><br><span class="dica">Lote ' + esc(l.lote) + ' · ' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (l.responsavel ? ' · ' + esc(l.responsavel) : '') + ' · ' + esc(loja) + '</span></p>' +
+    modal('<h3>Conferir produção' + (varios ? ' · total do dia' : '') + '</h3><p style="margin:0"><b>' + esc(l.produtoNome) + '</b><br><span class="dica">' + (varios ? plural(ls.length, 'lote', 'lotes') + ' (' + esc(ls.map((x) => x.lote).join(', ')) + ') · ' + S.fmtData(d, true) : 'Lote ' + esc(l.lote) + ' · ' + S.fmtData(d, true) + ' ' + S.fmtHora(d) + (l.responsavel ? ' · ' + esc(l.responsavel) : '')) + ' · ' + esc(loja) + '</span></p>' +
       '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid #9A3412"><b style="color:#9A3412">− Sai do estoque (insumo bruto)</b>' +
       '<select id="cp-ins" class="inp"><option value="">Não tirar insumo</option>' + insumos.map((i) => '<option value="' + esc(i.nome) + '" data-un="' + esc(i.unidade) + '"' + (palpite && palpite.id === i.id ? ' selected' : '') + '>' + esc(i.nome) + ' (tem ' + fmtQ(i.atual, i.unidade) + ')</option>').join('') + '</select>' +
-      '<label class="lbl" for="cp-kg" style="margin:0">Quantidade usada (' + esc(l.unidade || 'kg') + ')</label><input id="cp-kg" class="inp" inputmode="decimal" value="' + esc(String(l.qtdProd || '').replace('.', ',')) + '"></div>' +
+      '<label class="lbl" for="cp-kg" style="margin:0">Quantidade usada (' + esc(l.unidade || 'kg') + ')</label><input id="cp-kg" class="inp" inputmode="decimal" value="' + esc(String(qTot || '').replace('.', ',')) + '"></div>' +
       '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid var(--green)"><b style="color:var(--green)">+ Entra no estoque</b>' +
       '<input id="cp-ent" class="inp" value="' + esc(entra.toUpperCase()) + '" aria-label="Item que entra">' +
-      '<label class="lbl" for="cp-q" style="margin:0">' + (porc ? 'Porções' : 'Quantidade (' + esc(l.unidade || 'kg') + ')') + '</label><input id="cp-q" class="inp" inputmode="decimal" value="' + esc(String(porc || l.qtdProd || '').replace('.', ',')) + '"></div>' +
+      '<label class="lbl" for="cp-q" style="margin:0">' + (porc ? 'Porções' : 'Quantidade (' + esc(l.unidade || 'kg') + ')') + '</label><input id="cp-q" class="inp" inputmode="decimal" value="' + esc(String(porc || qTot || '').replace('.', ',')) + '"></div>' +
       (!insumos.length ? '<div class="aviso warn" style="margin:0">' + esc(loja) + ' ainda não tem insumos em kg no estoque. Importe o relatório da Saipos ou lance uma entrada.</div>' : '') +
       (S.ehAdmin && l.produtoId ? '<label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="cp-lembrar" checked style="width:20px;height:20px;accent-color:var(--green)">Lembrar o insumo para este produto</label>' : '') +
       '<div class="msg-erro" id="cp-err" hidden></div><button class="btn" data-m="ok">Conferir e lançar no estoque</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
@@ -3602,7 +3605,15 @@
       ok: (b, m) => {
         const sel = $('#cp-ins', m), opt = sel.selectedOptions[0];
         const c = { insumo: sel.value, unidadeInsumo: opt ? opt.dataset.un || '' : '', kg: S.num($('#cp-kg', m).value), entraComo: $('#cp-ent', m).value.trim(), qtdEntra: S.num($('#cp-q', m).value), unidadeEntra: porc ? 'UN' : String(l.unidade || 'KG').toUpperCase() };
-        const r = S.conferirProducao(l.id, c);
+        // no total do dia, divide o insumo e as porções entre os lotes na proporção de cada um
+        let restoKg = c.kg, restoQ = c.qtdEntra, r = { ok: true };
+        for (let k = 0; k < ls.length && r.ok; k++) {
+          const x = ls[k], ult = k === ls.length - 1;
+          const fk = qTot > 0 ? (Number(x.qtdProd) || 0) / qTot : 1 / ls.length, fq = pTot > 0 ? (Number(x.porcoes) || 0) / pTot : fk;
+          const kg = ult ? Math.round(restoKg * 1000) / 1000 : Math.round(c.kg * fk * 1000) / 1000, q = ult ? Math.round(restoQ * 1000) / 1000 : (porc ? Math.round(c.qtdEntra * fq) : Math.round(c.qtdEntra * fq * 1000) / 1000);
+          restoKg -= kg; restoQ -= q;
+          r = S.conferirProducao(x.id, Object.assign({}, c, { kg, qtdEntra: q }));
+        }
         if (!r.ok) { const e = $('#cp-err', m); e.textContent = r.erro; e.hidden = false; return; }
         const lem = $('#cp-lembrar', m); if (lem && lem.checked && l.produtoId) S.salvarEstoqueProduto(l.produtoId, { insumo: c.insumo, entraComo: c.entraComo });
         fecharModal(); toast('Produção conferida: ' + (c.insumo ? '−' + fmtQ(c.kg, c.unidadeInsumo) + ' ' + c.insumo + ' · ' : '') + '+' + fmtQ(c.qtdEntra, c.unidadeEntra) + ' ' + c.entraComo + '.');
@@ -3619,13 +3630,28 @@
     const pend = S.lancs().filter((l) => daLoja(l) && (!l.conferido || l.conferido.desfeito)).filter(porData).sort((a, b) => String(b.manipulacao).localeCompare(String(a.manipulacao)));
     const feitas = S.lancs().filter((l) => daLoja(l) && l.conferido && !l.conferido.desfeito).filter(porData).sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.conferido.em).localeCompare(String(a.conferido.em)));
     const lista = ui.prodVer === 'pend' ? pend : feitas, hojeK = S.diaKey(new Date());
+    if (ui.prodAgr == null) ui.prodAgr = 'produto';
+    // pendentes somadas por produto em cada dia (o montante lançado)
+    const grupos = [];
+    if (ui.prodVer === 'pend' && ui.prodAgr === 'produto') pend.forEach((l) => { const k = l.dia + '|' + (l.produtoId || S.norm(l.produtoNome)) + '|' + l.unidade; let g = grupos.find((x) => x.k === k); if (!g) { g = { k, dia: l.dia, ls: [] }; grupos.push(g); } g.ls.push(l); });
     const comMapa = pend.filter((l) => { const p = S.produto(l.produtoId); return p && p.estoque && p.estoque.insumo; });
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Conferir produção · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<p class="dica" style="margin:0">Para cada produção (etiquetas impressas), confira o que foi usado: sai o <b>insumo bruto em kg</b> e entram as <b>porções</b> no estoque. Separado pelo dia da produção (até 30 dias).</p>' +
       filtroDataHtml(ui.prodData, 'prodD') +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group"><button data-a="prodVer" data-v="pend" aria-pressed="' + (ui.prodVer === 'pend') + '">Pendentes · ' + pend.length + '</button><button data-a="prodVer" data-v="feitas" aria-pressed="' + (ui.prodVer === 'feitas') + '">Conferidas · ' + feitas.length + '</button></div>' +
+      (ui.prodVer === 'pend' ? '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Como ver"><button data-a="prodAgr" data-v="produto" aria-pressed="' + (ui.prodAgr === 'produto') + '">Total por produto</button><button data-a="prodAgr" data-v="lote" aria-pressed="' + (ui.prodAgr === 'lote') + '">Cada lançamento</button></div>' : '') +
       (ui.prodVer === 'pend' && comMapa.length > 1 ? '<button class="btn sec2" data-a="prodTodos">Conferir de uma vez as ' + comMapa.length + ' que já têm insumo definido</button>' : '') + '</div><div class="sec" style="padding-top:0"><div class="lst">';
     let diaAt = '';
+    if (grupos.length) {
+      html += grupos.map((g, gi) => {
+        const l = g.ls[0], q = Math.round(g.ls.reduce((a, x) => a + (Number(x.qtdProd) || 0), 0) * 1000) / 1000, pc = g.ls.reduce((a, x) => a + (Number(x.porcoes) || 0), 0);
+        let cab = '';
+        if (g.dia !== diaAt) { diaAt = g.dia; cab = '<div class="sec-t" style="padding:10px 0 0"><h2>' + fmtDia(g.dia) + (g.dia === hojeK ? ' · hoje' : '') + '</h2><span class="dica">' + plural(grupos.filter((x) => x.dia === g.dia).length, 'produto pendente', 'produtos pendentes') + '</span></div>'; }
+        return cab + '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(l.produtoNome) + '</b><b style="white-space:nowrap">' + fmtQ(q, l.unidade) + (pc ? ' → ' + plural(pc, 'porção', 'porções') : '') + '</b></span>' +
+          '<span class="dica" style="margin:0">' + plural(g.ls.length, 'lançamento', 'lançamentos') + ' · lote' + (g.ls.length > 1 ? 's ' : ' ') + esc(g.ls.map((x) => x.lote).join(', ')) + '</span>' +
+          '<button class="btn peq" data-a="prodConfG" data-v="' + gi + '">Conferir' + (g.ls.length > 1 ? ' o total' : '') + '</button></div>';
+      }).join('');
+    } else
     html += lista.length ? lista.map((l) => {
       const d = new Date(l.manipulacao), c = l.conferido;
       let cab = '';
@@ -3642,6 +3668,8 @@
       prodD: (b) => { ui.prodData = b.dataset.v; atualizar(); },
       change: (el) => { if (el.dataset.dia === 'prodD') { ui.prodData = el.value || '7'; atualizar(); } },
       prodConf: (b) => { const l = S.lancamento(b.dataset.v); if (l) conferirLancModal(l); },
+      prodConfG: (b) => { const g = grupos[Number(b.dataset.v)]; if (g) conferirLancModal(g.ls.length > 1 ? g.ls : g.ls[0]); },
+      prodAgr: (b) => { ui.prodAgr = b.dataset.v; atualizar(); },
       prodDesf: (b) => modal('<h3>Desfazer a conferência?</h3><p>O insumo volta e as porções saem do estoque.</p><button class="btn perigo" data-m="sim">Desfazer</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.desfazerConferencia(b.dataset.v); fecharModal(); toast('Conferência desfeita.'); atualizar(); } }),
       prodTodos: () => modal('<h3>Conferir ' + comMapa.length + ' produções?</h3><p>Usa o insumo já definido em cada produto e as quantidades das etiquetas (kg usado e porções).</p><button class="btn" data-m="sim">Conferir todas</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => {
         let ok = 0; const erros = [];
@@ -5144,12 +5172,44 @@
     ];
     let h = '<h3>' + esc(l.produtoNome) + (c ? ' <span class="tag-cancel">Cancelado</span>' : '') + '</h3><div class="card">' +
       linhas.map(([k, v]) => '<div class="linha" style="border-bottom:1px solid var(--soft2)"><span class="tx"><span class="t2">' + k + '</span><span style="font-size:15px">' + esc(v) + '</span></span></div>').join('') + '</div>';
+    (l.agrupados || []).forEach((g) => { h += '<div class="aviso info" style="font-size:13px">Juntou a produção do lote <b>' + esc(g.lote) + '</b> (' + S.fmtNum(g.qtdProd) + ' ' + esc(l.unidade) + (g.porcoes ? ' · ' + plural(g.porcoes, 'porção', 'porções') : '') + ') em ' + S.fmtData(new Date(g.em)) + (g.por ? ' por ' + esc(g.por) : '') + '.</div>'; });
+    (l.correcoes || []).slice(0, 3).forEach((x) => { h += '<div class="aviso info" style="font-size:13px">Corrigido em ' + S.fmtData(new Date(x.em)) + ' ' + S.fmtHora(new Date(x.em)) + (x.por ? ' por ' + esc(x.por) : '') + ': era ' + S.fmtNum(x.antes.qtdProd) + ' ' + esc(l.unidade) + (x.antes.porcoes ? ' · ' + plural(x.antes.porcoes, 'porção', 'porções') : '') + '.</div>'; });
+    const mesmos = c ? [] : S.lancs().filter((o) => o.id !== l.id && o.status !== 'cancelado' && !o.troca && o.produtoId === l.produtoId && o.unidade === l.unidade && o.dia >= S.diaKey(S.addDias(new Date(l.manipulacao), -3)) && o.dia <= S.diaKey(S.addDias(new Date(l.manipulacao), 3)));
     if (c) h += '<div class="aviso warn">Cancelado em ' + S.fmtData(new Date(l.canceladoEm)) + ' ' + S.fmtHora(new Date(l.canceladoEm)) + (l.canceladoPor ? ' por ' + esc(l.canceladoPor) : '') + '. Motivo: ' + esc(l.motivo) + '</div>';
-    else h += '<button class="btn" data-m="reimp">' + I.impressora + 'Reimprimir etiqueta</button>' + (S.ehAdmin ? '<button class="btn perigo" data-m="cancelar">Cancelar lançamento</button>' : '<p class="dica">Para cancelar um lançamento errado, fale com um administrador.</p>');
+    else h += '<button class="btn" data-m="reimp">' + I.impressora + 'Reimprimir etiqueta</button>' + (S.ehAdmin ? '<button class="btn sec2" data-m="corrigir">✎ Corrigir peso bruto e porções</button>' + (mesmos.length ? '<button class="btn sec2" data-m="juntar">Juntar com outra produção (' + mesmos.length + ')</button>' : '') : '') + (S.ehAdmin ? '<button class="btn perigo" data-m="cancelar">Cancelar lançamento</button>' : '<p class="dica">Para cancelar um lançamento errado, fale com um administrador.</p>');
     h += '<button class="btn sec2" data-m="fechar">Fechar</button>';
     modal(h, {
       fechar: fecharModal,
       reimp: () => { trabalho = { origem: 'reimp', lancId: id, qtd: 1 }; ui.tamanho = l.tamanho; fecharModal(); ir('#/imprimir'); },
+      corrigir: () => {
+        if (l.conferido && !l.conferido.desfeito) { toast('Esta produção já foi conferida no estoque. Desfaça a conferência antes de corrigir.'); return; }
+        modal('<h3>Corrigir ' + esc(l.produtoNome) + '</h3><p class="dica" style="margin:0">Lote ' + esc(l.lote) + '. As etiquetas já impressas continuam valendo.</p>' +
+          '<div class="campo"><label class="lbl" for="cr-qtd">Peso bruto (' + esc(l.unidade) + ')</label><input id="cr-qtd" class="inp" inputmode="decimal" value="' + String(l.qtdProd).replace('.', ',') + '"></div>' +
+          (l.perda ? '<div class="campo"><label class="lbl" for="cr-pronto">Peso pronto (' + esc(l.unidade) + ')</label><input id="cr-pronto" class="inp" inputmode="decimal" value="' + String(l.pesoPronto || '').replace('.', ',') + '"></div>' : '') +
+          '<div class="campo"><label class="lbl" for="cr-porc">Porções</label><input id="cr-porc" class="inp" inputmode="numeric" value="' + (l.porcoes || 0) + '"></div>' +
+          '<div class="msg-erro" id="cr-err" hidden></div><button class="btn" data-m="ok">Salvar correção</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+          ok: (b, m) => {
+            const num = (v) => Number(String(v || '').replace(/\./g, '').replace(',', '.'));
+            const r = S.corrigirLanc(id, { qtdProd: num($('#cr-qtd', m).value), porcoes: num($('#cr-porc', m).value), pesoPronto: l.perda ? num($('#cr-pronto', m).value) : null }, S.ultimoResp || (S.perfil ? S.perfil.nome : ''));
+            if (!r.ok) { const e = $('#cr-err', m); e.textContent = r.erro; e.hidden = false; return; }
+            fecharModal(); toast('Produção corrigida.'); atualizar();
+          },
+          nao: () => detalheLanc(id, dia) });
+      },
+      juntar: () => {
+        const mesmos2 = S.lancs().filter((o) => o.id !== l.id && o.status !== 'cancelado' && !o.troca && o.produtoId === l.produtoId && o.unidade === l.unidade && o.dia >= S.diaKey(S.addDias(new Date(l.manipulacao), -3)) && o.dia <= S.diaKey(S.addDias(new Date(l.manipulacao), 3)));
+        modal('<h3>Juntar com outra produção</h3><p class="dica" style="margin:0">Escolha a produção de <b>' + esc(l.produtoNome) + '</b> que vai ser somada a esta (lote ' + esc(l.lote) + '). Peso bruto, porções e etiquetas são somados; a outra sai dos totais e as etiquetas dela continuam valendo.</p>' +
+          mesmos2.map((o) => '<button class="card linha" type="button" data-m="esc" data-id="' + o.id + '" style="text-align:left;padding:10px 12px"><span class="tx"><span class="t1">Lote ' + esc(o.lote) + ' · ' + S.fmtData(new Date(o.manipulacao)) + ' ' + S.fmtHora(new Date(o.manipulacao)) + '</span><span class="t2">' + S.fmtNum(o.qtdProd) + ' ' + esc(o.unidade) + (o.porcoes ? ' · ' + plural(o.porcoes, 'porção', 'porções') : '') + ' · ' + esc(o.responsavel || '') + '</span></span></button>').join('') +
+          '<button class="btn sec2" data-m="nao">Voltar</button>', {
+          esc: (b) => {
+            const o = S.lancamento(b.dataset.id); if (!o) return;
+            modal('<h3>Juntar as duas produções?</h3><p>Lote <b>' + esc(o.lote) + '</b> (' + S.fmtNum(o.qtdProd) + ' ' + esc(o.unidade) + (o.porcoes ? ', ' + plural(o.porcoes, 'porção', 'porções') : '') + ') entra no lote <b>' + esc(l.lote) + '</b>.</p><p>Fica: <b>' + S.fmtNum(Math.round((l.qtdProd + o.qtdProd) * 1000) / 1000) + ' ' + esc(l.unidade) + ((l.porcoes || o.porcoes) ? ' · ' + plural((l.porcoes || 0) + (o.porcoes || 0), 'porção', 'porções') : '') + '</b>.</p>' +
+              '<button class="btn" data-m="sim">Juntar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+              sim: () => { const r = S.agruparLancs(id, o.id, S.ultimoResp || (S.perfil ? S.perfil.nome : '')); fecharModal(); toast(r.ok ? 'Produções juntadas no lote ' + l.lote + '.' : r.erro); atualizar(); },
+              nao: () => detalheLanc(id, dia) });
+          },
+          nao: () => detalheLanc(id, dia) });
+      },
       cancelar: () => {
         modal('<h3>Cancelar lançamento</h3><p>O lançamento continua no relatório, riscado, e sai dos totais. Não dá para desfazer.</p>' +
           '<div class="campo"><label class="lbl" for="m-motivo">Motivo <span class="req">*</span></label><input id="m-motivo" class="inp" autofocus maxlength="120" placeholder="Ex.: quantidade digitada errada"></div>' +

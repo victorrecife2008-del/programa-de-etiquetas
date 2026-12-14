@@ -436,7 +436,12 @@ const Store = (() => {
       return l;
     } catch (e) { return null; }
   }
-  const lancPorLote = (lote) => Array.from(mem.lanc.values()).find((l) => norm(l.lote) === norm(lote) && l.status !== 'cancelado') || null;
+  const lancPorLote = (lote) => {
+    const ls = Array.from(mem.lanc.values()).filter((l) => norm(l.lote) === norm(lote));
+    const ok = ls.find((l) => l.status !== 'cancelado'); if (ok) return ok;
+    const ag = ls.find((l) => l.agrupadoEm && mem.lanc.get(l.agrupadoEm) && mem.lanc.get(l.agrupadoEm).status !== 'cancelado'); // etiqueta de produção que foi juntada em outra
+    return ag ? mem.lanc.get(ag.agrupadoEm) : null;
+  };
   // Lê o texto de um código: etiqueta do app (QR com #id ou "Lote X") ou código de barras de insumo.
   async function interpretarCodigo(txt) {
     const t = String(txt || '').trim();
@@ -446,6 +451,7 @@ const Store = (() => {
     if (!l) { const mL = t.match(/Lote\s+(\S+)/i); if (mL) l = lancPorLote(mL[1]); }
     if (!l && !/\s/.test(t)) l = lancPorLote(t);
     if (l) {
+      if (l.status === 'cancelado' && l.agrupadoEm) { const alvo = await buscarLanc(l.agrupadoEm); if (alvo && alvo.status !== 'cancelado') l = alvo; }
       if (l.status === 'cancelado') return { tipo: 'erro', msg: 'Esta etiqueta foi cancelada (lote ' + l.lote + ').' };
       const pe = porcQr || l.porcoesPorEtq || 0;
       return { tipo: 'etiqueta', chave: 'L:' + l.id + (porcQr && porcQr !== l.porcoesPorEtq ? '/' + porcQr : ''), item: { tipo: 'etiqueta', lancId: l.id, produtoId: l.produtoId, produtoNome: l.produtoNome, lote: l.lote,
@@ -1407,6 +1413,47 @@ const Store = (() => {
     const { id: _i, ...corpo } = p;
     escrever('produtos/' + id, corpo);
   }
+  // ----- Corrigir ou juntar produções lançadas errado (peso bruto e porções) -----
+  const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+  const prodConferida = (l) => !!(l.conferido && !l.conferido.desfeito);
+  function recalcCusto(l, qtdAntes) {
+    if (!l.custo) return;
+    const ck = Number(l.custo.custoKg) || 0, qtdIns = qtdAntes > 0 ? r3(l.custo.qtd * l.qtdProd / qtdAntes) : l.qtdProd;
+    const total = Math.round(qtdIns * ck * 100) / 100;
+    l.custo = Object.assign({}, l.custo, { qtd: qtdIns, total, porcao: l.porcoes > 0 ? Math.round(total / l.porcoes * 10000) / 10000 : 0 });
+  }
+  function corrigirLanc(id, novo, quem) {
+    const l = lancamento(id); if (!l || l.status === 'cancelado') return { ok: false, erro: 'Lançamento não encontrado.' };
+    if (prodConferida(l)) return { ok: false, erro: 'Esta produção já foi conferida no estoque. Desfaça a conferência antes de corrigir.' };
+    const qtd = r3(novo.qtdProd), porc = Math.max(0, Math.round(Number(novo.porcoes) || 0));
+    if (!(qtd > 0)) return { ok: false, erro: 'Escreva o peso bruto (maior que zero).' };
+    const antes = { qtdProd: l.qtdProd, porcoes: l.porcoes || 0, pesoPronto: l.pesoPronto || 0 };
+    l.qtdProd = qtd; l.porcoes = porc;
+    if (l.perda && novo.pesoPronto != null) { l.pesoPronto = r3(novo.pesoPronto); l.perda = perdaDe(l.qtdProd, l.pesoPronto); }
+    recalcCusto(l, antes.qtdProd);
+    l.correcoes = [{ em: new Date().toISOString(), por: quem || (perfil ? perfil.nome : ''), antes, depois: { qtdProd: l.qtdProd, porcoes: l.porcoes, pesoPronto: l.pesoPronto || 0 } }].concat(l.correcoes || []).slice(0, 20);
+    gravarLanc(l);
+    return { ok: true };
+  }
+  // junta a produção "origem" na "destino" (mesmo produto): soma peso bruto, porções e etiquetas; a origem sai dos totais
+  // e as etiquetas dela continuam valendo (apontam para a produção agrupada)
+  function agruparLancs(destId, origemId, quem) {
+    const a = lancamento(destId), b = lancamento(origemId);
+    if (!a || !b || a.id === b.id || a.status === 'cancelado' || b.status === 'cancelado') return { ok: false, erro: 'Produção não encontrada.' };
+    if (a.produtoId !== b.produtoId || a.unidade !== b.unidade) return { ok: false, erro: 'Só dá para juntar produções do mesmo produto e unidade.' };
+    if (prodConferida(a) || prodConferida(b)) return { ok: false, erro: 'Uma delas já foi conferida no estoque. Desfaça a conferência antes de juntar.' };
+    const qa = a.qtdProd;
+    a.qtdProd = r3(a.qtdProd + b.qtdProd); a.porcoes = (a.porcoes || 0) + (b.porcoes || 0);
+    a.etiquetas = (a.etiquetas || 0) + (b.etiquetas || 0); a.reimpressoes = (a.reimpressoes || []).concat(b.reimpressoes || []);
+    if (a.perda || b.perda) { a.pesoPronto = r3((a.pesoPronto || (a.perda ? 0 : qa)) + (b.pesoPronto || (b.perda ? 0 : b.qtdProd))); a.perda = perdaDe(a.qtdProd, a.pesoPronto); }
+    if (a.custo && b.custo) { const total = Math.round((Number(a.custo.total) + Number(b.custo.total)) * 100) / 100; a.custo = Object.assign({}, a.custo, { qtd: r3(a.custo.qtd + b.custo.qtd), total, porcao: a.porcoes > 0 ? Math.round(total / a.porcoes * 10000) / 10000 : 0 }); }
+    else recalcCusto(a, qa);
+    const em = new Date().toISOString(), por = quem || (perfil ? perfil.nome : '');
+    a.agrupados = (a.agrupados || []).concat([{ id: b.id, lote: b.lote, qtdProd: b.qtdProd, porcoes: b.porcoes || 0, em, por }]);
+    Object.assign(b, { status: 'cancelado', motivo: 'Juntada na produção do lote ' + a.lote, canceladoEm: em, canceladoPor: por, agrupadoEm: a.id });
+    gravarLanc(a); gravarLanc(b);
+    return { ok: true };
+  }
   function cancelar(id, motivo, quem) {
     const l = lancamento(id); if (!l) return false;
     Object.assign(l, { status: 'cancelado', motivo, canceladoEm: new Date().toISOString(), canceladoPor: quem || '' });
@@ -1529,7 +1576,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
