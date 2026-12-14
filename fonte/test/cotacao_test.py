@@ -90,6 +90,19 @@ async def main():
         mk = await pg.evaluate("Store.cotacoes()[0].fornecedores.filter(f => f.nome.toLowerCase() === 'makro').map(f => Object.values(f.precos))")
         check(await pg.evaluate("Store.cotacoes()[0].fornecedores.find(f => f.nome === 'Makro').entrega") == ENTREGA, 'data de entrega chega na cotação')
         check(mk == [[4.6]], f'nome igual a um fornecedor já colocado: preços vão para ele, sem duplicar: {mk}')
+        # o mesmo fornecedor abre o link de novo em outro celular (sem a memória do primeiro): não pode ficar trocando de um formulário para o outro
+        await pg2.evaluate("Object.keys(localStorage).filter(k => k.startsWith('cotacaoLink:')).forEach(k => localStorage.removeItem(k))")
+        await pg2.goto(ug); await pg2.reload(); await pg2.wait_for_selector('text=Qual é o nome da sua empresa?')
+        await pg2.fill('#c-emp', 'Makro'); await pg2.click('#f-nova button'); await pg2.wait_for_selector('#f-cot')
+        await pg2.fill('#f-cot input[name^=p_]', '4,40'); await pg2.fill('#f-cot input[name^=m_]', 'Camil'); await pg2.fill('#c-entrega', ENTREGA); await pg2.fill('#c-prazo', '14 dias')
+        await pg2.click('#f-cot button[type=submit]'); await pg2.wait_for_selector('text=Recebido')
+        await pg.wait_for_timeout(1500)
+        amostras = []
+        for _ in range(6):
+            amostras.append(await pg.evaluate("JSON.stringify(Store.cotacoes()[0].fornecedores.filter(f => f.nome.toLowerCase() === 'makro').map(f => [f.token, Object.values(f.precos), (f.tokens || []).length]))"))
+            await pg.wait_for_timeout(400)
+        n0 = await pg.evaluate("Store.cotacoes()[0].atualizadoEm"); await pg.wait_for_timeout(1500); n1 = await pg.evaluate("Store.cotacoes()[0].atualizadoEm")
+        check(len(set(amostras)) == 1 and '[4.4]' in amostras[0] and '1]' in amostras[0] and n0 == n1, f'segundo formulário do mesmo fornecedor: sem oscilar, vale o mais novo: {amostras[0]} {len(set(amostras))} {n0 == n1}')
         await pg2.goto(ug); await pg2.reload(); await pg2.wait_for_selector('text=Qual é o nome da sua empresa?')
         await pg2.fill('#c-emp', 'Novo Atacarejo'); await pg2.click('#f-nova button'); await pg2.wait_for_selector('#f-cot')
         check('para Novo Atacarejo' in await pg2.inner_text('body') and 'Arroz Tio João 5kg' in await pg2.inner_text('body'), 'empresa fora da lista escreve o nome e abre o formulário')
