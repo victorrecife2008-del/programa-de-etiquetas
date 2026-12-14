@@ -185,13 +185,14 @@ const FirebaseSync = (() => {
     try { const x = await ref.get(); if (!x.exists) throw new Error('nao'); d = x.data(); }
     catch (e) { tela('<h1 style="margin:0;font-size:24px">Link de cotação</h1><p class="dica" style="margin:0;font-size:14px">' + (e && e.message === 'nao' ? 'Esta cotação não existe mais ou o link está incompleto.' : 'Não foi possível abrir agora. Confira a internet e tente de novo.') + '</p></div>'); return; }
     const desenhar = (msg) => {
-      const fechada = d.status !== 'aberta', pr = d.precos || {};
+      const fechada = d.status !== 'aberta', pr = d.precos || {}, mc = d.marcas || {};
       tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + (d.fornecedor ? ' · para <b>' + esc(d.fornecedor) + '</b>' : '') + '</p></div>' +
         (msg ? '<div class="aviso ' + (/Recebido/.test(msg) ? 'info' : 'warn') + '" role="status">' + msg + '</div>' : '') +
-        (fechada ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>' : '<p class="dica" style="margin:0">Escreva o <b>preço unitário</b> de cada item (deixe em branco o que não tiver) e o prazo de pagamento.</p>') +
+        (fechada ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>' : '<p class="dica" style="margin:0">Escreva o <b>preço unitário</b> e a <b>marca</b> de cada item (deixe em branco o que não tiver) e o prazo de pagamento.</p>') +
         '<form id="f-cot" style="display:flex;flex-direction:column;gap:8px">' +
-        (d.itens || []).map((i) => '<label class="card linha" style="padding:8px 10px 8px 14px;gap:8px"><span class="tx"><span class="t1">' + esc(i.nome) + '</span><span class="t2">' + esc(String(i.qtd).replace('.', ',')) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></span>' +
-          '<span style="font-size:13px">R$</span><input class="inp" name="p_' + esc(i.chave) + '" inputmode="decimal" autocomplete="off" value="' + (pr[i.chave] ? fmt(pr[i.chave]) : '') + '"' + (fechada ? ' disabled' : '') + ' style="width:100px;height:44px;text-align:right;font-weight:700;font-size:16px" aria-label="Preço de ' + esc(i.nome) + '"></label>').join('') +
+        (d.itens || []).map((i) => '<div class="card" style="padding:8px 10px 8px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:center;gap:8px"><span class="tx" style="flex:1;min-width:0;display:flex;flex-direction:column"><span class="t1" style="font-weight:600">' + esc(i.nome) + '</span><span class="t2 dica" style="margin:0">' + esc(String(i.qtd).replace('.', ',')) + ' ' + esc(String(i.unidade || 'un').toLowerCase()) + '</span></span>' +
+          '<span style="font-size:13px">R$</span><input class="inp" name="p_' + esc(i.chave) + '" inputmode="decimal" autocomplete="off" value="' + (pr[i.chave] ? fmt(pr[i.chave]) : '') + '"' + (fechada ? ' disabled' : '') + ' style="width:100px;height:44px;text-align:right;font-weight:700;font-size:16px" aria-label="Preço de ' + esc(i.nome) + '"></div>' +
+          '<input class="inp" name="m_' + esc(i.chave) + '" autocomplete="off" maxlength="40" placeholder="Marca" value="' + esc(mc[i.chave] || '') + '"' + (fechada ? ' disabled' : '') + ' style="height:40px;font-size:15px" aria-label="Marca de ' + esc(i.nome) + '"></div>').join('') +
         '<div class="campo"><label class="lbl" for="c-prazo">Prazo de pagamento</label><input id="c-prazo" class="inp" value="' + esc(d.prazo || '') + '" placeholder="Ex.: 14 dias, à vista"' + (fechada ? ' disabled' : '') + '></div>' +
         '<div class="campo"><label class="lbl" for="c-nome">Seu nome</label><input id="c-nome" class="inp" value="' + esc(d.nomeContato || '') + '" autocomplete="name"' + (fechada ? ' disabled' : '') + '></div>' +
         '<div class="campo"><label class="lbl" for="c-obs">Observação (opcional)</label><input id="c-obs" class="inp" value="' + esc(d.obs || '') + '" placeholder="Ex.: entrega na quarta"' + (fechada ? ' disabled' : '') + '></div>' +
@@ -199,11 +200,14 @@ const FirebaseSync = (() => {
       const f = document.getElementById('f-cot');
       if (f) f.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const precos = {}; (d.itens || []).forEach((i) => { const el = f.elements['p_' + i.chave]; const v = el ? num(el.value) : 0; if (v) precos[i.chave] = Math.round(v * 10000) / 10000; });
+        const precos = {}, marcas = {}; (d.itens || []).forEach((i) => { const el = f.elements['p_' + i.chave]; const v = el ? num(el.value) : 0; if (v) precos[i.chave] = Math.round(v * 10000) / 10000; const em = f.elements['m_' + i.chave]; const mv = em ? em.value.trim().slice(0, 40) : ''; if (mv) marcas[i.chave] = mv; });
         if (!Object.keys(precos).length) { desenhar('Escreva pelo menos um preço.'); return; }
-        const up = { precos, prazo: document.getElementById('c-prazo').value.trim().slice(0, 80), obs: document.getElementById('c-obs').value.trim().slice(0, 300), nomeContato: document.getElementById('c-nome').value.trim().slice(0, 80), respondidoEm: new Date().toISOString() };
+        const up = { precos, marcas, prazo: document.getElementById('c-prazo').value.trim().slice(0, 80), obs: document.getElementById('c-obs').value.trim().slice(0, 300), nomeContato: document.getElementById('c-nome').value.trim().slice(0, 80), respondidoEm: new Date().toISOString() };
         const bt = f.querySelector('button[type=submit]'); if (bt) { bt.disabled = true; bt.textContent = 'Enviando…'; }
-        try { await ref.update(up); Object.assign(d, up); desenhar('<b>Recebido!</b> Os preços chegaram para a Pizzaria Matuta. Se precisar, você pode corrigir e enviar de novo.'); }
+        try {
+          try { await ref.update(up); }
+          catch (e1) { if (!(e1 && /permission/i.test(e1.code || e1.message || ''))) throw e1; delete up.marcas; await ref.update(up); } // marca ainda não liberada no banco: manda só os preços
+          Object.assign(d, up); desenhar('<b>Recebido!</b> Os preços chegaram para a Pizzaria Matuta. Se precisar, você pode corrigir e enviar de novo.'); }
         catch (er) { desenhar('Não foi possível enviar agora. Confira a internet e tente de novo.'); }
       });
     };
