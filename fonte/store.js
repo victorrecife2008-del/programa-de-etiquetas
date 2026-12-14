@@ -482,7 +482,7 @@ const Store = (() => {
   const estoqueRel = (nome) => mem.estoque.get(idEstoqueRel(nome)) || null;
   const estoqueCarregado = (nome) => modo !== 'nuvem' || !!mem.estoqueTodos || !!(mem.estoqueVisto && mem.estoqueVisto.has(idEstoqueRel(nome))) || !!estoqueRel(nome);
   // ----- Contagem diária às cegas: antes de usar o app, o responsável do estoque conta alguns itens sorteados do dia -----
-  const CONTAGEM_PADRAO = { ativo: true, grupos: [{ nome: 'Porções', busca: 'porc', n: 3 }, { nome: 'Bebidas', busca: 'bebida', n: 2 }] };
+  const CONTAGEM_PADRAO = { ativo: true, grupos: [{ nome: 'Porções', busca: 'porc', n: 3 }, { nome: 'Bebidas', busca: 'bebida', n: 2 }], pessoal: { desde: '2026-12-15', n: 3 } };
   const cfgContagem = () => Object.assign({}, CONTAGEM_PADRAO, mem.config.contagemDiaria || {});
   function sorteio(seed) { let h = 2166136261; for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; }; }
   // itens do dia: sorteados pela loja + dia (os mesmos em qualquer aparelho), só de itens que a loja controla
@@ -496,11 +496,21 @@ const Store = (() => {
     });
     return out;
   }
+  // contagem de cada responsável (a partir de cfg.pessoal.desde): cada pessoa conta os seus itens sorteados antes de usar o app
+  const contagemPessoalAtiva = (dia) => { const p = cfgContagem().pessoal; return !!(p && p.n > 0 && (dia || diaKey(new Date())) >= (p.desde || '')); };
+  function itensContagemPessoa(loja, uidP, dia) {
+    const doc = estoqueRel(loja); if (!doc) return [];
+    const d = dia || diaKey(new Date()), rnd = sorteio(norm(loja) + '|' + d + '|' + (uidP || '')), out = [];
+    const cand = (doc.itens || []).filter((i) => i.controla !== false && i.nome).sort((x, y) => String(x.id).localeCompare(String(y.id)));
+    for (let k = 0; k < (cfgContagem().pessoal.n || 3) && cand.length; k++) { const it = cand.splice(Math.floor(rnd() * cand.length), 1)[0]; out.push({ id: it.id, nome: it.nome, unidade: it.unidade || '', grupo: it.grupo || 'Itens' }); }
+    return out;
+  }
+  const contagemPessoa = (loja, uidP, dia) => { const doc = estoqueRel(loja), d = dia || diaKey(new Date()); return (doc && doc.contagensPessoa && doc.contagensPessoa[d] && doc.contagensPessoa[d][uidP]) || null; };
   const contagemDoDia = (loja, dia) => { const doc = estoqueRel(loja); return (doc && doc.contagensDia && doc.contagensDia[dia || diaKey(new Date())]) || null; };
   // registra a contagem: guarda sistema × contado, ajusta o saldo para o contado (vale como contagem do item)
-  function registrarContagemDiaria(loja, contados) {
-    const doc = docEstoque(loja), dia = diaKey(new Date()), agora = new Date().toISOString(), por = perfil ? perfil.nome : '';
-    const itens = itensContagemDia(loja, dia).map((x) => {
+  function registrarContagemDiaria(loja, contados, pessoal) {
+    const doc = docEstoque(loja), dia = diaKey(new Date()), agora = new Date().toISOString(), por = perfil ? perfil.nome : '', eu = perfil ? perfil.uid : '-';
+    const itens = (pessoal ? itensContagemPessoa(loja, eu, dia) : itensContagemDia(loja, dia)).map((x) => {
       const it = (doc.itens || []).find((i) => i.id === x.id); if (!it) return null;
       const sistema = Math.round((Number(it.atual) || 0) * 1000) / 1000, contado = Math.round(Number(contados[x.id]) * 1000) / 1000;
       const dif = Math.round((contado - sistema) * 1000) / 1000;
@@ -508,9 +518,17 @@ const Store = (() => {
       if (dif) registrarMov(doc, it, 'ajuste', dif, 'Contagem diária', '');
       return { id: it.id, nome: it.nome, grupo: x.grupo, unidade: it.unidade || '', sistema, contado, dif, custo: Number(it.custo) || 0 };
     }).filter(Boolean);
+    const lim = diaKey(addDias(new Date(), -90));
+    if (pessoal) {
+      doc.contagensPessoa = doc.contagensPessoa || {}; doc.contagensPessoa[dia] = doc.contagensPessoa[dia] || {};
+      doc.contagensPessoa[dia][eu] = { por, em: agora, itens };
+      Object.keys(doc.contagensPessoa).forEach((k) => { if (k < lim) delete doc.contagensPessoa[k]; });
+      salvarEstoqueRel(loja, doc);
+      return doc.contagensPessoa[dia][eu];
+    }
     doc.contagensDia = doc.contagensDia || {};
     doc.contagensDia[dia] = { por, em: agora, itens };
-    const lim = diaKey(addDias(new Date(), -90)); Object.keys(doc.contagensDia).forEach((k) => { if (k < lim) delete doc.contagensDia[k]; });
+    Object.keys(doc.contagensDia).forEach((k) => { if (k < lim) delete doc.contagensDia[k]; });
     salvarEstoqueRel(loja, doc);
     return doc.contagensDia[dia];
   }
@@ -1508,7 +1526,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
