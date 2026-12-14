@@ -177,6 +177,7 @@ const FirebaseSync = (() => {
     location.reload();
   }
   // ===== Fornecedor preenche os preços da cotação pelo link (sem login) =====
+  const PRAZOS_COT = ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '45 dias', '28/35 dias', '28/35/42 dias', '30/60/90 dias'];
   async function responderCotacao(token) {
     const ref = db.doc('respostasCotacao/' + token);
     const num = (v) => { const n = Number(String(v || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
@@ -220,11 +221,18 @@ const FirebaseSync = (() => {
           '<span style="font-size:13px">R$</span><input class="inp" name="p_' + esc(i.chave) + '" inputmode="decimal" autocomplete="off" value="' + (pr[i.chave] ? fmt(pr[i.chave]) : '') + '"' + (fechada ? ' disabled' : '') + ' style="width:100px;height:44px;text-align:right;font-weight:700;font-size:16px" aria-label="Preço de ' + esc(i.nome) + '"></div>' +
           '<input class="inp" name="m_' + esc(i.chave) + '" autocomplete="off" maxlength="40" placeholder="Marca (obrigatória)" value="' + esc(mc[i.chave] || '') + '"' + (fechada ? ' disabled' : '') + ' style="height:40px;font-size:15px" aria-label="Marca de ' + esc(i.nome) + '"></div>').join('') +
         '<div class="campo"><label class="lbl" for="c-entrega">Data de entrega (obrigatória)</label><input id="c-entrega" class="inp" type="date" min="' + new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) + '" value="' + esc(d.entrega || '') + '"' + (fechada ? ' disabled' : '') + '></div>' +
-        '<div class="campo"><label class="lbl" for="c-prazo">Prazo de pagamento (obrigatório)</label><input id="c-prazo" class="inp" value="' + esc(d.prazo || '') + '" placeholder="Ex.: 14 dias, à vista"' + (fechada ? ' disabled' : '') + '></div>' +
+        '<div class="campo"><span class="lbl">Prazo de pagamento (obrigatório)</span>' + (fechada ? '' : '<div id="c-prazos" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">' + PRAZOS_COT.map((x) => { const on = String(d.prazo || '').trim().toLowerCase() === x.toLowerCase(); return '<button type="button" data-pz="' + esc(x) + '" aria-pressed="' + on + '" style="padding:8px 12px;border-radius:999px;font-size:14px;font-weight:600;white-space:nowrap;border:1.5px solid ' + (on ? 'var(--green,#1E6B2F);background:var(--green,#1E6B2F);color:#fff' : 'var(--line,#D8C9B4);background:#fff;color:inherit') + '">' + esc(x) + '</button>'; }).join('') + '</div>') +
+          '<label class="lbl" for="c-prazo" style="font-weight:400;font-size:13px">' + (fechada ? '' : 'Ou escreva outro prazo:') + '</label><input id="c-prazo" class="inp" value="' + esc(d.prazo || '') + '" placeholder="Ex.: 20 dias, boleto 15/30"' + (fechada ? ' disabled' : '') + '></div>' +
         '<div class="campo"><label class="lbl" for="c-nome">Seu nome</label><input id="c-nome" class="inp" value="' + esc(d.nomeContato || '') + '" autocomplete="name"' + (fechada ? ' disabled' : '') + '></div>' +
         '<div class="campo"><label class="lbl" for="c-obs">Observação (opcional)</label><input id="c-obs" class="inp" value="' + esc(d.obs || '') + '" placeholder="Ex.: entrega na quarta"' + (fechada ? ' disabled' : '') + '></div>' +
         (fechada ? '' : '<div id="c-msg" class="aviso warn" role="alert" style="display:none"></div><button class="btn" type="submit">' + (d.respondidoEm ? 'Atualizar preços' : 'Enviar preços') + '</button>') + '</form>');
       const f = document.getElementById('f-cot');
+      const pzs = document.getElementById('c-prazos'), pzi = document.getElementById('c-prazo');
+      const marcarPz = () => pzs.querySelectorAll('[data-pz]').forEach((x) => { const on = x.dataset.pz.toLowerCase() === pzi.value.trim().toLowerCase(); x.setAttribute('aria-pressed', on); x.style.background = on ? 'var(--green,#1E6B2F)' : '#fff'; x.style.color = on ? '#fff' : 'inherit'; x.style.borderColor = on ? 'var(--green,#1E6B2F)' : 'var(--line,#D8C9B4)'; });
+      if (pzs && pzi) {
+        pzs.addEventListener('click', (e) => { const b = e.target.closest('[data-pz]'); if (!b) return; pzi.value = b.dataset.pz; pzi.style.borderColor = ''; marcarPz(); });
+        pzi.addEventListener('input', marcarPz);
+      }
       if (f) f.addEventListener('submit', async (e) => {
         e.preventDefault();
         const precos = {}, marcas = {}; (d.itens || []).forEach((i) => { const el = f.elements['p_' + i.chave]; const v = el ? num(el.value) : 0; if (v) precos[i.chave] = Math.round(v * 10000) / 10000; const em = f.elements['m_' + i.chave]; const mv = em ? em.value.trim().slice(0, 40) : ''; if (mv) marcas[i.chave] = mv; });
