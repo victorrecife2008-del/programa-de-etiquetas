@@ -49,6 +49,11 @@ async def main():
         await pg.click('[data-a=cotEsc][data-v="Assaí"]'); await pg.wait_for_timeout(200)
         # link para o fornecedor preencher
         await pg.click('[data-a=cotAddF]'); await pg.fill('#cf-nome', 'Mix Mateus'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(300)
+        # escolher a unidade: kg, un ou cx
+        check(await pg.eval_on_selector('[data-cu="0"]', 'e => [...e.options].map(o => o.value).slice(0,3).join()') == 'kg,un,cx', 'tem kg, un e cx')
+        await pg.select_option('[data-cu="0"]', 'cx'); await pg.wait_for_timeout(300)
+        check(await pg.evaluate("Store.cotacoes()[0].itens[0].unidade") == 'cx', 'item passa a ser em caixa')
+        await pg.select_option('[data-cu="0"]', 'un'); await pg.wait_for_timeout(300)
         # trocar só o nome que o fornecedor vê
         await pg.click('[data-a=cotNomear]'); await pg.fill('#cn-nome', 'Arroz Tio João 5kg'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(300)
         it0 = await pg.evaluate("Store.cotacoes()[0].itens[0]")

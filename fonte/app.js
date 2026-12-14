@@ -1175,6 +1175,7 @@
       ps.map((p) => '<div class="card" style="display:flex;flex-direction:column;gap:8px"><a href="#/pedidos/' + p.id + '" style="text-decoration:none;color:inherit;display:flex;justify-content:space-between;gap:8px"><span><b>nº ' + esc(S.numPedido(p)) + ' · ' + esc(p.fornecedor) + '</b><br><span class="dica">Entrega ' + S.fmtData(S.deKey(p.dia)) + ' · ' + plural((p.itens || []).length, 'item', 'itens') + (p.enviadoEm ? ' · <b style="color:var(--green)">enviado</b>' : '') + '</span></span><b>' + R2c(p.valor) + '</b></a>' +
         '<div class="grid2"><button class="btn sec2 peq" data-a="cotPedPdf" data-id="' + p.id + '">' + I.pdf + 'PDF</button><button class="btn wpp peq" data-a="cotPedWpp" data-id="' + p.id + '">' + I.wpp + 'Enviar ao fornecedor</button></div></div>').join('');
   }
+  const UN_COT = ['kg', 'un', 'cx'];
   const nomeF = (i) => i.nomeCot || i.nome; // nome que o fornecedor vê (o produto continua o mesmo)
   const R2c = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
   const numBR = (v) => { const n = Number(String(v || '').replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
@@ -1218,7 +1219,8 @@
       html += '<div class="card" style="padding:8px 10px 8px 14px;display:flex;gap:8px;align-items:center"><span style="flex:1;min-width:0;display:flex;flex-direction:column"' + (fechada ? '' : ' data-a="cotNomear" data-i="' + k + '" role="button" tabindex="0" style="cursor:pointer"') + '><span style="font-weight:600">' + esc(nomeF(i)) + (fechada ? '' : ' <span aria-hidden="true" style="font-size:12px;color:var(--quiet)">✎</span>') + '</span>' + (i.nomeCot ? '<span class="dica" style="margin:0">Produto: ' + esc(i.nome) + '</span>' : '') +
         '<span class="dica" style="margin:0">' + (e ? 'Em estoque: <b style="color:' + (e.atual <= 0 ? '#B3261E' : 'inherit') + '">' + S.fmtNum(e.atual) + ' ' + esc(e.unidade || un) + '</b>' + (e.vendaDia ? ' · usa ~' + S.fmtNum(Math.round(e.vendaDia * 10) / 10) + '/dia' : '') : 'Sem estoque no sistema') + '</span></span>' +
         '<label style="display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--quiet)">Pedir<input class="inp" data-cq="' + k + '" inputmode="decimal" value="' + (i.qtd ? String(i.qtd).replace('.', ',') : '') + '" ' + (fechada ? 'disabled ' : '') + 'style="width:74px;height:42px;text-align:center;font-weight:700;font-size:16px"></label>' +
-        '<span style="font-size:13px;width:26px">' + esc(un) + '</span>' + (fechada ? '' : '<button class="lnk perigo" data-a="cotTirar" data-i="' + k + '" aria-label="Tirar ' + esc(i.nome) + '" style="min-height:0;padding:4px">✕</button>') + '</div>';
+        (fechada ? '<span style="font-size:13px;width:30px">' + esc(un) + '</span>' : '<select class="inp" data-cu="' + k + '" aria-label="Unidade de ' + esc(nomeF(i)) + '" style="width:64px;height:42px;padding:0 4px;font-size:14px;font-weight:600">' +
+          UN_COT.concat(UN_COT.includes(un) ? [] : [un]).map((u) => '<option value="' + esc(u) + '"' + (u === un ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select>') + (fechada ? '' : '<button class="lnk perigo" data-a="cotTirar" data-i="' + k + '" aria-label="Tirar ' + esc(i.nome) + '" style="min-height:0;padding:4px">✕</button>') + '</div>';
     });
     if (!fechada) html += '<div class="grid2"><button class="btn sec2 peq" data-a="cotAdd">' + I.mais + 'Adicionar produto</button><button class="btn sec2 peq" data-a="cotSugerir">Sugerir pelo estoque</button></div>';
     // 2. fornecedores
@@ -1261,7 +1263,7 @@
         if (el.dataset.cp != null) { const [fi, ch] = el.dataset.cp.split('|'); const f = forns[Number(fi)]; if (f) { f.precos = f.precos || {}; f.precos[ch] = numBR(el.value); clearTimeout(ui.cotT); ui.cotT = setTimeout(salvar, 600); } }
         if (el.dataset.cpz != null) { const f = forns[Number(el.dataset.cpz)]; if (f) { f.prazo = el.value; clearTimeout(ui.cotT); ui.cotT = setTimeout(salvar, 600); } }
       },
-      change: () => { clearTimeout(ui.cotT); salvar(); atualizar(); },
+      change: (el) => { if (el.dataset.cu != null) { const i = c.itens[Number(el.dataset.cu)]; if (i) i.unidade = el.value; } clearTimeout(ui.cotT); salvar(); atualizar(); },
       cotAdd: () => escolherProdutoPedido({ itens: [] }, (x) => {
         if (c.itens.some((i) => i.produtoId === x.id)) { toast(x.nome + ' já está na lista.'); return; }
         c.itens.push({ chave: uidCot(), produtoId: x.id, nome: x.nome, unidade: unidadeDoProduto(x), qtd: 0 }); salvar(); atualizar(); }),
