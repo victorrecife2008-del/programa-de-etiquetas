@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'ad2faeef1b'; window.__VERSAO_EM = '2026-12-14T15:19:46Z';
+window.__VERSAO = '0c7cc3bf51'; window.__VERSAO_EM = '2026-12-14T15:24:37Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -2466,27 +2466,28 @@ const FirebaseSync = (() => {
     catch (e) { tela('<h1 style="margin:0;font-size:24px">Link de cotação</h1><p class="dica" style="margin:0;font-size:14px">' + (e && e.message === 'nao' ? 'Esta cotação não existe mais ou o link está incompleto.' : 'Não foi possível abrir agora. Confira a internet e tente de novo.') + '</p></div>'); return; }
     // link único (lista de transmissão): o fornecedor escolhe a empresa e vai para o link dela
     if (d.tipo === 'geral') {
-      const emp = (d.empresas || []).filter((x) => x && x.nome && x.token);
+      // link único: o fornecedor só escreve o nome da empresa dele (não vê os outros fornecedores)
       tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + '</p></div>' +
         (d.status !== 'aberta' ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>'
-          : '<p style="margin:0;font-size:16px"><b>Qual é a sua empresa?</b></p><div style="display:flex;flex-direction:column;gap:8px">' +
-            emp.map((x) => '<button class="btn sec2" type="button" data-tok="' + esc(x.token) + '">' + esc(x.nome) + '</button>').join('') + '</div>' +
-            '<form id="f-nova" style="display:flex;flex-direction:column;gap:8px;margin-top:6px"><label class="lbl" for="c-emp">Sua empresa não está na lista? Escreva o nome:</label><input id="c-emp" class="inp" maxlength="60" autocomplete="organization" placeholder="Nome da empresa"><button class="btn" type="submit">Continuar</button><span id="c-err" class="dica" style="margin:0;color:#B3261E"></span></form>'));
+          : '<form id="f-nova" style="display:flex;flex-direction:column;gap:8px"><label class="lbl" for="c-emp" style="font-size:16px">Qual é o nome da sua empresa?</label><input id="c-emp" class="inp" maxlength="60" autocomplete="organization" placeholder="Nome da empresa"><button class="btn" type="submit">Continuar</button><span id="c-err" class="dica" style="margin:0;color:#B3261E"></span></form>'));
       const fn = document.getElementById('f-nova');
+      const chave = 'cotacaoLink:' + token;
+      let salvo = {}; try { salvo = JSON.parse(localStorage.getItem(chave) || '{}'); } catch (e) { salvo = {}; }
+      if (fn && salvo.nome) document.getElementById('c-emp').value = salvo.nome;
       if (fn) fn.addEventListener('submit', async (e) => {
         e.preventDefault();
         const nome = document.getElementById('c-emp').value.trim().replace(/\s+/g, ' ');
         if (nome.length < 2) { document.getElementById('c-err').textContent = 'Escreva o nome da empresa.'; return; }
-        const igual = emp.find((x) => x.nome.toLowerCase() === nome.toLowerCase());
-        if (igual) { location.hash = '#/responder/' + igual.token; location.reload(); return; }
+        // o mesmo aparelho volta para o formulário que já tinha começado
+        if (salvo.tok && salvo.nome && salvo.nome.toLowerCase() === nome.toLowerCase()) { location.hash = '#/responder/' + salvo.tok; location.reload(); return; }
         const tok = Array.from(crypto.getRandomValues(new Uint8Array(20))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('');
         const bt = fn.querySelector('button'); bt.disabled = true; bt.textContent = 'Abrindo…';
         try {
           await db.doc('respostasCotacao/' + tok).set({ geral: token, autoCadastro: true, loja: d.loja || '', cotacaoId: d.cotacaoId || '', fornecedor: nome, itens: d.itens || [], precos: {}, marcas: {}, prazo: '', obs: '', nomeContato: '', respondidoEm: '', status: 'aberta', criadoEm: new Date().toISOString() });
+          try { localStorage.setItem(chave, JSON.stringify({ nome, tok })); } catch (e2) { /* sem memória no aparelho */ }
           location.hash = '#/responder/' + tok; location.reload();
         } catch (er) { bt.disabled = false; bt.textContent = 'Continuar'; document.getElementById('c-err').textContent = 'Não foi possível agora. Tente de novo ou fale com a Pizzaria Matuta.'; }
       });
-      document.querySelectorAll('[data-tok]').forEach((bt) => bt.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); location.hash = '#/responder/' + bt.dataset.tok; location.reload(); }));
       return;
     }
     const desenhar = (msg) => {
@@ -4133,9 +4134,9 @@ const BtPrinter = (() => {
         cc.fornecedores = cc.fornecedores || []; let mudou = false;
         docs.filter((d) => d.autoCadastro && d.fornecedor).forEach((d) => {
           if (cc.fornecedores.some((f) => f.token === d.token)) return;
-          const mesmo = cc.fornecedores.find((f) => S.norm(f.nome) === S.norm(d.fornecedor) && !f.respondidoEm);
+          const mesmo = cc.fornecedores.find((f) => S.norm(f.nome) === S.norm(d.fornecedor));
           if (mesmo) mesmo.token = d.token; else cc.fornecedores.push({ nome: String(d.fornecedor).slice(0, 60), precos: {}, prazo: '', token: d.token, autoCadastro: true, linkEm: d.criadoEm || '' });
-          mudou = true; toast(d.fornecedor + ' entrou na cotação pelo link.');
+          mudou = true; if (!mesmo) toast(d.fornecedor + ' entrou na cotação pelo link.');
         });
         if (mudou) { S.salvarCotacao(cc); ouvirLinksCot(cc); if (rota().nome === 'cotacao') atualizar(); }
       }));
@@ -4276,14 +4277,13 @@ const BtPrinter = (() => {
       cotLinkGeral: async (b) => {
         if (!itensQ.length) { toast('Coloque a quantidade dos itens antes de mandar o link.'); return; }
         b.disabled = true; b.textContent = 'Criando o link…';
-        for (const f of forns) { if (!(await criarLinkForn(f, true))) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; } }
         if (!c.linkGeral) c.linkGeral = Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
-        try { await S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'aberta', criadoEm: new Date().toISOString(), empresas: forns.map((f) => ({ nome: f.nome, token: f.token })), itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })) }); }
+        try { await S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'aberta', criadoEm: new Date().toISOString(), empresas: [], itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })) }); }
         catch (e) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; }
         salvar(); ouvirLinksCot(c); atualizar();
         const url = URL_APP + '#/responder/' + c.linkGeral, txt = '*Cotação · Pizzaria Matuta*\nOlá! Por favor, abra o link abaixo, escolha a sua empresa e preencha os preços (não precisa de cadastro):\n' + url;
-        modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, ' + (forns.length ? 'escolhe a empresa dele (' + esc(forns.map((f) => f.nome).join(', ')) + ') ou escreve o nome, se não estiver na lista,' : 'escreve o nome da empresa') + ' e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
-          '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Abrir o WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar a mensagem</button><p class="dica" style="margin:0">Quem escrever o nome entra sozinho na cotação. Se adicionar outro fornecedor por aqui, toque de novo neste botão para ele aparecer na lista do link.</p><button class="lnk" data-m="nao">Fechar</button>', {
+        modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, escreve o nome da empresa dele (sem ver os outros) e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
+          '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Abrir o WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar a mensagem</button><p class="dica" style="margin:0">Quem responder entra sozinho na cotação. Se o nome for igual ao de um fornecedor que você já colocou, os preços vão para ele.</p><button class="lnk" data-m="nao">Fechar</button>', {
           wpp: () => { fecharModal(); abrirWhatsTexto(txt); },
           copiar: async () => { try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada. Cole na lista de transmissão.'); } catch (e) { toast('Selecione o link e copie.'); } },
           nao: fecharModal });

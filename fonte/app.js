@@ -1215,9 +1215,9 @@
         cc.fornecedores = cc.fornecedores || []; let mudou = false;
         docs.filter((d) => d.autoCadastro && d.fornecedor).forEach((d) => {
           if (cc.fornecedores.some((f) => f.token === d.token)) return;
-          const mesmo = cc.fornecedores.find((f) => S.norm(f.nome) === S.norm(d.fornecedor) && !f.respondidoEm);
+          const mesmo = cc.fornecedores.find((f) => S.norm(f.nome) === S.norm(d.fornecedor));
           if (mesmo) mesmo.token = d.token; else cc.fornecedores.push({ nome: String(d.fornecedor).slice(0, 60), precos: {}, prazo: '', token: d.token, autoCadastro: true, linkEm: d.criadoEm || '' });
-          mudou = true; toast(d.fornecedor + ' entrou na cotação pelo link.');
+          mudou = true; if (!mesmo) toast(d.fornecedor + ' entrou na cotação pelo link.');
         });
         if (mudou) { S.salvarCotacao(cc); ouvirLinksCot(cc); if (rota().nome === 'cotacao') atualizar(); }
       }));
@@ -1358,14 +1358,13 @@
       cotLinkGeral: async (b) => {
         if (!itensQ.length) { toast('Coloque a quantidade dos itens antes de mandar o link.'); return; }
         b.disabled = true; b.textContent = 'Criando o link…';
-        for (const f of forns) { if (!(await criarLinkForn(f, true))) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; } }
         if (!c.linkGeral) c.linkGeral = Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
-        try { await S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'aberta', criadoEm: new Date().toISOString(), empresas: forns.map((f) => ({ nome: f.nome, token: f.token })), itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })) }); }
+        try { await S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'aberta', criadoEm: new Date().toISOString(), empresas: [], itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd })) }); }
         catch (e) { b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet.'); return; }
         salvar(); ouvirLinksCot(c); atualizar();
         const url = URL_APP + '#/responder/' + c.linkGeral, txt = '*Cotação · Pizzaria Matuta*\nOlá! Por favor, abra o link abaixo, escolha a sua empresa e preencha os preços (não precisa de cadastro):\n' + url;
-        modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, ' + (forns.length ? 'escolhe a empresa dele (' + esc(forns.map((f) => f.nome).join(', ')) + ') ou escreve o nome, se não estiver na lista,' : 'escreve o nome da empresa') + ' e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
-          '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Abrir o WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar a mensagem</button><p class="dica" style="margin:0">Quem escrever o nome entra sozinho na cotação. Se adicionar outro fornecedor por aqui, toque de novo neste botão para ele aparecer na lista do link.</p><button class="lnk" data-m="nao">Fechar</button>', {
+        modal('<h3>Um link para todos</h3><p class="dica" style="margin:0">Mande na <b>lista de transmissão</b> do WhatsApp. Cada fornecedor abre, escreve o nome da empresa dele (sem ver os outros) e preenche. Os preços chegam aqui separados por fornecedor.</p><input class="inp" readonly value="' + esc(url) + '" onclick="this.select()">' +
+          '<button class="btn wpp" data-m="wpp">' + I.wpp + 'Abrir o WhatsApp</button><button class="btn sec2" data-m="copiar">Copiar a mensagem</button><p class="dica" style="margin:0">Quem responder entra sozinho na cotação. Se o nome for igual ao de um fornecedor que você já colocou, os preços vão para ele.</p><button class="lnk" data-m="nao">Fechar</button>', {
           wpp: () => { fecharModal(); abrirWhatsTexto(txt); },
           copiar: async () => { try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada. Cole na lista de transmissão.'); } catch (e) { toast('Selecione o link e copie.'); } },
           nao: fecharModal });

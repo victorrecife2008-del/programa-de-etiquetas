@@ -186,27 +186,28 @@ const FirebaseSync = (() => {
     catch (e) { tela('<h1 style="margin:0;font-size:24px">Link de cotação</h1><p class="dica" style="margin:0;font-size:14px">' + (e && e.message === 'nao' ? 'Esta cotação não existe mais ou o link está incompleto.' : 'Não foi possível abrir agora. Confira a internet e tente de novo.') + '</p></div>'); return; }
     // link único (lista de transmissão): o fornecedor escolhe a empresa e vai para o link dela
     if (d.tipo === 'geral') {
-      const emp = (d.empresas || []).filter((x) => x && x.nome && x.token);
+      // link único: o fornecedor só escreve o nome da empresa dele (não vê os outros fornecedores)
       tela('<h1 style="margin:0;font-size:24px">Cotação · Pizzaria Matuta</h1><p class="dica" style="margin:0;font-size:14px">' + esc(d.loja || '') + '</p></div>' +
         (d.status !== 'aberta' ? '<div class="aviso warn">Esta cotação já foi encerrada. Obrigado!</div>'
-          : '<p style="margin:0;font-size:16px"><b>Qual é a sua empresa?</b></p><div style="display:flex;flex-direction:column;gap:8px">' +
-            emp.map((x) => '<button class="btn sec2" type="button" data-tok="' + esc(x.token) + '">' + esc(x.nome) + '</button>').join('') + '</div>' +
-            '<form id="f-nova" style="display:flex;flex-direction:column;gap:8px;margin-top:6px"><label class="lbl" for="c-emp">Sua empresa não está na lista? Escreva o nome:</label><input id="c-emp" class="inp" maxlength="60" autocomplete="organization" placeholder="Nome da empresa"><button class="btn" type="submit">Continuar</button><span id="c-err" class="dica" style="margin:0;color:#B3261E"></span></form>'));
+          : '<form id="f-nova" style="display:flex;flex-direction:column;gap:8px"><label class="lbl" for="c-emp" style="font-size:16px">Qual é o nome da sua empresa?</label><input id="c-emp" class="inp" maxlength="60" autocomplete="organization" placeholder="Nome da empresa"><button class="btn" type="submit">Continuar</button><span id="c-err" class="dica" style="margin:0;color:#B3261E"></span></form>'));
       const fn = document.getElementById('f-nova');
+      const chave = 'cotacaoLink:' + token;
+      let salvo = {}; try { salvo = JSON.parse(localStorage.getItem(chave) || '{}'); } catch (e) { salvo = {}; }
+      if (fn && salvo.nome) document.getElementById('c-emp').value = salvo.nome;
       if (fn) fn.addEventListener('submit', async (e) => {
         e.preventDefault();
         const nome = document.getElementById('c-emp').value.trim().replace(/\s+/g, ' ');
         if (nome.length < 2) { document.getElementById('c-err').textContent = 'Escreva o nome da empresa.'; return; }
-        const igual = emp.find((x) => x.nome.toLowerCase() === nome.toLowerCase());
-        if (igual) { location.hash = '#/responder/' + igual.token; location.reload(); return; }
+        // o mesmo aparelho volta para o formulário que já tinha começado
+        if (salvo.tok && salvo.nome && salvo.nome.toLowerCase() === nome.toLowerCase()) { location.hash = '#/responder/' + salvo.tok; location.reload(); return; }
         const tok = Array.from(crypto.getRandomValues(new Uint8Array(20))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('');
         const bt = fn.querySelector('button'); bt.disabled = true; bt.textContent = 'Abrindo…';
         try {
           await db.doc('respostasCotacao/' + tok).set({ geral: token, autoCadastro: true, loja: d.loja || '', cotacaoId: d.cotacaoId || '', fornecedor: nome, itens: d.itens || [], precos: {}, marcas: {}, prazo: '', obs: '', nomeContato: '', respondidoEm: '', status: 'aberta', criadoEm: new Date().toISOString() });
+          try { localStorage.setItem(chave, JSON.stringify({ nome, tok })); } catch (e2) { /* sem memória no aparelho */ }
           location.hash = '#/responder/' + tok; location.reload();
         } catch (er) { bt.disabled = false; bt.textContent = 'Continuar'; document.getElementById('c-err').textContent = 'Não foi possível agora. Tente de novo ou fale com a Pizzaria Matuta.'; }
       });
-      document.querySelectorAll('[data-tok]').forEach((bt) => bt.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); location.hash = '#/responder/' + bt.dataset.tok; location.reload(); }));
       return;
     }
     const desenhar = (msg) => {
