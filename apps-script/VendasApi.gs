@@ -66,3 +66,30 @@ function conferirBaixaVendas() {
       Logger.log(loja + ' ' + dia + ': ' + Object.keys(vendas).length + ' vendas baixadas, ' + api.length + ' linhas · ' + top.join(', ')); });
   });
 }
+
+/** Só lê: o que foi vendido ontem e não achou ficha nem item no estoque (não baixou). */
+function itensSemBaixa() {
+  const dia = Utilities.formatDate(new Date(Date.now() - 864e5), 'America/Fortaleza', 'yyyy-MM-dd');
+  const N = function (t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }, N2 = function (t) { return N(t).replace(/[^a-z0-9]/g, ''); };
+  const fs = lerDoc_('config/fichasSaipos'), aj = lerDoc_('config/fichasAjustes') || {};
+  const porc = JSON.parse(fs.porcoes), menu = JSON.parse(fs.menu), ivN = {}, ci = menu.ci || {}, mapa = {};
+  (menu.menu || []).forEach(function (m) { (m[3] || []).forEach(function (v) { ivN[v[0]] = m[1]; }); });
+  porc.forEach(function (f) { if (/POR[CÇ][AÃ]O/i.test(f[1])) return; (f[2] || []).forEach(function (p) { (p[2] || []).forEach(function (v) { mapa[N(ivN[v[0]] || '#') + '|' + (v[1] == null ? '' : N(ci[v[1]] || '#'))] = 1; }); }); });
+  const ign = (aj._ignorar || []).map(N);
+  Object.keys(LOJAS_VENDAS_API).forEach(function (k) {
+    const loja = LOJAS_VENDAS_API[k], idE = 'rel-' + N(loja).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const est = lerDoc_('estoqueSaipos/' + idE) || {}, nomes = {}; (est.itens || []).forEach(function (i) { nomes[N2(i.nome)] = 1; });
+    const doc = lerDoc_('config/vendasApi-' + slugLoja_(loja) + '-' + dia); if (!doc) return;
+    const vendas = JSON.parse(doc.vendas), sem = {};
+    Object.keys(vendas).forEach(function (v) { Object.keys(vendas[v].l).forEach(function (key) {
+      const q = vendas[v].l[key], pe = key.split('||'), prod = pe[0], chs = pe[1] ? pe[1].split('##') : [];
+      if (ign.indexOf(N(prod)) >= 0) { sem['(ignorado) ' + prod] = (sem['(ignorado) ' + prod] || 0) + q; return; }
+      let usou = false;
+      chs.forEach(function (c) { if (mapa[N(prod) + '|' + N(c)]) { usou = true; return; } const nc = c.replace(/^P\d+\s*-\s*/i, ''); if (/massa/i.test(nc)) return; if (!nomes[N2(nc)]) sem['opção: ' + nc] = (sem['opção: ' + nc] || 0) + q; });
+      if (!usou && mapa[N(prod) + '|']) usou = true;
+      if (!usou && nomes[N2(prod)]) usou = true;
+      if (!usou && !chs.some(function (c) { return mapa[N(prod) + '|' + N(c)]; })) sem[prod] = (sem[prod] || 0) + q;
+    }); });
+    Logger.log(loja + ': ' + Object.keys(sem).sort(function (a, b) { return sem[b] - sem[a]; }).map(function (n) { return n + ' ' + sem[n]; }).join(' | '));
+  });
+}
