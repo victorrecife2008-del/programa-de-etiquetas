@@ -1603,13 +1603,15 @@
             linhas.forEach((l) => { const a = acharProduto(l.texto); if (a) { l.produtoId = a.p.id; l.como = a.como; } });
             const unC = (u) => { u = S.norm(u); if (/^(un|und|unid|unidades?)$/.test(u)) return 'un'; if (/^caixas?$/.test(u)) return 'cx'; if (/^baldes?$/.test(u)) return 'balde'; if (/^(sacos?|sc)$/.test(u)) return 'saco'; if (u === 'lt') return 'l'; return u; };
             linhas.forEach((l) => { l.unidade = unC(l.unidade); });
-            conferirVinculos('Conferir a lista', linhas, 'Confira o produto de cada linha. A quantidade e a unidade vêm da lista.', (itens) => {
+            conferirVinculos('Conferir a lista', linhas, 'Confira o produto de cada linha. Na cotação fica o nome que você escreveu; o produto escolhido fica ligado por trás.', (itens) => {
               let n = 0;
               itens.forEach((x) => {
                 const un = x.textoOriginal && !x.produtoId ? unC(x.unidade) : unC(x.unidade);
+                // o nome que vale na cotação é o da lista; o produto fica ligado por trás (estoque, pedido, conferência)
+                const nomeLista = String(x.textoOriginal || x.nome).trim(), nomeCot = x.produtoId && S.norm(nomeLista) !== S.norm(x.nome) ? nomeLista : '';
                 const ex2 = c.itens.find((i) => (x.produtoId && i.produtoId === x.produtoId) || (!x.produtoId && S.norm(i.nome) === S.norm(x.nome)));
-                if (ex2) { ex2.qtd = x.qtd; ex2.unidade = un; delete ex2.qtdAnt; }
-                else c.itens.push({ chave: uidCot(), produtoId: x.produtoId || '', nome: x.nome, unidade: un, qtd: x.qtd });
+                if (ex2) { ex2.qtd = x.qtd; ex2.unidade = un; delete ex2.qtdAnt; if (nomeCot) ex2.nomeCot = nomeCot; else delete ex2.nomeCot; }
+                else c.itens.push(Object.assign({ chave: uidCot(), produtoId: x.produtoId || '', nome: x.nome, unidade: un, qtd: x.qtd }, nomeCot ? { nomeCot } : {}));
                 n++;
               });
               salvar(); atualizar(); toast(plural(n, 'item entrou', 'itens entraram') + ' na cotação.');
