@@ -1448,6 +1448,7 @@
       if ((c.pedidos || []).length) html += cardsPedidosCot(c);
     }
     if (!fechada && S.ehAdmin) html += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center">Apagar esta cotação</button>';
+    if (forns.some((f) => itensQ.some((i) => preco(f, i) > 0))) html += '<button class="btn sec2 peq" data-a="cotTexto">Copiar as respostas (texto)</button>';
     if (c.modo === 'completo') html += '<button class="btn sec2 peq" data-a="cotModo" data-v="simples">Voltar ao modo simples</button>';
     html += '</div>';
     if (c.modo === 'simples') html = telaSimplesCot();
@@ -1485,7 +1486,7 @@
           h += '<div class="card" style="padding:12px 14px"><div style="display:flex;justify-content:space-between;font-weight:800;font-size:17px"><span>Responderam</span><span>' + respond.length + '</span></div></div>';
           if (!forns.length) h += '<div class="vazio">Ninguém respondeu ainda.</div>';
           forns.forEach((f) => { const ok = respond.includes(f); h += '<div class="card linha" style="padding:10px 14px"><span style="width:12px;height:12px;border-radius:50%;flex:none;background:' + (ok ? 'var(--green)' : 'var(--line)') + '"></span><span class="tx" style="margin-left:10px"><span class="t1">' + esc(f.nome) + '</span></span><span class="dica" style="margin:0">' + (ok ? 'respondeu' : 'esperando…') + '</span></div>'; });
-          h += '<button class="btn" data-a="cotSimPasso" data-v="3"' + (respond.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">Ver os preços (' + plural(respond.length, 'resposta', 'respostas') + ') →</button><button class="lnk" data-a="cotSimZap">Mandar o link de novo</button>';
+          h += '<button class="btn" data-a="cotSimPasso" data-v="3"' + (respond.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">Ver os preços (' + plural(respond.length, 'resposta', 'respostas') + ') →</button>' + (respond.length ? '<button class="btn sec2 peq" data-a="cotTexto">Copiar as respostas (texto)</button>' : '') + '<button class="lnk" data-a="cotSimZap">Mandar o link de novo</button>';
         }
         h += '<button class="lnk" data-a="cotSimPasso" data-v="1">← voltar para a lista</button>';
       } else if (passo === 3) {
@@ -1506,6 +1507,7 @@
             '<button class="btn wpp" data-a="cotEmitir" data-i="' + fi + '" style="min-height:50px">' + I.wpp + 'Montar o pedido e mandar</button></div>'; });
         if (semPreco.length) h += '<p class="dica" style="margin:0">Sem preço (fica de fora): ' + esc(semPreco.map((i) => nomeF(i)).join(', ')) + '</p>';
         if ((c.pedidos || []).length) h += cardsPedidosCot(c);
+        h += '<button class="btn sec2 peq" data-a="cotTexto">Copiar as respostas (texto)</button>';
         h += mais('Trocar a data de entrega, digitar preços ou ver tudo lado a lado.');
         if (nomesG.length > 1) h += '<button class="lnk" data-a="cotSimFechar">Fazer todos os pedidos de uma vez (mando depois)</button>';
         h += '<button class="lnk" data-a="cotSimPasso" data-v="2">← esperar mais respostas</button>';
@@ -1520,6 +1522,29 @@
     function fecharLinksCot() {
       if (c.linkGeral) S.salvarLinkCotacao(c.linkGeral, { tipo: 'geral', loja: c.loja, cotacaoId: c.id, status: 'fechada', criadoEm: '', empresas: [] }).catch(() => {});
       forns.forEach((x) => toksF(x).forEach((tk) => { S.salvarLinkCotacao(tk, { loja: c.loja, fornecedor: x.nome, cotacaoId: c.id, status: 'fechada', criadoEm: x.linkEm || '', itens: itensQ.map((i) => ({ chave: i.chave, nome: nomeF(i), unidade: String(i.unidade || 'un').toLowerCase(), qtd: i.qtd, cat: catCot(c, i) })), precos: x.respPrecos || {}, marcas: x.marcas || {}, entrega: x.entrega || '', prazo: x.prazo || '', obs: x.obsForn || '', nomeContato: x.nomeContato || '', respondidoEm: x.respondidoEm || '' }).catch(() => {}); }));
+    }
+    // texto com o que cada fornecedor respondeu (para copiar/mandar quando alguém não consegue abrir o link)
+    function textoRespostasCot() {
+      const R = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ','), un = (i) => String(i.unidade || 'un').toLowerCase();
+      const comPreco = forns.filter((f) => itensQ.some((i) => preco(f, i) > 0));
+      let t = '*Cotação · ' + c.loja + (c.tipoCot ? ' · ' + c.tipoCot : '') + ' · ' + S.fmtData(new Date(c.criadoEm || Date.now())) + '*\n';
+      if (!comPreco.length) return t + '\nNenhum fornecedor mandou preço ainda.';
+      comPreco.forEach((f) => {
+        t += '\n*' + f.nome + '*' + [f.prazo ? 'prazo ' + f.prazo : '', f.entrega ? 'entrega ' + S.fmtData(S.deKey(f.entrega)) : ''].filter(Boolean).map((x) => ' · ' + x).join('') + '\n';
+        itensQ.forEach((i) => { const p = preco(f, i), m = (f.marcas || {})[i.chave]; t += '- ' + nomeF(i) + ' (' + S.fmtNum(i.qtd) + ' ' + un(i) + '): ' + (p > 0 ? R(p) + (m ? ' · ' + m : '') : 'não tem') + '\n'; });
+        if (f.obs) t += 'Obs.: ' + f.obs + '\n';
+      });
+      t += '\n*Mais barato de cada item*\n';
+      itensQ.forEach((i) => { const ps = comPreco.filter((f) => preco(f, i) > 0).sort((a, b) => preco(a, i) - preco(b, i)); t += '- ' + nomeF(i) + ': ' + (ps.length ? ps[0].nome + ' ' + R(preco(ps[0], i)) : 'ninguém cotou') + '\n'; });
+      return t.trim();
+    }
+    function mostrarRespostasCot() {
+      const txt = textoRespostasCot();
+      modal('<h3>Respostas da cotação</h3><p class="dica" style="margin:0">Produto, preço, marca, prazo e entrega de cada fornecedor. Copie e cole onde precisar.</p><textarea class="inp" readonly style="min-height:260px;font-size:13px;font-family:inherit;white-space:pre-wrap">' + esc(txt) + '</textarea>' +
+        '<button class="btn" data-m="copiar">' + I.share + 'Copiar o texto</button><button class="btn wpp" data-m="wpp">' + I.wpp + 'Mandar no WhatsApp</button><button class="btn sec2" data-m="nao">Fechar</button>', {
+        copiar: async (b, m) => { let ok = false; try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) { const ta = $('textarea', m); ta.removeAttribute('readonly'); ta.select(); try { ok = document.execCommand('copy'); } catch (e2) { ok = false; } ta.setAttribute('readonly', ''); } toast(ok ? 'Texto copiado.' : 'Selecione o texto e copie.'); },
+        wpp: () => { fecharModal(); abrirWhatsTexto(txt); },
+        nao: fecharModal });
     }
     // link único (lista de transmissão): devolve o texto da mensagem, ou '' se não deu
     const novoTokenCot = () => Array.from(crypto.getRandomValues(new Uint8Array(15))).map((x) => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 57]).join('') + uidCot().slice(-5);
@@ -1618,6 +1643,7 @@
         const txt = await criarLinkGeral(); if (!txt) { if (tokenNovo) delete c.linkGeral; b.disabled = false; atualizar(); toast('Não foi possível criar o link agora. Confira a internet e mande de novo.'); return; }
         c.enviadoEm = c.enviadoEm || new Date().toISOString(); salvar(); atualizar();
       },
+      cotTexto: () => mostrarRespostasCot(),
       cotSimPasso: (b) => { ui.cotPasso = Object.assign({}, ui.cotPasso, { [c.id]: Number(b.dataset.v) }); atualizar(); window.scrollTo(0, 0); },
       cotModo: (b) => { c.modo = b.dataset.v; salvar(); atualizar(); window.scrollTo(0, 0); },
       cotSimTipo: (b) => {
