@@ -894,8 +894,15 @@ const Store = (() => {
     if (!it) return { ok: false, erro: 'Escolha um item.' };
     let delta;
     if (m.tipo === 'ajuste') { delta = qtd - (Number(it.atual) || 0); it.atual = r4(qtd); it.contadoEm = new Date().toISOString(); it.contadoPor = perfil ? perfil.nome : ''; }
-    else { delta = m.tipo === 'entrada' ? qtd : -qtd; it.atual = r4((Number(it.atual) || 0) + delta); }
-    registrarMov(doc, it, m.tipo, delta, m.motivo, m.obs);
+    else {
+      delta = m.tipo === 'entrada' ? qtd : -qtd;
+      // compra com o valor unitário pago: o custo do item vira a média ponderada (saldo antigo × custo antigo + compra)
+      const vu = Number(m.custo);
+      if (m.tipo === 'entrada' && vu > 0) { const a = Math.max(0, Number(it.atual) || 0), ca = Number(it.custo) || 0; it.custo = Math.round((a > 0 && ca > 0 ? (a * ca + qtd * vu) / (a + qtd) : vu) * 10000) / 10000; it.ultimaCompra = { valor: vu, em: new Date().toISOString(), qtd }; }
+      it.atual = r4((Number(it.atual) || 0) + delta);
+    }
+    const idMov = registrarMov(doc, it, m.tipo, delta, m.motivo, m.obs);
+    if (m.tipo === 'entrada' && Number(m.custo) > 0) { const mv = doc.manuais.find((x) => x.id === idMov); if (mv) { mv.custo = Number(m.custo); mv.valor = Math.round(Number(m.custo) * qtd * 100) / 100; } }
     salvarEstoqueRel(loja, doc);
     return { ok: true, item: it, delta };
   }

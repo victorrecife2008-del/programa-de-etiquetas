@@ -3139,12 +3139,13 @@
   const TIT_MOV = { entrada: 'Entrada manual', saida: 'Saída manual', ajuste: 'Ajuste de estoque', estorno: 'Estorno' };
   function movModal(tipo, itemId, v) {
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja), itens = (doc && doc.itens) || [];
-    v = v || { busca: '', itemId, qtd: '', motivo: MOTIVOS_MOV[tipo][0], obs: '', unidade: 'UN', grupo: '' };
+    v = v || { busca: '', itemId, qtd: '', motivo: MOTIVOS_MOV[tipo][0], obs: '', unidade: 'UN', grupo: '', custo: '' };
     const it = itens.find((x) => x.id === v.itemId);
     const b = S.norm(v.busca), achados = !it && b ? itens.filter((x) => S.norm(x.nome).includes(b)).slice(0, 8) : [];
     const novo = tipo === 'entrada' && !it && v.busca.trim().length >= 2 && !itens.some((x) => S.norm(x.nome) === b);
     const un = it ? String(it.unidade || '').toLowerCase() : v.unidade.toLowerCase();
-    const ler = (m) => Object.assign(v, { busca: ($('#mv-busca', m) || {}).value != null ? $('#mv-busca', m).value : v.busca, qtd: $('#mv-qtd', m).value, obs: $('#mv-obs', m).value, unidade: ($('#mv-un', m) || {}).value || v.unidade, grupo: ($('#mv-grupo', m) || {}).value != null ? $('#mv-grupo', m).value : v.grupo });
+    const compra = tipo === 'entrada' && v.motivo === 'Compra';
+    const ler = (m) => Object.assign(v, { custo: ($('#mv-custo', m) || {}).value != null ? $('#mv-custo', m).value : v.custo, busca: ($('#mv-busca', m) || {}).value != null ? $('#mv-busca', m).value : v.busca, qtd: $('#mv-qtd', m).value, obs: $('#mv-obs', m).value, unidade: ($('#mv-un', m) || {}).value || v.unidade, grupo: ($('#mv-grupo', m) || {}).value != null ? $('#mv-grupo', m).value : v.grupo });
     modal('<h3>' + TIT_MOV[tipo] + ' · ' + esc(loja) + '</h3>' +
       (it ? '<div class="card linha"><span class="tx"><span class="t1">' + esc(it.nome) + '</span><span class="t2">Saldo no app: ' + fmtQ(it.atual, it.unidade) + '</span></span>' + (itemId ? '' : '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-m="trocar">Trocar</button>') + '</div>'
         : '<div class="campo"><label class="lbl" for="mv-busca">Item</label><input id="mv-busca" class="inp" autocomplete="off" placeholder="Digite o nome do item" value="' + esc(v.busca) + '"></div>' +
@@ -3153,6 +3154,7 @@
           (!achados.length && !novo && b ? '<p class="dica" style="margin:0">Nenhum item com esse nome.' + (tipo === 'entrada' ? '' : ' Para item novo, use Entrada.') + '</p>' : '')) +
       '<div class="campo"><label class="lbl" for="mv-qtd">' + (tipo === 'ajuste' ? 'Quantidade que tem agora (contada)' : 'Quantidade') + (un ? ' (' + esc(un) + ')' : '') + '</label><input id="mv-qtd" class="inp" inputmode="decimal" value="' + esc(v.qtd) + '"' + (it ? ' autofocus' : '') + '></div>' +
       '<div class="campo"><span class="lbl">Motivo</span><div class="chips">' + MOTIVOS_MOV[tipo].map((x) => '<button class="chip" data-m="motivo" data-v="' + esc(x) + '" aria-pressed="' + (v.motivo === x) + '">' + esc(x) + '</button>').join('') + '</div></div>' +
+      (compra ? '<div class="campo"><label class="lbl" for="mv-custo">Valor unitário pago (R$ por ' + esc(un || 'unidade') + ')</label><input id="mv-custo" class="inp" inputmode="decimal" placeholder="0,00" value="' + esc(v.custo) + '">' + (it && Number(it.custo) > 0 ? '<span class="dica">Custo atual no app: R$ ' + Number(it.custo).toFixed(2).replace('.', ',') + (it.ultimaCompra ? ' · última compra R$ ' + Number(it.ultimaCompra.valor).toFixed(2).replace('.', ',') : '') + '</span>' : '') + '</div>' : '') +
       '<div class="campo"><label class="lbl" for="mv-obs">Observação</label><input id="mv-obs" class="inp" maxlength="120" value="' + esc(v.obs) + '" placeholder="Opcional (ex.: nº da nota, quem levou)"></div>' +
       '<div class="msg-erro" id="mv-err" hidden></div>' +
       '<button class="btn" data-m="ok"' + (tipo === 'saida' ? ' style="background:#9A3412;border-color:#9A3412"' : '') + '>Lançar ' + (tipo === 'entrada' ? 'entrada' : tipo === 'saida' ? 'saída' : 'ajuste') + '</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
@@ -3163,8 +3165,9 @@
       motivo: (bb, m) => { ler(m); v.motivo = bb.dataset.v; movModal(tipo, itemId, v); },
       ok: (bb, m) => {
         ler(m);
-        const q = S.num(v.qtd);
-        const r = S.movimentarEstoque(loja, { itemId: v.itemId, nome: it ? '' : v.busca, grupo: v.grupo, unidade: v.unidade, tipo, qtd: v.qtd === '' ? NaN : q, motivo: v.motivo, obs: v.obs.trim() });
+        const q = S.num(v.qtd), vu = S.num(v.custo);
+        if (compra && !(vu > 0)) { const e = $('#mv-err', m); e.textContent = 'Informe o valor unitário que foi pago na compra.'; e.hidden = false; const c0 = $('#mv-custo', m); if (c0) c0.focus(); return; }
+        const r = S.movimentarEstoque(loja, { itemId: v.itemId, nome: it ? '' : v.busca, grupo: v.grupo, unidade: v.unidade, tipo, qtd: v.qtd === '' ? NaN : q, motivo: v.motivo, obs: v.obs.trim(), custo: compra ? vu : 0 });
         if (!r.ok) { const e = $('#mv-err', m); e.textContent = r.erro; e.hidden = false; return; }
         fecharModal();
         toast(TIT_MOV[tipo] + ': ' + r.item.nome + ' ' + (r.delta >= 0 ? '+' : '−') + fmtQ(Math.abs(r.delta), r.item.unidade) + ' · saldo ' + fmtQ(r.item.atual, r.item.unidade) + '.');
