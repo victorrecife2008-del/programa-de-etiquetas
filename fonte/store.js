@@ -1248,7 +1248,9 @@ const Store = (() => {
     const ci = (F.menu || {}).ci || {}, mapa = {};
     F.lista.forEach((f) => Object.keys(f.pares || {}).forEach((p) => { const [iv, ch] = p.split(':'); const k = N(ivN[iv] || '#' + iv) + '|' + (ch === 'null' ? '' : N(ci[ch] || '#' + ch)); if (!mapa[k]) mapa[k] = f; }));
     const ign = new Set(((mem.fichasAjustes || {})._ignorar || []).map((x) => N(x)));
-    return { N, N2, mapa, ign, temFichas: F.lista.length > 0 };
+    // nome vendido na Saipos → item do estoque com outro nome (ex.: "Água normal" → "ÁGUA SEM GÁS")
+    const vinc = {}; Object.entries((mem.fichasAjustes || {})._vinculos || {}).forEach(([k, v]) => { vinc[N2(k)] = v; });
+    return { N, N2, mapa, ign, vinc, temFichas: F.lista.length > 0 };
   }
   // o que UMA linha vendida (produto + opções escolhidas, quantidade q) consome. somar(nomeDoItem, qtd); sem(nome, q) para o que não achou
   function consumirLinha(ctx, itensEst, prod, chs, q, somar, sem) {
@@ -1259,10 +1261,10 @@ const Store = (() => {
       const f = mapa[N(prod) + '|' + N(c)]; if (f) { usou = true; pizzas += q; f.itens.forEach((i) => somar(i.nome, i.q * q)); return; }
       // opção sem ficha: bebida do combo, borda… baixa 1 do item do estoque com o mesmo nome; massa não tem estoque
       const nomeC = String(c).replace(/^P\d+\s*-\s*/i, ''); if (/massa/i.test(nomeC)) return;
-      const it = itensEst.find((i) => N2(i.nome) === N2(nomeC)); if (it) somar(it.nome, q); else sem('Opção: ' + nomeC, q);
+      const alvoC = ctx.vinc[N2(nomeC)] || nomeC, it = itensEst.find((i) => N2(i.nome) === N2(alvoC)); if (it) somar(it.nome, q); else sem('Opção: ' + nomeC, q);
     });
     if (!usou && mapa[N(prod) + '|']) { usou = true; pizzas += q; mapa[N(prod) + '|'].itens.forEach((i) => somar(i.nome, i.q * q)); }
-    if (!usou) { const it = itensEst.find((i) => N2(i.nome) === N2(prod)); if (it) { usou = true; somar(it.nome, q); } } // bebida e item vendido direto: 1 por unidade
+    if (!usou) { const alvoP = ctx.vinc[N2(prod)] || prod, it = itensEst.find((i) => N2(i.nome) === N2(alvoP)); if (it) { usou = true; somar(it.nome, q); } } // bebida e item vendido direto: 1 por unidade
     if (!usou) sem(prod, q);
     return pizzas;
   }
@@ -1341,6 +1343,14 @@ const Store = (() => {
     const aj = Object.assign({}, mem.fichasAjustes || {}), l = new Set(aj._ignorar || []);
     if (sim === false) Array.from(l).filter((x) => norm(x) === norm(nome)).forEach((x) => l.delete(x)); else l.add(String(nome).trim());
     aj._ignorar = Array.from(l); mem.fichasAjustes = aj; mem.fichasCache = null; emitir('dados');
+    return escrever('config/fichasAjustes', aj);
+  }
+  // liga um nome vendido na Saipos a um item do estoque (vale para todas as lojas); item vazio desfaz
+  function vincularVendaItem(nomeVenda, nomeItem) {
+    const aj = Object.assign({}, mem.fichasAjustes || {}), v = Object.assign({}, aj._vinculos || {});
+    Object.keys(v).filter((k) => norm(k) === norm(nomeVenda)).forEach((k) => delete v[k]);
+    if (nomeItem) v[String(nomeVenda).trim()] = String(nomeItem).trim();
+    aj._vinculos = v; mem.fichasAjustes = aj; mem.fichasCache = null; emitir('dados');
     return escrever('config/fichasAjustes', aj);
   }
   function ajustarFicha(id, itens) {
@@ -1743,7 +1753,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,

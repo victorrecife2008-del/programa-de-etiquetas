@@ -1232,12 +1232,21 @@
           html += '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span><span class="t2">' + (it ? 'tem ' + S.fmtNum(it.atual) + ' ' + esc(String(it.unidade || '').toLowerCase()) + ' → ficaria ' + S.fmtNum(Math.round((Number(it.atual) - q) * 1000) / 1000) : '<b style="color:#B3261E">não está no estoque desta loja</b>') + '</span></span><b style="font-size:18px">−' + S.fmtNum(q) + '</b></div>'; });
         const sem = Object.entries(r.semFicha).sort((a, b) => b[1] - a[1]);
         if (sem.length) html += '<div class="sec-t" style="padding:8px 0 0"><h2>Sem ficha (não baixaria)</h2></div><p class="dica" style="margin:0">Produtos vendidos que não acharam ficha técnica nem item com o mesmo nome no estoque.</p>' +
-          sem.map(([n, q]) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span></span><b>' + S.fmtNum(q) + '</b>' + (/^Opção: /.test(n) ? '' : '<button class="lnk" data-a="testeIgn" data-v="' + esc(n) + '" style="min-height:0;padding:4px 8px">Ignorar</button>') + '</div>').join('');
+          sem.map(([n, q]) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span></span><b>' + S.fmtNum(q) + '</b>' + '<button class="lnk" data-a="testeVinc" data-v="' + esc(n.replace(/^Opção: /, '')) + '" style="min-height:0;padding:4px 8px">Ligar a um item</button>' + (/^Opção: /.test(n) ? '' : '<button class="lnk" data-a="testeIgn" data-v="' + esc(n) + '" style="min-height:0;padding:4px 8px">Ignorar</button>') + '</div>').join('');
         if (r.ignorados) html += '<p class="dica" style="margin:0">' + plural(r.ignorados, 'venda de produto ignorado', 'vendas de produtos ignorados') + ' (não contam).</p>';
       }
     }
     html += '</div>';
-    return { html, aba: 'estoque', acoes: { vendasApiAgora: async (b) => { b.disabled = true; b.textContent = 'Conferindo…'; const r = await S.aplicarVendasApi(true).catch(() => null); toast(r ? 'Vendas conferidas.' : 'Outro aparelho está conferindo agora. Tente em alguns minutos.'); atualizar(); }, testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); }, testeIgn: (b) => { S.ignorarVendaProduto(b.dataset.v); toast(b.dataset.v + ' não entra mais na conta.'); atualizar(); } } };
+    return { html, aba: 'estoque', acoes: { vendasApiAgora: async (b) => { b.disabled = true; b.textContent = 'Conferindo…'; const r = await S.aplicarVendasApi(true).catch(() => null); toast(r ? 'Vendas conferidas.' : 'Outro aparelho está conferindo agora. Tente em alguns minutos.'); atualizar(); }, testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); }, testeVinc: (b) => {
+        const nomeV = b.dataset.v, doc = S.estoqueRel(ui.testeLoja || (S.vendasApiInfo().cfg || {}).lojas?.[0] || S.lojaCotacao()) || { itens: [] };
+        const itens = (doc.itens || []).slice().sort((x, y) => String(x.nome).localeCompare(String(y.nome), 'pt-BR'));
+        const lista = (q) => itens.filter((i) => !q || S.norm(i.nome).includes(S.norm(q))).slice(0, 40).map((i) => '<button class="btn sec2 peq" data-m="vi" data-v="' + esc(i.nome) + '" style="justify-content:flex-start">' + esc(i.nome) + '</button>').join('');
+        modal('<h2>Ligar “' + esc(nomeV) + '”</h2><p class="dica">Quando vender “' + esc(nomeV) + '”, baixa 1 de qual item do estoque? Vale para todas as lojas.</p><input class="inp" id="vi-b" placeholder="Buscar item" autofocus><div id="vi-l" style="display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto;margin-top:6px">' + lista('') + '</div><div class="acoes-modal"><button class="btn sec2" data-m="nao">Cancelar</button></div>', {
+          input: (el, f) => { if (el.id === 'vi-b') $('#vi-l', f).innerHTML = lista(el.value); },
+          vi: (x) => { S.vincularVendaItem(nomeV, x.dataset.v); fecharModal(); toast('“' + nomeV + '” agora baixa ' + x.dataset.v + '.'); atualizar(); },
+          nao: () => fecharModal() });
+      },
+      testeIgn: (b) => { S.ignorarVendaProduto(b.dataset.v); toast(b.dataset.v + ' não entra mais na conta.'); atualizar(); } } };
   };
   VIEWS.cotacoes = () => { if (!S.podeCotar()) { setTimeout(() => ir('#/inicio'), 0); return { html: '', semNav: true }; } return viewListaCotacoes(); };
   function viewListaCotacoes() {
