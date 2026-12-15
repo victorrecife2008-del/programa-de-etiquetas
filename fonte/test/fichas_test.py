@@ -41,31 +41,31 @@ async def main():
         t = await pg.inner_text('body')
         check('PORTUGUESA' in t and 'CALABRESA' not in t.split('Buscar')[-1], 'busca por recheio')
         # formato novo (porções da Saipos): tamanho vem da porção, não do nome
-        porc = [[50, 'BRIGADEIRO', [['MEDIA', {'61': 1, '62': 1}, [[900, 1]]]]], [51, 'BRIGADEIRO', [['GRANDE', {'61': 2, '63': 1}, [[901, 2]]], ['CIDADE', {'61': 2, '63': 1}, [[902, 3]]]]], [52, 'BACON PORÇÃO', [['UN', {'64': 1}, []]]], [53, 'ROMAEU E JULIETA', [['GRANDE', {'65': 2}, []]]]]
+        porc = [[50, 'BRIGADEIRO', [['MEDIA', {'61': 1, '62': 1}, [[900, 1]]]]], [51, 'BRIGADEIRO', [['GRANDE', {'61': 2, '63': 1}, [[901, 2], [903, 4]]], ['CIDADE', {'61': 2, '63': 1}, [[902, 3]]]]], [52, 'BACON PORÇÃO', [['UN', {'64': 1}, []]]], [53, 'ROMAEU E JULIETA', [['GRANDE', {'65': 2}, []]]]]
         insp = {'61': 'BRIGADEIRO PORÇÃO', '62': 'MUSSARELA MEDIA PORÇÃO', '63': 'MUSSARELA GRANDE PORÇÃO', '64': 'BACON', '65': 'DOCE DE GOIABA PORÇÃO'}
         await pg.evaluate("a => firebase.firestore().doc('config/fichasSaipos').set({ porcoes: a[0], insumosPorcoes: a[1] }, { merge: true })", [json.dumps(porc), json.dumps(insp)])
         await pg.wait_for_timeout(300); await pg.fill('#ficha-busca', ''); await pg.wait_for_timeout(200)
         L = await pg.evaluate("Store.fichasTecnicas().lista.map(f => f.sabor + '|' + f.tamanho + '|' + f.itens.map(i => i.q + i.nome).join('+'))")
         check(L == ['BRIGADEIRO|Grande|2BRIGADEIRO PORÇÃO+1MUSSARELA GRANDE PORÇÃO', 'BRIGADEIRO|Média|1BRIGADEIRO PORÇÃO+1MUSSARELA MEDIA PORÇÃO', 'BRIGADEIRO|Cidade|2BRIGADEIRO PORÇÃO+1MUSSARELA GRANDE PORÇÃO', 'ROMEU E JULIETA|Grande|2DOCE DE GOIABA PORÇÃO'], f'porções da Saipos, sem fichas de porção: {L}')
         pares = await pg.evaluate("Store.fichasTecnicas().lista[0].pares")
-        check(pares == {'901:2': {'61': 2, '63': 1}}, f'liga ao produto/opção que dá baixa: {pares}')
+        check(pares == {'901:2': {'61': 2, '63': 1}, '903:4': {'61': 2, '63': 1}}, f'liga ao produto/opção que dá baixa: {pares}')
         t = await pg.inner_text('body'); check('Cidade das Pizzas (1)' in t and 'Grande (2)' in t and 'BACON PORÇÃO' not in t and 'Porções por' not in t, 'tela separa por tamanho e não mostra ficha de porção')
         check('ROMEU' in t and t.count('BRIGADEIRO') >= 1, 'começa em Grande')
         await pg.click('[data-a=fichaTam][data-v="Cidade"]'); await pg.wait_for_timeout(200)
         t = await pg.inner_text('body'); check('ROMEU' not in t.split('Buscar')[-1] and 'BRIGADEIRO' in t and 'metade do recheio' in t, f'aba Cidade das Pizzas só com as fichas Cidade')
         # teste com as vendas da API: aplica a ficha certa por produto + sabor, bebida pelo nome, sem mexer no estoque
-        menu2 = {"menu": [[9, "GRANDE(MASSA ALIMENTICIA)", "PIZZAS", [[901, 1, "Único", []]], []], [10, "RECIFE", "CIDADE DAS PIZZAS", [[902, 1, "Único", []]], []]], "ci": {"2": "BRIGADEIRO", "3": "BRIGADEIRO"}, "ch": {}}
-        vendas = {"Boa Viagem": {"GRANDE(MASSA ALIMENTICIA) ||BRIGADEIRO": 2, "RECIFE||BRIGADEIRO": 1, "Coca-Cola 1L||": 3, "Heineken Long Neck||": 1}}
+        menu2 = {"menu": [[9, "GRANDE(MASSA ALIMENTICIA)", "PIZZAS", [[901, 1, "Único", []]], []], [10, "RECIFE", "CIDADE DAS PIZZAS", [[902, 1, "Único", []]], []], [11, "2 PIZZAS + COCA", "COMBOS", [[903, 1, "Único", []]], []]], "ci": {"2": "BRIGADEIRO", "3": "BRIGADEIRO", "4": "P1-BRIGADEIRO"}, "ch": {}}
+        vendas = {"Boa Viagem": {"GRANDE(MASSA ALIMENTICIA) ||BRIGADEIRO": 2, "RECIFE||BRIGADEIRO": 1, "2 PIZZAS + COCA||P1-BRIGADEIRO##P1-MASSA TRADICIONAL##Coca-Cola 1L##Borda de Catupiry": 1, "Coca-Cola 1L||": 3, "Heineken Long Neck||": 1}}
         await pg.evaluate("Store.movimentarEstoque('Boa Viagem', { nome: 'COCA-COLA 1L', tipo: 'entrada', qtd: 50, unidade: 'UN' })")
         await pg.evaluate("a => { firebase.firestore().doc('config/fichasSaipos').set({ atualizadoEm: '2026-12-14T21:00:00Z', menu: a[0], porcoes: a[2], insumosPorcoes: a[3] }); firebase.firestore().doc('config/testeVendasApi').set({ dia: '2026-12-14', geradoEm: '2026-12-14T23:00:00Z', linhas: a[1], cancelados: JSON.stringify({ 'Boa Viagem': 2 }), vendas: JSON.stringify({ 'Boa Viagem': 5 }) }); }", [json.dumps(menu2), json.dumps(vendas), json.dumps(porc), json.dumps(insp)])
         await pg.wait_for_timeout(400)
         cons = await pg.evaluate("(async () => Store.consumoPelasVendas(await Store.testeVendasApi()))()")
         bv = cons.get('Boa Viagem', {})
-        check(bv.get('itens') == {'BRIGADEIRO PORÇÃO': 6, 'MUSSARELA GRANDE PORÇÃO': 3, 'COCA-COLA 1L': 3} and bv.get('semFicha') == {'Heineken Long Neck': 1}, f'consumo pelas vendas: grande e Cidade com a ficha certa, bebida pelo nome: {bv}')
+        check(bv.get('itens') == {'BRIGADEIRO PORÇÃO': 8, 'MUSSARELA GRANDE PORÇÃO': 4, 'COCA-COLA 1L': 4} and bv.get('semFicha') == {'Heineken Long Neck': 1, 'Opção: Borda de Catupiry': 1}, f'consumo pelas vendas: grande e Cidade com a ficha certa, bebida pelo nome: {bv}')
         est0 = await pg.evaluate("JSON.stringify(Store.estoqueRel('Boa Viagem').itens.map(i => [i.nome, i.atual]))")
         await ir(pg, '#/fichas'); await pg.click('a[href="#/fichas-teste"]'); await pg.wait_for_selector('text=O que baixaria')
         t = await pg.inner_text('body')
-        check('Só teste: nada foi baixado' in t and '−6' in t and 'Heineken Long Neck' in t and 'ficaria 47' in t, 'tela de teste mostra o que baixaria e o que ficou sem ficha')
+        check('Só teste: nada foi baixado' in t and '−8' in t and 'Heineken Long Neck' in t and 'ficaria 46' in t, 'tela de teste mostra o que baixaria e o que ficou sem ficha')
         await pg.screenshot(path='test/shots/fichas-teste.png', full_page=True)
         check(await pg.evaluate("JSON.stringify(Store.estoqueRel('Boa Viagem').itens.map(i => [i.nome, i.atual]))") == est0, 'o teste não mexe no estoque')
         check(not erros, f'sem erros: {erros}')

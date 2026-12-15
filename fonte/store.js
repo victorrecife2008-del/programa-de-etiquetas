@@ -1252,7 +1252,12 @@ const Store = (() => {
       Object.entries(L[loja]).forEach(([k, q]) => {
         const [prod, esc] = k.split('||'), chs = esc ? esc.split('##') : [];
         let usou = false;
-        chs.forEach((c) => { const f = mapa[N(prod) + '|' + N(c)]; if (f) { usou = true; r.pizzas += q; f.itens.forEach((i) => somar(i.nome, i.q * q)); } });
+        chs.forEach((c) => {
+          const f = mapa[N(prod) + '|' + N(c)]; if (f) { usou = true; r.pizzas += q; f.itens.forEach((i) => somar(i.nome, i.q * q)); return; }
+          // opção sem ficha: bebida do combo, borda… baixa 1 do item do estoque com o mesmo nome; massa não tem estoque
+          const nomeC = String(c).replace(/^P\d+\s*-\s*/i, ''); if (/massa/i.test(nomeC)) return;
+          const it = itensEst.find((i) => N2(i.nome) === N2(nomeC)); if (it) somar(it.nome, q); else r.semFicha['Opção: ' + nomeC] = (r.semFicha['Opção: ' + nomeC] || 0) + q;
+        });
         if (!usou && mapa[N(prod) + '|']) { usou = true; r.pizzas += q; mapa[N(prod) + '|'].itens.forEach((i) => somar(i.nome, i.q * q)); }
         if (!usou) { const it = itensEst.find((i) => N2(i.nome) === N2(prod)); if (it) { usou = true; somar(it.nome, q); } } // bebida e item vendido direto: 1 por unidade
         if (!usou) r.semFicha[prod] = (r.semFicha[prod] || 0) + q;
