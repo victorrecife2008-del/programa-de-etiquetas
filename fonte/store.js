@@ -246,6 +246,8 @@ const Store = (() => {
     }, erroSub);
     // fichas técnicas trazidas da Saipos (sabor × tamanho → porções de cada insumo) e os ajustes feitos no app
     rdb.doc('config/fichasSaipos').onSnapshot((s2) => { mem.fichasSaipos = s2.exists ? s2.data() : null; mem.fichasCache = null; if (mem.pronto) emitir('dados'); }, () => {});
+    rdb.doc('config/vendasApi').onSnapshot((s2) => { mem.vendasApiCfg = s2.exists ? s2.data() : null; if (mem.pronto) setTimeout(() => aplicarVendasApi().catch(() => {}), 4000); }, () => {});
+    if (!mem.timerVendasApi) mem.timerVendasApi = setInterval(() => { if (mem.pronto) aplicarVendasApi().catch(() => {}); }, 10 * 60 * 1000);
     rdb.doc('config/fichasAjustes').onSnapshot((s2) => { mem.fichasAjustes = s2.exists ? s2.data() : {}; mem.fichasCache = null; if (mem.pronto) emitir('dados'); }, () => {});
     let assinado = false, mapeando = false;
     if (opcoes && opcoes.usuarios) {
@@ -618,8 +620,10 @@ const Store = (() => {
       return (vistosSet[d] = st);
     };
     const h = doc.histDia = doc.histDia || {}, novasLinhas = [];
+    const api = mem.vendasApiCfg && mem.vendasApiCfg.ativo && (mem.vendasApiCfg.lojas || []).some((l) => norm(l) === norm(nome)) ? mem.vendasApiCfg.desde || '' : '';
     movs.forEach((m, k) => {
       const dia = diaKey(new Date(m.em)), st = setDoDia(dia), ch = chaves[k];
+      if (api && dia >= api && /venda/i.test(m.motivo || '') && !/^api:/.test(m.ident || '')) { puladas++; return; } // essa venda vem pela API
       const ja = st ? st.has(ch) : (corte && m.em <= corte); // dia sem registro: regra antiga (até o último movimento importado)
       if (ja) { puladas++; return; }
       const id = idVinc(m.nome); if (!id) return;
@@ -1237,37 +1241,101 @@ const Store = (() => {
     if (!rdb || modo !== 'nuvem') return mem.testeVendas || null;
     try { const x = await rdb.doc('config/testeVendasApi').get(); return x.exists ? x.data() : null; } catch (e) { return null; }
   }
-  // aplica as fichas técnicas nas vendas (por nome do produto + sabor escolhido) e diz o que baixaria de cada item, por loja. Não mexe no estoque.
-  function consumoPelasVendas(T) {
+  // mapa "produto|opção" → ficha, montado das ligações da Saipos (pelo nome, vale para todas as lojas)
+  function contextoVendas() {
     const F = fichasTecnicas(), N = (t) => norm(t).replace(/\s+/g, ' ').trim(), N2 = (t) => norm(t).replace(/[^a-z0-9]/g, '');
     const ivN = {}; ((F.menu || {}).menu || []).forEach(([id, nome, cat, vars]) => (vars || []).forEach((v) => { ivN[v[0]] = nome; }));
     const ci = (F.menu || {}).ci || {}, mapa = {};
     F.lista.forEach((f) => Object.keys(f.pares || {}).forEach((p) => { const [iv, ch] = p.split(':'); const k = N(ivN[iv] || '#' + iv) + '|' + (ch === 'null' ? '' : N(ci[ch] || '#' + ch)); if (!mapa[k]) mapa[k] = f; }));
-    let L = {}, C = {}, V = {}; try { L = JSON.parse(T.linhas || '{}'); C = JSON.parse(T.cancelados || '{}'); V = JSON.parse(T.vendas || '{}'); } catch (e) { /* nada */ }
     const ign = new Set(((mem.fichasAjustes || {})._ignorar || []).map((x) => N(x)));
+    return { N, N2, mapa, ign, temFichas: F.lista.length > 0 };
+  }
+  // o que UMA linha vendida (produto + opções escolhidas, quantidade q) consome. somar(nomeDoItem, qtd); sem(nome, q) para o que não achou
+  function consumirLinha(ctx, itensEst, prod, chs, q, somar, sem) {
+    const { N, N2, mapa } = ctx;
+    if (ctx.ign.has(N(prod))) return 'ignorado';
+    let usou = false, pizzas = 0;
+    chs.forEach((c) => {
+      const f = mapa[N(prod) + '|' + N(c)]; if (f) { usou = true; pizzas += q; f.itens.forEach((i) => somar(i.nome, i.q * q)); return; }
+      // opção sem ficha: bebida do combo, borda… baixa 1 do item do estoque com o mesmo nome; massa não tem estoque
+      const nomeC = String(c).replace(/^P\d+\s*-\s*/i, ''); if (/massa/i.test(nomeC)) return;
+      const it = itensEst.find((i) => N2(i.nome) === N2(nomeC)); if (it) somar(it.nome, q); else sem('Opção: ' + nomeC, q);
+    });
+    if (!usou && mapa[N(prod) + '|']) { usou = true; pizzas += q; mapa[N(prod) + '|'].itens.forEach((i) => somar(i.nome, i.q * q)); }
+    if (!usou) { const it = itensEst.find((i) => N2(i.nome) === N2(prod)); if (it) { usou = true; somar(it.nome, q); } } // bebida e item vendido direto: 1 por unidade
+    if (!usou) sem(prod, q);
+    return pizzas;
+  }
+  // aplica as fichas técnicas nas vendas (por nome do produto + sabor escolhido) e diz o que baixaria de cada item, por loja. Não mexe no estoque.
+  function consumoPelasVendas(T) {
+    const ctx = contextoVendas();
+    let L = {}, C = {}, V = {}; try { L = JSON.parse(T.linhas || '{}'); C = JSON.parse(T.cancelados || '{}'); V = JSON.parse(T.vendas || '{}'); } catch (e) { /* nada */ }
     const out = {};
     Object.keys(L).forEach((loja) => {
       const doc = estoqueRel(loja), itensEst = (doc && doc.itens) || [];
       const r = { vendas: V[loja] || 0, cancelados: C[loja] || 0, itens: {}, semFicha: {}, pizzas: 0 };
       const somar = (nome, q) => { r.itens[nome] = Math.round(((r.itens[nome] || 0) + q) * 1000) / 1000; };
+      const sem = (n, q) => { r.semFicha[n] = (r.semFicha[n] || 0) + q; };
       Object.entries(L[loja]).forEach(([k, q]) => {
         const [prod, esc] = k.split('||'), chs = esc ? esc.split('##') : [];
-        if (ign.has(N(prod))) { r.ignorados = (r.ignorados || 0) + q; return; } // produto que o dono mandou ignorar
-        let usou = false;
-        chs.forEach((c) => {
-          const f = mapa[N(prod) + '|' + N(c)]; if (f) { usou = true; r.pizzas += q; f.itens.forEach((i) => somar(i.nome, i.q * q)); return; }
-          // opção sem ficha: bebida do combo, borda… baixa 1 do item do estoque com o mesmo nome; massa não tem estoque
-          const nomeC = String(c).replace(/^P\d+\s*-\s*/i, ''); if (/massa/i.test(nomeC)) return;
-          const it = itensEst.find((i) => N2(i.nome) === N2(nomeC)); if (it) somar(it.nome, q); else r.semFicha['Opção: ' + nomeC] = (r.semFicha['Opção: ' + nomeC] || 0) + q;
-        });
-        if (!usou && mapa[N(prod) + '|']) { usou = true; r.pizzas += q; mapa[N(prod) + '|'].itens.forEach((i) => somar(i.nome, i.q * q)); }
-        if (!usou) { const it = itensEst.find((i) => N2(i.nome) === N2(prod)); if (it) { usou = true; somar(it.nome, q); } } // bebida e item vendido direto: 1 por unidade
-        if (!usou) r.semFicha[prod] = (r.semFicha[prod] || 0) + q;
+        const x = consumirLinha(ctx, itensEst, prod, chs, q, somar, sem);
+        if (x === 'ignorado') r.ignorados = (r.ignorados || 0) + q; else r.pizzas += x;
       });
       out[loja] = r;
     });
     return out;
   }
+  // ===== Baixa das vendas pela API da Saipos =====
+  // O robô do Google guarda as vendas CONCLUÍDAS de hoje e de ontem em config/vendasApi-<loja>-<dia> (venda → linhas).
+  // Aqui cada venda baixa uma vez só (marcada "api:<venda>:<versão>" na movimentação, motivo Venda). Se a venda some
+  // (cancelada) ou muda, sai a diferença: o estoque volta. Item contado depois da venda não é mexido (regra da contagem).
+  const slugLoja = (n) => norm(n).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+  let aplicandoApi = false;
+  async function aplicarVendasApi(forcar) {
+    const cfg = mem.vendasApiCfg;
+    if (!rdb || modo !== 'nuvem' || !cfg || !cfg.ativo || !perfil || perfil.papel !== 'admin' || aplicandoApi) return null;
+    const ctx = contextoVendas(); if (!ctx.temFichas) return null;
+    aplicandoApi = true;
+    // um aparelho por vez: trava de 3 minutos em config/vendasApiTrava (dois celulares abertos não baixam a mesma venda duas vezes)
+    if (typeof rdb.runTransaction === 'function') {
+      const ref = rdb.doc('config/vendasApiTrava'), eu = (perfil.uid || perfil.email || perfil.nome || '?') + ':' + Math.random().toString(36).slice(2, 8);
+      let ok = false;
+      try { ok = await rdb.runTransaction(async (t) => { const d = await t.get(ref), v = d.exists ? d.data() : {}; if (v.ate && v.ate > Date.now()) return false; t.set(ref, { ate: Date.now() + 180000, por: eu }); return true; }); } catch (e) { ok = false; }
+      if (!ok) { aplicandoApi = false; return null; }
+    }
+    const res = { lojas: {}, em: new Date().toISOString() };
+    try {
+      const hoje = diaKey(new Date()), dias = [diaKey(addDias(new Date(), -1)), hoje].filter((d) => d >= (cfg.desde || hoje));
+      for (const loja of (cfg.lojas || [])) {
+        const doc = estoqueRel(loja); if (!doc) continue;
+        const itensEst = doc.itens || [], unid = new Map(itensEst.map((i) => [norm(i.nome), i.unidade || '']));
+        for (const dia of dias) {
+          let x; try { x = await rdb.doc('config/vendasApi-' + slugLoja(loja) + '-' + dia).get(); } catch (e) { continue; }
+          if (!x.exists) continue;
+          let vendas = {}; try { vendas = JSON.parse(x.data().vendas || '{}'); } catch (e) { continue; }
+          // o que já foi baixado de cada venda (pelas movimentações guardadas do dia)
+          cacheMovsSaipos.delete(loja + '|' + dia);
+          const movs = await movsSaipos(loja, dia, dia), feito = {}, emDe = {};
+          movs.forEach((m) => { const mt = /^api:([^:]+):/.exec(m.ident || ''); if (!mt) return; const v = mt[1], f = feito[v] = feito[v] || {}; f[m.nome] = Math.round(((f[m.nome] || 0) - Number(m.qtd)) * 10000) / 10000; emDe[v] = emDe[v] || m.em; });
+          const linhas = [], semF = {};
+          new Set(Object.keys(vendas).concat(Object.keys(feito))).forEach((v) => {
+            const alvo = {}, venda = vendas[v];
+            if (venda) Object.entries(venda.l || {}).forEach(([k, q]) => { const [prod, esc] = k.split('||'); consumirLinha(ctx, itensEst, prod, esc ? esc.split('##') : [], Number(q) || 0, (n, qq) => { alvo[n] = Math.round(((alvo[n] || 0) + qq) * 10000) / 10000; }, (n, qq) => { semF[n] = (semF[n] || 0) + qq; }); });
+            const ja = feito[v] || {}, nomes = new Set(Object.keys(alvo).concat(Object.keys(ja)));
+            const ver = hashTxt(JSON.stringify(Object.keys(alvo).sort().map((n) => [n, alvo[n]])));
+            const em = venda && venda.em ? new Date(venda.em).toISOString() : emDe[v] || new Date().toISOString();
+            nomes.forEach((n) => { const d = Math.round(((alvo[n] || 0) - (ja[n] || 0)) * 10000) / 10000; if (d) linhas.push({ em, nome: n, grupo: '', motivo: d > 0 ? 'Venda' : 'Venda cancelada', qtd: -d, unidade: unid.get(norm(n)) || '', custo: 0, ident: 'api:' + v + ':' + ver, obs: 'Saipos (API) · venda ' + v }); });
+          });
+          if (linhas.length) importarMovimentos(loja, linhas, { arquivo: 'Saipos API · vendas', de: dia, ate: dia });
+          const r = res.lojas[loja] = res.lojas[loja] || { vendas: 0, linhas: 0, semFicha: {} };
+          r.vendas += Object.keys(vendas).length; r.linhas += linhas.length; Object.entries(semF).forEach(([n, q]) => { r.semFicha[n] = (r.semFicha[n] || 0) + q; });
+        }
+      }
+      mem.vendasApiUltima = res; emitir('dados');
+      return res;
+    } finally { aplicandoApi = false; }
+  }
+  function vendasApiInfo() { return { cfg: mem.vendasApiCfg || null, ultima: mem.vendasApiUltima || null }; }
   // produtos vendidos que não entram na conta do consumo (ex.: combo que não existe mais)
   function ignorarVendaProduto(nome, sim) {
     const aj = Object.assign({}, mem.fichasAjustes || {}), l = new Set(aj._ignorar || []);
@@ -1675,7 +1743,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,

@@ -1210,7 +1210,12 @@
   VIEWS['fichas-teste'] = () => {
     if (ui.testeV === undefined) { ui.testeV = null; S.testeVendasApi().then((t) => { ui.testeV = t || false; atualizar(); }); }
     let html = '<header class="hdr"><a class="voltar" href="#/fichas" aria-label="Voltar">‹</a><h1><span class="sup">Fichas técnicas</span>Teste com as vendas</h1></header><div class="sec">';
-    const T = ui.testeV;
+    const T = ui.testeV, VA = S.vendasApiInfo();
+    if (VA.cfg && VA.cfg.ativo) {
+      const u = VA.ultima, nv = u ? Object.values(u.lojas).reduce((a, r) => a + r.vendas, 0) : 0, nl = u ? Object.values(u.lojas).reduce((a, r) => a + r.linhas, 0) : 0;
+      html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;border-left:4px solid var(--green)"><b>Baixa das vendas pela API: ligada</b><span class="dica" style="margin:0">Desde ' + S.fmtData(S.deKey(VA.cfg.desde)) + ' · ' + esc((VA.cfg.lojas || []).join(', ')) + '. Só pedido concluído baixa; se for cancelado, o estoque volta.' + (u ? ' Última conferência às ' + S.fmtHora(new Date(u.em)) + ': ' + plural(nv, 'venda', 'vendas') + ', ' + plural(nl, 'movimentação nova', 'movimentações novas') + '.' : '') + '</span>' +
+        (S.ehAdmin ? '<button class="btn sec2 peq" data-a="vendasApiAgora">Conferir agora</button>' : '') + '</div>';
+    }
     if (T === null) html += '<div class="vazio">Carregando…</div>';
     else if (!T) html += '<div class="vazio">Ainda não tem teste. O robô do Google grava aqui as vendas do dia quando roda o teste.</div>';
     else {
@@ -1232,7 +1237,7 @@
       }
     }
     html += '</div>';
-    return { html, aba: 'estoque', acoes: { testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); }, testeIgn: (b) => { S.ignorarVendaProduto(b.dataset.v); toast(b.dataset.v + ' não entra mais na conta.'); atualizar(); } } };
+    return { html, aba: 'estoque', acoes: { vendasApiAgora: async (b) => { b.disabled = true; b.textContent = 'Conferindo…'; const r = await S.aplicarVendasApi(true).catch(() => null); toast(r ? 'Vendas conferidas.' : 'Outro aparelho está conferindo agora. Tente em alguns minutos.'); atualizar(); }, testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); }, testeIgn: (b) => { S.ignorarVendaProduto(b.dataset.v); toast(b.dataset.v + ' não entra mais na conta.'); atualizar(); } } };
   };
   VIEWS.cotacoes = () => { if (!S.podeCotar()) { setTimeout(() => ir('#/inicio'), 0); return { html: '', semNav: true }; } return viewListaCotacoes(); };
   function viewListaCotacoes() {
