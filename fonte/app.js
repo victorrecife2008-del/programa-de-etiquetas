@@ -1448,6 +1448,7 @@
       if ((c.pedidos || []).length) html += cardsPedidosCot(c);
     }
     if (!fechada && S.ehAdmin) html += '<button class="lnk perigo" data-a="cotExcluir" style="align-self:center">Apagar esta cotação</button>';
+    if (!fechada) html += '<button class="btn sec2 peq" data-a="cotDigitar">Colar a resposta de um fornecedor (com o nome da empresa)</button>';
     if (forns.some((f) => itensQ.some((i) => preco(f, i) > 0))) html += '<button class="btn sec2 peq" data-a="cotTexto">Copiar as respostas (texto)</button>';
     if (c.modo === 'completo') html += '<button class="btn sec2 peq" data-a="cotModo" data-v="simples">Voltar ao modo simples</button>';
     html += '</div>';
@@ -1488,7 +1489,7 @@
           forns.forEach((f) => { const ok = respond.includes(f); h += '<div class="card linha" style="padding:10px 14px"><span style="width:12px;height:12px;border-radius:50%;flex:none;background:' + (ok ? 'var(--green)' : 'var(--line)') + '"></span><span class="tx" style="margin-left:10px"><span class="t1">' + esc(f.nome) + '</span></span><span class="dica" style="margin:0">' + (ok ? 'respondeu' : 'esperando…') + '</span></div>'; });
           h += '<button class="btn" data-a="cotSimPasso" data-v="3"' + (respond.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">Ver os preços (' + plural(respond.length, 'resposta', 'respostas') + ') →</button>' + (respond.length ? '<button class="btn sec2 peq" data-a="cotTexto">Copiar as respostas (texto)</button>' : '') + '<button class="lnk" data-a="cotSimZap">Mandar o link de novo</button>';
         }
-        h += '<button class="lnk" data-a="cotSimPasso" data-v="1">← voltar para a lista</button>';
+        h += '<button class="btn sec2 peq" data-a="cotDigitar">Colar a resposta de um fornecedor</button><button class="lnk" data-a="cotSimPasso" data-v="1">← voltar para a lista</button>';
       } else if (passo === 3) {
         h += titulo('Montar os pedidos', 'Em verde, o mais barato de cada item, já escolhido. Para comprar de outro, toque no preço dele.');
         const { grupos, semPreco } = gruposPedidosCot();
@@ -1507,7 +1508,7 @@
             '<button class="btn wpp" data-a="cotEmitir" data-i="' + fi + '" style="min-height:50px">' + I.wpp + 'Montar o pedido e mandar</button></div>'; });
         if (semPreco.length) h += '<p class="dica" style="margin:0">Sem preço (fica de fora): ' + esc(semPreco.map((i) => nomeF(i)).join(', ')) + '</p>';
         if ((c.pedidos || []).length) h += cardsPedidosCot(c);
-        h += '<button class="btn sec2 peq" data-a="cotTexto">Copiar as respostas (texto)</button>';
+        h += '<div class="grid2"><button class="btn sec2 peq" data-a="cotDigitar">Colar resposta de fornecedor</button><button class="btn sec2 peq" data-a="cotTexto">Copiar as respostas</button></div>';
         h += mais('Trocar a data de entrega, digitar preços ou ver tudo lado a lado.');
         if (nomesG.length > 1) h += '<button class="lnk" data-a="cotSimFechar">Fazer todos os pedidos de uma vez (mando depois)</button>';
         h += '<button class="lnk" data-a="cotSimPasso" data-v="2">← esperar mais respostas</button>';
@@ -1670,6 +1671,32 @@
         c.enviadoEm = c.enviadoEm || new Date().toISOString(); salvar(); atualizar();
       },
       cotTexto: () => mostrarRespostasCot(),
+      // resposta que o fornecedor mandou por WhatsApp/papel: a gente digita ou cola, com o nome da empresa
+      cotDigitar: () => {
+        const nomes = forns.map((f) => f.nome);
+        modal('<h3>Colar a resposta de um fornecedor</h3><p class="dica" style="margin:0">Para quando o fornecedor não abriu o link e mandou os preços por mensagem. Um item por linha com o preço, por exemplo: <b>Mussarela 32,90</b> ou <b>2) Calabresa — R$ 24,50</b>.</p>' +
+          '<div class="campo"><label class="lbl" for="cd-emp">Empresa</label><input id="cd-emp" class="inp" list="cd-emps" autocomplete="off" placeholder="Nome do fornecedor"><datalist id="cd-emps">' + nomes.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist></div>' +
+          '<div class="campo"><label class="lbl" for="cd-txt">Preços</label><textarea id="cd-txt" class="inp" style="min-height:170px;font-size:15px" placeholder="Mussarela 32,90\nCalabresa 24,50\nPrazo: 28 dias"></textarea></div>' +
+          '<div class="grid2"><div class="campo"><label class="lbl" for="cd-prazo">Prazo (opcional)</label><input id="cd-prazo" class="inp" placeholder="Ex.: 28 dias"></div><div class="campo"><label class="lbl" for="cd-ent">Entrega (opcional)</label><input id="cd-ent" class="inp" type="date"></div></div>' +
+          '<button class="btn" data-m="ler">Ler e guardar os preços</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          nao: fecharModal,
+          ler: (bb, m) => {
+            const emp = $('#cd-emp', m).value.trim().replace(/\s+/g, ' ').slice(0, 60);
+            if (!emp) { toast('Escreva o nome da empresa.'); $('#cd-emp', m).focus(); return; }
+            const r = lerRespostaCotacao($('#cd-txt', m).value, itensQ), n = Object.keys(r.precos).length;
+            if (!n) { toast('Não achei preços desses itens no texto.'); return; }
+            let f = forns.find((x) => S.norm(x.nome) === S.norm(emp));
+            if (!f) { f = { nome: emp, precos: {}, prazo: '', manual: true }; c.fornecedores = (c.fornecedores || []).concat([f]); }
+            f.precos = Object.assign({}, f.precos || {}, r.precos);
+            const pz = $('#cd-prazo', m).value.trim() || r.prazo; if (pz) f.prazo = pz.slice(0, 80);
+            const en = $('#cd-ent', m).value; if (en) f.entrega = en;
+            f.respondidoEm = f.respondidoEm || new Date().toISOString(); f.digitadoEm = new Date().toISOString(); f.digitadoPor = S.perfil ? S.perfil.nome : '';
+            fecharModal(); salvar(); atualizar();
+            const faltam = itensQ.filter((i) => !(Number(f.precos[i.chave]) > 0)).map((i) => nomeF(i));
+            toast(f.nome + ': ' + plural(n, 'preço guardado', 'preços guardados') + (faltam.length ? '. Sem preço: ' + faltam.slice(0, 3).join(', ') + (faltam.length > 3 ? '…' : '') : '.'));
+          } });
+        setTimeout(() => { const el = $('#cd-emp'); if (el) el.focus(); }, 50);
+      },
       cotSimPasso: (b) => { ui.cotPasso = Object.assign({}, ui.cotPasso, { [c.id]: Number(b.dataset.v) }); atualizar(); window.scrollTo(0, 0); },
       cotModo: (b) => { c.modo = b.dataset.v; salvar(); atualizar(); window.scrollTo(0, 0); },
       cotSimTipo: (b) => {

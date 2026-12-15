@@ -103,6 +103,12 @@ async def main():
         check('Recife Distribuidora' in t and 'Marfim' in t and 'Atacamax' in t and 'Ver os preços (3 respostas)' in t, 'passo 2 mostra quem respondeu')
         pzs = await pg.evaluate("Store.cotacoes()[0].fornecedores.map(f => f.nome + '=' + f.prazo).sort().join()")
         check(pzs == 'Atacamax=À vista,Marfim=28/35/42 dias,Recife Distribuidora=20 dias', f'prazo pronto ou personalizado chega na cotação: {pzs}')
+        # fornecedor que não abriu o link: a gente cola a resposta com o nome da empresa
+        await pg.click('[data-a=cotDigitar]'); await pg.wait_for_selector('#cd-emp')
+        await pg.fill('#cd-emp', 'Propão Food Service'); await pg.fill('#cd-txt', pr[0]['nome'] + ' 20,10\n' + pr[1]['nome'] + ' R$ 30,95\nPrazo: 21 dias'); await pg.fill('#cd-ent', ENTREGA)
+        await pg.click('.modal [data-m=ler]'); await pg.wait_for_timeout(400)
+        fp = await pg.evaluate("(() => { const c = Store.cotacoes()[0], f = c.fornecedores.find(x => x.nome === 'Propão Food Service'); return f && [Object.values(f.precos).sort((a, b) => a - b), f.prazo, f.entrega]; })()")
+        check(fp == [[20.1, 30.95], '21 dias', ENTREGA], f'resposta digitada vira fornecedor com preços, prazo e entrega: {fp}')
         await pg.click('[data-a=cotTexto]'); await pg.wait_for_selector('.modal >> text=Respostas da cotação')
         tx = await pg.input_value('.modal textarea')
         check('*Marfim*' in tx and 'R$ 4,50 · X' in tx and '28/35/42 dias' in tx and 'Mais barato de cada item' in tx and 'Atacamax' in tx and 'não tem' in tx, f'texto com fornecedor, produto, preço, marca e prazo: {tx[:300]}')
