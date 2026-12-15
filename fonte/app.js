@@ -234,7 +234,7 @@
     }
     if (S.contagemDoDia(loja)) return null;
     if (!S.itensContagemDia(loja).length) return null;
-    return doEstoque ? viewContagemDia : viewTravadoContagem;
+    return viewContagemDia; // qualquer responsável que entrar faz a contagem do dia e libera para todos
   }
   function viewContagemDia(lojaAdm, pessoal) {
     const loja = typeof lojaAdm === 'string' ? lojaAdm : S.minhaLoja(), adm = typeof lojaAdm === 'string';
@@ -325,7 +325,7 @@
     });
     if (itensCd.length) campos += '<button class="btn" data-a="cdSalvarAdm">Confirmar contagem</button>';
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Contagem do dia</h1></header><div class="sec">' +
-      '<p class="dica" style="margin:0">Só em ' + esc((S.cfgContagem().lojas || []).join(', ') || 'todas as lojas') + '. Todo dia o responsável do estoque (usuário com <b>"estoque"</b> no nome) conta às cegas 3 porções e 2 bebidas sorteadas. ' + 'Até isso acontecer, o app fica travado para os outros responsáveis da loja. ' + (S.contagemPessoalAtiva() ? 'Além disso, <b>cada responsável</b> conta 3 itens sorteados só para ele antes de usar o app. ' : '') + 'O saldo é ajustado para o contado.</p>' +
+      '<p class="dica" style="margin:0">Só em ' + esc((S.cfgContagem().lojas || []).join(', ') || 'todas as lojas') + '. Todo dia o primeiro responsável que entrar no app conta às cegas 3 porções e 2 bebidas sorteadas e libera o app para todos. ' + (S.contagemPessoalAtiva() ? 'Além disso, <b>cada responsável</b> conta 3 itens sorteados só para ele antes de usar o app. ' : '') + 'O saldo é ajustado para o contado.</p>' +
       '<div class="chips">' + lojas.map((n) => '<button class="chip" data-a="cdL" data-v="' + esc(n) + '" aria-pressed="' + (n === ui.cdLoja) + '">' + esc(n) + (S.contagemDoDia(n) ? ' ✓' : '') + '</button>').join('') + '</div>' +
       (!feitaHoje && ui.cdLoja ? '<div class="aviso warn">Hoje ainda não foi feita em ' + esc(ui.cdLoja) + '. Conte estes itens e digite quanto tem de cada um:</div>' + campos : '');
     cs.forEach(([dia, c]) => {

@@ -46,7 +46,7 @@ async def main():
         # Ana (sem "estoque" no nome): travada
         await entrar(pg, 'ana@x.com', 'senha-a')
         t = await pg.inner_text('body')
-        check('Aguardando a contagem do dia' in t and await pg.locator('.nav a').count() == 0, 'outros responsáveis ficam travados')
+        check('Aguardando' not in t and await pg.locator('[data-cd]').count() == 5 and await pg.locator('.nav a').count() == 0, 'qualquer responsável que entra vai direto para a contagem')
         await sair(pg)
         # Pedro estoque: conta
         await entrar(pg, 'pedro@x.com', 'senha-p')
