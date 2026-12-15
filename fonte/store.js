@@ -1305,7 +1305,7 @@ const Store = (() => {
     }
     const res = { lojas: {}, em: new Date().toISOString() };
     try {
-      const hoje = diaKey(new Date()), dias = [diaKey(addDias(new Date(), -1)), hoje].filter((d) => d >= (cfg.desde || hoje));
+      const hoje = diaKey(new Date()), dias = [-4, -3, -2, -1, 0].map((k) => diaKey(addDias(new Date(), k))).filter((d) => d >= (cfg.desde || hoje)); // até 4 dias atrás: se ninguém abrir o app num dia, baixa depois
       for (const loja of (cfg.lojas || [])) {
         const doc = estoqueRel(loja); if (!doc) continue;
         const itensEst = doc.itens || [], unid = new Map(itensEst.map((i) => [norm(i.nome), i.unidade || '']));
