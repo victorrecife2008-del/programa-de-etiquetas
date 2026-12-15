@@ -69,9 +69,9 @@ function testeConsumoVendas(dia) {
   dia = typeof dia === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : Utilities.formatDate(new Date(), 'America/Fortaleza', 'yyyy-MM-dd');
   const linhas = {}, cancel = {}, vendas = {};
   Object.keys(LOJAS_TESTE).forEach(function (id) { linhas[LOJAS_TESTE[id]] = {}; cancel[LOJAS_TESTE[id]] = 0; vendas[LOJAS_TESTE[id]] = 0; });
-  for (let off = 0; off < 50000; off += 1000) {
+  for (let off = 0; off < 50000; off += 250) {
     let r = null;
-    for (let t = 0; t < 3; t++) { r = saiposGet_('/sales_items', { p_date_column_filter: 'shift_date', p_filter_date_start: dia + ' 00:00:00', p_filter_date_end: dia + ' 23:59:59', p_limit: 1000, p_offset: off }, 'bearer'); if (r.codigo < 300) break; Utilities.sleep(3000); }
+    for (let t = 0; t < 6; t++) { r = saiposGet_('/sales_items', { p_date_column_filter: 'shift_date', p_filter_date_start: dia + ' 00:00:00', p_filter_date_end: dia + ' 23:59:59', p_limit: 250, p_offset: off }, 'bearer'); if (r.codigo < 300) break; Utilities.sleep(5000 * (t + 1)); }
     if (r.codigo >= 300) throw new Error('Saipos HTTP ' + r.codigo + ': ' + r.texto.slice(0, 200));
     const d = JSON.parse(r.texto), lista = Array.isArray(d) ? d : (d.data || d.items || []);
     lista.forEach(function (v) {
@@ -84,8 +84,42 @@ function testeConsumoVendas(dia) {
         linhas[loja][k] = (linhas[loja][k] || 0) + (Number(i.quantity) || 0);
       });
     });
-    if (lista.length < 1000) break;
+    if (lista.length < 250) break;
   }
   gravarDoc_('config/testeVendasApi', { dia: dia, geradoEm: new Date().toISOString(), linhas: JSON.stringify(linhas), cancelados: JSON.stringify(cancel), vendas: JSON.stringify(vendas) });
   Logger.log('Teste gravado (' + dia + '): ' + JSON.stringify(vendas) + ' vendas · nada foi baixado do estoque.');
+}
+
+/** TESTE: as vendas de ontem, dia completo (só cálculo, não baixa). */
+function testeConsumoOntem() {
+  testeConsumoVendas(Utilities.formatDate(new Date(Date.now() - 864e5), 'America/Fortaleza', 'yyyy-MM-dd'));
+}
+
+/** TESTE: aplica as fichas no resumo de vendas e mostra no registro o que baixaria (só leitura). */
+function resumoConsumoTeste() {
+  const N = function (t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+  const fs = lerDoc_('config/fichasSaipos'), aj = lerDoc_('config/fichasAjustes') || {}, T = lerDoc_('config/testeVendasApi');
+  const porc = JSON.parse(fs.porcoes), insP = JSON.parse(fs.insumosPorcoes || '{}'), menu = JSON.parse(fs.menu);
+  const ivN = {}; (menu.menu || []).forEach(function (m) { (m[3] || []).forEach(function (v) { ivN[v[0]] = m[1]; }); });
+  const ci = menu.ci || {}, mapa = {};
+  porc.forEach(function (f) { if (/POR[CÇ][AÃ]O/i.test(f[1])) return; (f[2] || []).forEach(function (p) { const ajF = aj[f[0] + ':' + String(p[0]).trim().toUpperCase()] || {}; const its = {}; Object.keys(p[1]).forEach(function (k) { its[insP[k] || k] = ajF[k] != null ? Number(ajF[k]) : Number(p[1][k]); }); (p[2] || []).forEach(function (v) { const k = N(ivN[v[0]] || '#') + '|' + (v[1] == null ? '' : N(ci[v[1]] || '#')); if (!mapa[k]) mapa[k] = its; }); }); });
+  const ign = (aj._ignorar || []).map(N), L = JSON.parse(T.linhas), V = JSON.parse(T.vendas);
+  Logger.log('Vendas de ' + T.dia + ' (puxadas ' + T.geradoEm + '). Só teste: nada foi baixado.');
+  Object.keys(L).forEach(function (loja) {
+    const itens = {}, sem = {}; let pizzas = 0;
+    const somar = function (n, q) { itens[n] = Math.round(((itens[n] || 0) + q) * 1000) / 1000; };
+    Object.keys(L[loja]).forEach(function (k) {
+      const q = L[loja][k], pe = k.split('||'), prod = pe[0], chs = pe[1] ? pe[1].split('##') : [];
+      if (ign.indexOf(N(prod)) >= 0) return;
+      let usou = false;
+      chs.forEach(function (c) { const its = mapa[N(prod) + '|' + N(c)]; if (its) { usou = true; pizzas += q; Object.keys(its).forEach(function (n) { somar(n, its[n] * q); }); return; } const nc = c.replace(/^P\d+\s*-\s*/i, ''); if (/massa/i.test(nc)) return; if (/guaran|coca|refri|lata|1l|h2o|agua|cerve|heineken/i.test(N(nc))) somar('(bebida) ' + nc.toUpperCase(), q); else sem['opção ' + nc] = (sem['opção ' + nc] || 0) + q; });
+      if (!usou && mapa[N(prod) + '|']) { usou = true; pizzas += q; const its = mapa[N(prod) + '|']; Object.keys(its).forEach(function (n) { somar(n, its[n] * q); }); }
+      if (!usou && !chs.length) somar('(direto) ' + prod.toUpperCase(), q);
+      else if (!usou && !chs.some(function (c) { return mapa[N(prod) + '|' + N(c)]; })) sem[prod] = (sem[prod] || 0) + q;
+    });
+    const top = Object.keys(itens).filter(function (n) { return n.charAt(0) !== '('; }).sort(function (a, b) { return itens[b] - itens[a]; });
+    const beb = Object.keys(itens).filter(function (n) { return n.charAt(0) === '('; }).sort(function (a, b) { return itens[b] - itens[a]; });
+    Logger.log(loja + ': ' + V[loja] + ' vendas, ' + pizzas + ' sabores/pizzas com ficha. RECHEIOS: ' + top.map(function (n) { return n.replace(' PORÇÃO', '') + ' ' + itens[n]; }).join(', '));
+    Logger.log(loja + ' · bebidas e itens diretos: ' + beb.map(function (n) { return n.replace(/^\((bebida|direto)\) /, '') + ' ' + itens[n]; }).join(', ') + ' · SEM FICHA: ' + JSON.stringify(sem));
+  });
 }
