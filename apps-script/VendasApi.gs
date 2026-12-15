@@ -37,14 +37,16 @@ function sincronizarVendasApi() {
       const d = JSON.parse(r.texto || 'null'), lista = Array.isArray(d) ? d : ((d && (d.data || d.items)) || []);
       lista.forEach(function (v) {
         const loja = LOJAS_VENDAS_API[String(v.id_store)]; if (!loja) return; // Olinda e outras: fora
-        const l = {};
+        const l = {}; let valor = 0;
         (v.items || []).forEach(function (i) {
           if (i.deleted !== 'N' || Number(i.status) !== 1) return; // cancelado ou ainda não concluído: não baixa
+          const adic = (i.choices || []).filter(function (c) { return c.deleted === 'N'; }).reduce(function (a, c) { return a + (Number(c.aditional_price) || 0); }, 0);
+          valor += ((Number(i.unit_price) || 0) + adic) * (Number(i.quantity) || 0); // faturamento da venda (para o CMV teórico em %)
           const esc = (i.choices || []).filter(function (c) { return c.deleted === 'N'; }).map(function (c) { return String(c.desc_store_choice_item || c.desc_sale_item_choice || '').trim(); }).sort();
           const k = String(i.desc_sale_item || '').trim() + '||' + esc.join('##');
           l[k] = (l[k] || 0) + (Number(i.quantity) || 0);
         });
-        if (Object.keys(l).length) porLoja[loja][String(v.id_sale)] = { em: v.created_at, l: l };
+        if (Object.keys(l).length) porLoja[loja][String(v.id_sale)] = { em: v.created_at, v: Math.round(valor * 100) / 100, l: l };
       });
       if (lista.length < 250) break;
     }

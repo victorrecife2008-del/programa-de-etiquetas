@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '55c6c55892'; window.__VERSAO_EM = '2026-12-15T14:46:13Z';
+window.__VERSAO = '545a1ef31a'; window.__VERSAO_EM = '2026-12-15T20:01:56Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1800,6 +1800,36 @@ const Store = (() => {
       return res;
     } finally { aplicandoApi = false; }
   }
+  // CMV TEÓRICO pelas vendas da API: cada venda × ficha técnica × custo atual de cada item. Faturamento = valor das vendas (quando o robô manda).
+  async function cmvTeorico(loja, de, ate) {
+    const r = { loja, custo: 0, fat: 0, temFat: false, vendas: 0, dias: {}, itens: {}, semCusto: {}, semFicha: {} };
+    if (!rdb || modo !== 'nuvem') return r;
+    const ctx = contextoVendas(), doc = estoqueRel(loja), itensEst = (doc && doc.itens) || [];
+    const custoDe = new Map(itensEst.map((i) => [norm(i.nome), Number(i.custo) || 0]));
+    const hoje = diaKey(new Date());
+    for (let d = deKey(de); diaKey(d) <= ate && diaKey(d) <= hoje; d = addDias(d, 1)) {
+      const dia = diaKey(d);
+      let x; try { x = await rdb.doc('config/vendasApi-' + slugLoja(loja) + '-' + dia).get(); } catch (e) { continue; }
+      if (!x.exists) continue;
+      let vendas = {}; try { vendas = JSON.parse(x.data().vendas || '{}'); } catch (e) { continue; }
+      const dd = r.dias[dia] = { custo: 0, fat: 0, vendas: 0 };
+      Object.values(vendas).forEach((v) => {
+        dd.vendas++; if (Number(v.v) > 0) { dd.fat += Number(v.v); r.temFat = true; }
+        Object.entries(v.l || {}).forEach(([k, q]) => {
+          const [prod, esc] = k.split('||');
+          consumirLinha(ctx, itensEst, prod, esc ? esc.split('##') : [], Number(q) || 0, (n, qq) => {
+            const c = custoDe.get(norm(n)) || 0, val = c * qq;
+            dd.custo += val; const it = r.itens[n] = r.itens[n] || { qtd: 0, valor: 0, custo: c }; it.qtd += qq; it.valor += val;
+            if (!c) r.semCusto[n] = (r.semCusto[n] || 0) + qq;
+          }, (n, qq) => { r.semFicha[n] = (r.semFicha[n] || 0) + qq; });
+        });
+      });
+      dd.custo = Math.round(dd.custo * 100) / 100; dd.fat = Math.round(dd.fat * 100) / 100;
+      r.custo += dd.custo; r.fat += dd.fat; r.vendas += dd.vendas;
+    }
+    r.custo = Math.round(r.custo * 100) / 100; r.fat = Math.round(r.fat * 100) / 100;
+    return r;
+  }
   function vendasApiInfo() { return { cfg: mem.vendasApiCfg || null, ultima: mem.vendasApiUltima || null }; }
   // produtos vendidos que não entram na conta do consumo (ex.: combo que não existe mais)
   function ignorarVendaProduto(nome, sim) {
@@ -2216,7 +2246,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
@@ -6562,10 +6592,31 @@ const BtPrinter = (() => {
     const R = (v) => (v < 0 ? '−' : '') + 'R$ ' + Math.abs(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     const pct = (v, f) => f > 0 && v != null ? ' <span style="font-weight:700">(' + (v / f * 100).toFixed(1).replace('.', ',') + '%)</span>' : '';
     const dados = lojas.map((l) => S.cmvLoja(l, de, ate));
+    const lojasTeo = ((S.vendasApiInfo().cfg || {}).lojas) || [];
+    ui.cmvTeo = ui.cmvTeo || {};
+    const chaveTeo = ui.cmvMes + '|' + S.diaKey(new Date());
+    if (ui.cmvTeoChave !== chaveTeo) { ui.cmvTeoChave = chaveTeo; ui.cmvTeo = {}; lojasTeo.forEach((l) => { ui.cmvTeo[l] = null; S.cmvTeorico(l, de, ate).then((r) => { if (ui.cmvTeoChave === chaveTeo) { ui.cmvTeo[l] = r; atualizar(); } }).catch(() => {}); }); }
+    const blocoTeo = (loja, fatDig, real) => {
+      if (!lojasTeo.some((l) => S.norm(l) === S.norm(loja))) return '';
+      const t = ui.cmvTeo[loja];
+      if (!t) return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:6px"><span>CMV teórico (pelas vendas)</span><span class="dica" style="margin:0">calculando…</span></div>';
+      if (!t.vendas) return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:6px"><span>CMV teórico (pelas vendas)</span><span class="dica" style="margin:0">sem vendas da API neste mês</span></div>';
+      const fat = t.temFat ? t.fat : 0, base = fat || fatDig, dias = Object.keys(t.dias).sort();
+      const top = Object.entries(t.itens).sort((a, b) => b[1].valor - a[1].valor).slice(0, 8);
+      return '<div style="display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line);padding-top:6px">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV teórico (pelas vendas)</span><b>' + R(t.custo) + pct(t.custo, base) + '</b></div>' +
+        '<span class="dica" style="margin:0">' + plural(t.vendas, 'venda', 'vendas') + ' de ' + S.fmtData(S.deKey(dias[0])).slice(0, 5) + ' a ' + S.fmtData(S.deKey(dias[dias.length - 1])).slice(0, 5) + (fat ? ' · faturamento das vendas ' + R(fat) : fatDig ? ' · % sobre o faturamento digitado' : ' · digite o faturamento para ver o %') + '</span>' +
+        (real != null ? '<span class="dica" style="margin:0">Diferença real − teórico: <b>' + R(real - t.custo) + '</b> (perda, porção fora da ficha, estoque errado…). Os períodos podem não bater: o real vai de inventário a inventário.</span>' : '') +
+        '<details><summary class="dica" style="cursor:pointer;margin:0">Por dia e o que mais pesou</summary><div class="dica" style="margin:6px 0 0;line-height:1.6">' +
+          dias.map((d) => S.fmtData(S.deKey(d)).slice(0, 5) + ': ' + R(t.dias[d].custo) + (t.dias[d].fat ? ' de ' + R(t.dias[d].fat) + ' (' + (t.dias[d].custo / t.dias[d].fat * 100).toFixed(1).replace('.', ',') + '%)' : '') + ' · ' + t.dias[d].vendas + ' vendas').join('<br>') +
+          '<br><br><b>Mais pesaram:</b><br>' + top.map(([n, x]) => esc(n.replace(/ PORÇÃO$/i, '')) + ': ' + S.fmtNum(Math.round(x.qtd * 100) / 100) + ' × ' + R(x.custo) + ' = ' + R(x.valor)).join('<br>') +
+          (Object.keys(t.semCusto).length ? '<br><br><b style="color:#B3261E">Sem custo no estoque (contam R$ 0):</b> ' + esc(Object.keys(t.semCusto).join(', ')) : '') +
+        '</div></details></div>';
+    };
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>CMV por loja</h1></header><div class="sec">' +
       '<div class="campo"><label class="lbl" for="cmv-mes">Mês</label><input id="cmv-mes" type="month" class="inp" value="' + ui.cmvMes + '"></div>' +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Ver por"><button data-a="cmvVer" data-v="semana" aria-pressed="' + (ui.cmvVer !== 'mes') + '">Por semana</button><button data-a="cmvVer" data-v="mes" aria-pressed="' + (ui.cmvVer === 'mes') + '">Mês inteiro</button></div>' +
-      '<p class="dica" style="margin:0"><b>CMV</b> = estoque inicial + compras + transferências recebidas − transferências enviadas − estoque final (pelos inventários). As compras que chegam na matriz e são transferidas contam para a loja que recebeu.</p></div><div class="sec" style="padding-top:0">';
+      '<p class="dica" style="margin:0"><b>CMV teórico</b> = o que as vendas deveriam ter gastado: cada venda da Saipos × ficha técnica × custo de cada item. <b>CMV real</b> = estoque inicial + compras + transferências recebidas − transferências enviadas − estoque final (pelos inventários). As compras que chegam na matriz e são transferidas contam para a loja que recebeu.</p></div><div class="sec" style="padding-top:0">';
     let tReal = 0, tTeo = 0, tFat = 0, okReal = true, semFat = false;
     dados.forEach((d) => {
       const fat = fatDe(d.loja); tFat += fat;
@@ -6575,13 +6626,14 @@ const BtPrinter = (() => {
           '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' + semanas.map(([k, rot]) => { const v = (fatSem[d.loja] || {})[k];
             return '<div style="display:flex;gap:8px;align-items:center"><label class="lbl" for="fs-' + esc(d.loja) + '-' + k + '" style="flex:1;margin:0;font-weight:500">Semana ' + rot + '</label><input class="inp" data-fs="' + esc(d.loja) + '" data-sem="' + k + '" id="fs-' + esc(d.loja) + '-' + k + '" inputmode="decimal" value="' + (v ? String(v).replace('.', ',') : '') + '" placeholder="R$" style="width:130px;height:44px;text-align:right"' + (S.ehAdmin ? '' : ' disabled') + '></div>'; }).join('') +
           '<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px"><span>Total do mês</span><b id="fst-' + esc(d.loja) + '">' + R(fat) + '</b></div></div></details>';
-      if (d.semDados) { html += '<span class="dica" style="margin:0">Sem estoque no sistema. Importe o relatório da Saipos e faça os inventários.</span></div>'; okReal = false; return; }
+      if (d.semDados) { html += '<span class="dica" style="margin:0">Sem estoque no sistema. Importe o relatório da Saipos e faça os inventários.</span>' + blocoTeo(d.loja, fat, null) + '</div>'; okReal = false; return; }
       if (d.real != null) { tReal += d.real;
         html += '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV</span><b>' + R(d.real) + pct(d.real, fat) + '</b></div>' +
           '<details><summary class="dica" style="cursor:pointer;margin:0">Como chegou nesse valor</summary><div class="dica" style="margin:6px 0 0;line-height:1.6">' +
           'Estoque inicial (' + S.fmtData(new Date(d.invIni), true) + '): ' + R(d.ei) + '<br>+ Compras: ' + R(d.mov.compra) + '<br>+ Transferências recebidas: ' + R(d.mov.transfEnt) + '<br>+ Outras entradas: ' + R(d.mov.outrasEnt) +
           '<br>− Transferências enviadas: ' + R(d.mov.transfSai) + '<br>− Estoque final (' + S.fmtData(new Date(d.invFim), true) + '): ' + R(d.ef) + '</div></details>';
       } else if (ui.cmvVer !== 'mes') { /* por semana: mostrado abaixo */ } else { okReal = false; html += '<div style="display:flex;justify-content:space-between;gap:8px"><span>CMV</span><span class="dica" style="margin:0;text-align:right">falta o inventário ' + d.faltaInventario + (d.faltaInventario === 'inicial' ? ' (até o começo do mês)' : ' (no fim do mês)') + '</span></div>'; }
+      html += blocoTeo(d.loja, fat, d.real);
       if (ui.cmvVer !== 'mes') {
         // semana a semana: CMV entre cada inventário e o seguinte; o % usa o faturamento das semanas que começam nesse intervalo
         const fsAll = ((S.config().cmvFatSem || {})[ui.cmvMes] || {})[d.loja] || {};
@@ -6594,7 +6646,9 @@ const BtPrinter = (() => {
       }
       html += '</div>';
     });
+    const teos = lojasTeo.map((l) => ui.cmvTeo[l]).filter((t) => t && t.vendas), tTeoC = teos.reduce((a, t) => a + t.custo, 0), tTeoF = teos.reduce((a, t) => a + (t.temFat ? t.fat : fatDe(t.loja)), 0);
     if (dados.length > 1) html += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;background:var(--green-bg);border-color:transparent"><b>Total das lojas</b>' +
+      (teos.length ? '<div style="display:flex;justify-content:space-between"><span>CMV teórico (' + plural(teos.length, 'loja', 'lojas') + ')</span><b>' + R(Math.round(tTeoC * 100) / 100) + pct(tTeoC, tTeoF) + '</b></div>' : '') +
       '<div style="display:flex;justify-content:space-between"><span>Faturamento</span><b>' + R(tFat) + '</b></div>' +
       '<div style="display:flex;justify-content:space-between"><span>CMV' + (okReal ? '' : ' (parcial)') + '</span><b>' + R(tReal) + (semFat ? '' : pct(tReal, tFat)) + '</b></div>' + (semFat ? '<span class="dica" style="margin:0">Para o % do total, informe o faturamento de todas as lojas com CMV.</span>' : '') + '</div>';
     html += '<p class="dica">Os valores usam o custo de cada item (custo da Saipos ou do cadastro). Com o inventário toda semana, cada inventário fecha o CMV da semana e já vira o estoque inicial da seguinte.</p></div>';

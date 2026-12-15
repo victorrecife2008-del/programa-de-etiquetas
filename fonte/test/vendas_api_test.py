@@ -23,10 +23,10 @@ async def main():
         menu = {"menu": [[9, "GRANDE(MASSA ALIMENTICIA)", "PIZZAS", [[901, 1, "Único", []]], []]], "ci": {"2": "BRIGADEIRO"}, "ch": {}}
         await pg.evaluate("a => firebase.firestore().doc('config/fichasSaipos').set({ atualizadoEm: 'x', menu: a[0], porcoes: a[1], insumosPorcoes: a[2] })", [json.dumps(menu), json.dumps(porc), json.dumps(insp)])
         em = ONTEM + 'T09:00:00.000Z'
-        await pg.evaluate(f"""() => Store.importarMovimentos('{L}', [{{ em: '{em}', nome: 'BRIGADEIRO PORÇÃO', motivo: 'Ajuste', qtd: 20, unidade: 'UN' }}, {{ em: '{em}', nome: 'MUSSARELA GRANDE PORÇÃO', motivo: 'Ajuste', qtd: 20, unidade: 'UN' }}, {{ em: '{em}', nome: 'COCA-COLA 1L', motivo: 'Ajuste', qtd: 50, unidade: 'UN' }}], {{}})""")
+        await pg.evaluate(f"""() => Store.importarMovimentos('{L}', [{{ em: '{em}', nome: 'BRIGADEIRO PORÇÃO', motivo: 'Ajuste', qtd: 20, unidade: 'UN', custo: 3 }}, {{ em: '{em}', nome: 'MUSSARELA GRANDE PORÇÃO', motivo: 'Ajuste', qtd: 20, unidade: 'UN', custo: 5 }}, {{ em: '{em}', nome: 'COCA-COLA 1L', motivo: 'Ajuste', qtd: 50, unidade: 'UN', custo: 6 }}], {{}})""")
         await pg.wait_for_timeout(300)
         slug = await pg.evaluate(f"Store.norm('{L}').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]/g, '')")
-        vendas = {'s1': {'em': HOJE + 'T12:00:00', 'l': {'GRANDE(MASSA ALIMENTICIA)||BRIGADEIRO##Massa Tradicional': 1, 'Coca-Cola 1L||': 2}}, 's2': {'em': HOJE + 'T12:30:00', 'l': {'GRANDE(MASSA ALIMENTICIA)||BRIGADEIRO': 2}}}
+        vendas = {'s1': {'em': HOJE + 'T12:00:00', 'v': 70, 'l': {'GRANDE(MASSA ALIMENTICIA)||BRIGADEIRO##Massa Tradicional': 1, 'Coca-Cola 1L||': 2}}, 's2': {'em': HOJE + 'T12:30:00', 'v': 100, 'l': {'GRANDE(MASSA ALIMENTICIA)||BRIGADEIRO': 2}}}
         await pg.evaluate("a => firebase.firestore().doc('config/vendasApi-' + a[0] + '-' + a[1]).set({ loja: a[2], dia: a[1], vendas: a[3] })", [slug, HOJE, L, json.dumps(vendas)])
         await pg.evaluate("a => firebase.firestore().doc('config/vendasApi').set({ ativo: true, desde: a[0], lojas: [a[1]] })", [ONTEM, L])
         await pg.wait_for_timeout(300)
@@ -36,6 +36,9 @@ async def main():
         check(s1 == [14, 17, 48], f'baixa as vendas concluídas pela ficha (3 pizzas) e a bebida: {s1} {r}')
         await pg.evaluate("Store.aplicarVendasApi()"); await pg.wait_for_timeout(500)
         check(await pg.evaluate(saldo) == [14, 17, 48], 'rodar de novo não baixa duas vezes')
+        cmv = await pg.evaluate(f"Store.cmvTeorico('{L}', '{HOJE}', '{HOJE}')")
+        # 3 pizzas × (2 brigadeiro × 3 + 1 mussarela × 5) = 33; 2 cocas × 6 = 12 → 45 de 170
+        check(cmv['custo'] == 45 and cmv['fat'] == 170 and cmv['vendas'] == 2, f'CMV teórico: venda × ficha × custo, com o faturamento das vendas: {cmv["custo"]} de {cmv["fat"]}')
         movs = await pg.evaluate(f"Store.movsSaipos('{L}', '{HOJE}', '{HOJE}')")
         check(any(m['motivo'] == 'Venda' and m['ident'].startswith('api:s1:') for m in movs), 'aparece nas movimentações como venda da Saipos')
         # venda cancelada (sumiu da API): o estoque volta
@@ -59,6 +62,11 @@ async def main():
         await pg.evaluate("(() => { const a = document.createElement('a'); a.href = '#/fichas-teste'; document.body.appendChild(a); a.click(); })()")
         await pg.wait_for_selector('text=Baixa das vendas pela API: ligada')
         check(True, 'tela mostra que a baixa está ligada')
+        await pg.evaluate("(() => { const a = document.createElement('a'); a.href = '#/cmv'; document.body.appendChild(a); a.click(); a.remove(); })()")
+        await pg.wait_for_selector('text=CMV teórico (pelas vendas)'); await pg.wait_for_timeout(1500)
+        t = await pg.inner_text('body')
+        check('CMV teórico (pelas vendas)' in t and 'faturamento das vendas' in t and 'calculando' not in t, 'tela de CMV mostra o teórico da loja')
+        await pg.screenshot(path='test/shots/cmv-teorico.png', full_page=True)
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

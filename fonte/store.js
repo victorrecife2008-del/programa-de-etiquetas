@@ -1347,6 +1347,36 @@ const Store = (() => {
       return res;
     } finally { aplicandoApi = false; }
   }
+  // CMV TEÓRICO pelas vendas da API: cada venda × ficha técnica × custo atual de cada item. Faturamento = valor das vendas (quando o robô manda).
+  async function cmvTeorico(loja, de, ate) {
+    const r = { loja, custo: 0, fat: 0, temFat: false, vendas: 0, dias: {}, itens: {}, semCusto: {}, semFicha: {} };
+    if (!rdb || modo !== 'nuvem') return r;
+    const ctx = contextoVendas(), doc = estoqueRel(loja), itensEst = (doc && doc.itens) || [];
+    const custoDe = new Map(itensEst.map((i) => [norm(i.nome), Number(i.custo) || 0]));
+    const hoje = diaKey(new Date());
+    for (let d = deKey(de); diaKey(d) <= ate && diaKey(d) <= hoje; d = addDias(d, 1)) {
+      const dia = diaKey(d);
+      let x; try { x = await rdb.doc('config/vendasApi-' + slugLoja(loja) + '-' + dia).get(); } catch (e) { continue; }
+      if (!x.exists) continue;
+      let vendas = {}; try { vendas = JSON.parse(x.data().vendas || '{}'); } catch (e) { continue; }
+      const dd = r.dias[dia] = { custo: 0, fat: 0, vendas: 0 };
+      Object.values(vendas).forEach((v) => {
+        dd.vendas++; if (Number(v.v) > 0) { dd.fat += Number(v.v); r.temFat = true; }
+        Object.entries(v.l || {}).forEach(([k, q]) => {
+          const [prod, esc] = k.split('||');
+          consumirLinha(ctx, itensEst, prod, esc ? esc.split('##') : [], Number(q) || 0, (n, qq) => {
+            const c = custoDe.get(norm(n)) || 0, val = c * qq;
+            dd.custo += val; const it = r.itens[n] = r.itens[n] || { qtd: 0, valor: 0, custo: c }; it.qtd += qq; it.valor += val;
+            if (!c) r.semCusto[n] = (r.semCusto[n] || 0) + qq;
+          }, (n, qq) => { r.semFicha[n] = (r.semFicha[n] || 0) + qq; });
+        });
+      });
+      dd.custo = Math.round(dd.custo * 100) / 100; dd.fat = Math.round(dd.fat * 100) / 100;
+      r.custo += dd.custo; r.fat += dd.fat; r.vendas += dd.vendas;
+    }
+    r.custo = Math.round(r.custo * 100) / 100; r.fat = Math.round(r.fat * 100) / 100;
+    return r;
+  }
   function vendasApiInfo() { return { cfg: mem.vendasApiCfg || null, ultima: mem.vendasApiUltima || null }; }
   // produtos vendidos que não entram na conta do consumo (ex.: combo que não existe mais)
   function ignorarVendaProduto(nome, sim) {
@@ -1763,7 +1793,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
