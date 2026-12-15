@@ -67,6 +67,11 @@ async def main():
         t = await pg.inner_text('body')
         check('CMV teórico (pelas vendas)' in t and 'faturamento das vendas' in t and 'calculando' not in t, 'tela de CMV mostra o teórico da loja')
         await pg.screenshot(path='test/shots/cmv-teorico.png', full_page=True)
+        await pg.evaluate("(() => { const a = document.createElement('a'); a.href = '#/produtos'; document.body.appendChild(a); a.click(); a.remove(); })()")
+        await pg.wait_for_selector('#valor-estoque'); t = await pg.inner_text('#valor-estoque')
+        # 15 brigadeiro × 3 + 18 mussarela × 5 + 30 coca × 6 = 315
+        check('Dinheiro em estoque' in t and 'R$ 315,00' in t, f'Produtos mostra o dinheiro em estoque: {t!r}')
+        await pg.screenshot(path='test/shots/valor-estoque.png')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

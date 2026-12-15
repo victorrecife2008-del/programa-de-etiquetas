@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '545a1ef31a'; window.__VERSAO_EM = '2026-12-15T20:01:56Z';
+window.__VERSAO = 'c0bdd23783'; window.__VERSAO_EM = '2026-12-15T20:42:21Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -7589,6 +7589,16 @@ const BtPrinter = (() => {
     }
     if (!todos.length) html += '<div class="vazio">Nenhum produto ainda.<br><a href="#/produto/novo">Cadastrar o primeiro</a></div>';
     else if (!lista.length) html += '<div class="vazio">Nada encontrado.<br><a href="#/produto/novo">Novo produto</a></div>';
+    { // dinheiro parado no estoque (quantidade atual × custo de cada item), por loja e no total
+      const hojeK = S.diaKey(new Date()), Rs = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+      const vals = S.lojas().map((l) => l.nome).filter((n) => S.estoqueRel(n)).map((n) => { const r = S.estoqueNoDia(n, hojeK, 'fechamento'); return { n, v: r ? r.valor : 0 }; }).filter((x) => x.v > 0);
+      if (vals.length) {
+        const tot = Math.round(vals.reduce((a, x) => a + x.v, 0) * 100) / 100;
+        html += '<div class="card" id="valor-estoque" style="padding:14px;display:flex;flex-direction:column;gap:6px"><span class="dica" style="margin:0">Dinheiro em estoque' + (vals.length > 1 ? ' (todas as lojas)' : ' · ' + esc(vals[0].n)) + '</span><b style="font-size:24px">' + Rs(tot) + '</b>' +
+          (vals.length > 1 ? vals.map((x) => '<span style="display:flex;justify-content:space-between;font-size:14px"><span>' + esc(x.n) + '</span><b>' + Rs(x.v) + '</b></span>').join('') : '') +
+          '<span class="dica" style="margin:0">Quantidade atual × custo de cada item. Itens com saldo negativo não entram.</span></div>';
+      }
+    }
     const est = S.estoqueRel(S.minhaLoja());
     if (est && lista.length) html += '<p class="dica" style="margin:0 0 4px">Quantidade em estoque de <b>' + esc(S.minhaLoja()) + '</b> ao lado de cada produto.</p>';
     lista.forEach((p) => {
