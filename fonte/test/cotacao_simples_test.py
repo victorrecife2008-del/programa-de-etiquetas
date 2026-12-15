@@ -15,7 +15,7 @@ async def main():
         await ctx.add_init_script("try { localStorage.setItem('fiscalAuto', 'v2'); } catch (e) {}")
         await ctx.route('**/fonts.g*/**', lambda r: r.abort())
         await ctx.route('https://wa.me/**', lambda r: r.abort())
-        pg=await ctx.new_page(); erros=[]; pg.on('pageerror', lambda e: erros.append(str(e)))
+        pg=await ctx.new_page(); erros=[]; pg.on('pageerror', lambda e: erros.append(str(e) + ' @ ' + str(e.stack)[:400]))
         await pg.goto(URL); await pg.wait_for_selector('#l-email')
         await pg.fill('#l-email', await pg.evaluate('FirebaseSync.DONO')); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
         await pg.wait_for_selector('.nav'); await pg.wait_for_function("Store.produtos().length > 1")
@@ -129,6 +129,14 @@ async def main():
         # tela completa continua disponível
         await pg.click('[aria-label=Voltar]'); await pg.wait_for_timeout(300)
         await pg.click('[data-a=cotNova]'); await pg.wait_for_selector('text=O que vamos comprar?')
+        # colar uma lista do bloco de notas
+        await pg.click('[data-a=cotColarLista]'); await pg.wait_for_selector('#cl-txt')
+        await pg.fill('#cl-txt', f"{pr[2]['nome']} - 7 balde\n3 cx {pr[2]['nome'][:6]}\nproduto que nao existe 2kg")
+        await pg.click('.modal [data-m=ler]'); await pg.wait_for_selector('.modal >> text=Conferir a lista')
+        await pg.select_option('.modal [data-vp="2"]', '_avulso')
+        await pg.click('.modal [data-m=criar]'); await pg.wait_for_timeout(400)
+        it = await pg.evaluate("Store.cotacoes()[0].itens.map(i => [i.nome, i.qtd, i.unidade, !!i.produtoId])")
+        check([pr[2]['nome'], 3, 'cx', True] in [list(x) for x in it] and ['produto que nao existe', 2, 'kg', False] in [list(x) for x in it], f'lista colada: acha o produto pelo nome, com quantidade e unidade (balde, cx, kg): {it}')
         await pg.locator('summary:has-text("Mais opções")').first.click(); await pg.click('[data-a=cotModo][data-v=completo]'); await pg.wait_for_selector('text=1. Itens')
         await pg.click('[data-a=cotModo][data-v=simples]'); await pg.wait_for_selector('text=O que vamos comprar?')
         check(True, 'alterna entre a tela simples e a completa')

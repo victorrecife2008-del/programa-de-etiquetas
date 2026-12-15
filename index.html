@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'd545454c1f'; window.__VERSAO_EM = '2026-12-15T14:10:33Z';
+window.__VERSAO = '7e8ff40434'; window.__VERSAO_EM = '2026-12-15T14:23:06Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4063,7 +4063,7 @@ const BtPrinter = (() => {
   function lerLinhaLista(l) {
     let t = l.replace(/^[\s•*\-–]+/, '').trim();
     if (!t) return null;
-    const UN = '(kg|g|l|lt|ml|un|und|unid|cx|pct|pc|fd|bd|sc|etiq|porç|porc|porções|porcoes)';
+    const UN = '(kg|g|l|lt|ml|un|und|unid|unidades?|cx|caixas?|baldes?|pct|pc|fd|bd|sacos?|sc|etiq|porç|porc|porções|porcoes)';
     let qtd = null, un = '';
     let m = t.match(new RegExp('^(\\d+(?:[.,]\\d+)?)\\s*' + UN + '?\\.?\\s*(?:x|de)?\\s+(.+)$', 'i'));
     if (m) { qtd = m[1]; un = m[2] || ''; t = m[3]; }
@@ -4615,7 +4615,7 @@ const BtPrinter = (() => {
         (fechada ? '<span style="font-size:13px;width:30px">' + esc(un) + '</span>' : '<select class="inp" data-cu="' + k + '" aria-label="Unidade de ' + esc(nomeF(i)) + '" style="width:64px;height:42px;padding:0 4px;font-size:14px;font-weight:600">' +
           UN_COT.concat(UN_COT.includes(un) ? [] : [un]).map((u) => '<option value="' + esc(u) + '"' + (u === un ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select>') + (fechada ? '' : '<button class="lnk perigo" data-a="cotTirar" data-i="' + k + '" aria-label="Tirar ' + esc(i.nome) + '" style="min-height:0;padding:4px">✕</button>') + '</div>';
     });
-    if (!fechada) html += '<div class="grid2"><button class="btn sec2 peq" data-a="cotAdd">' + I.mais + 'Adicionar produto</button><button class="btn sec2 peq" data-a="cotSugerir">Sugerir pelo estoque</button></div>';
+    if (!fechada) html += '<div class="grid2"><button class="btn sec2 peq" data-a="cotAdd">' + I.mais + 'Adicionar produto</button><button class="btn sec2 peq" data-a="cotSugerir">Sugerir pelo estoque</button></div><button class="btn sec2 peq" data-a="cotColarLista">Colar uma lista (bloco de notas)</button>';
     // 2. fornecedores
     html += '<div class="sec-t" style="padding:10px 0 0"><h2>2. Cotação</h2></div>';
     if (itensQ.length) html += '<div class="grid2"><button class="btn sec2 peq" data-a="cotPdf">' + I.pdf + 'Lista em PDF</button><button class="btn sec2 peq" data-a="cotWpp">Mandar no WhatsApp</button></div>';
@@ -4689,7 +4689,7 @@ const BtPrinter = (() => {
               '<select data-cu="' + k + '" aria-label="Unidade de ' + esc(nomeF(i)) + '" style="width:58px;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:6px;background:#fff;padding:2px">' + UN_COT.concat(UN_COT.includes(un) ? [] : [un]).map((u) => '<option value="' + esc(u) + '"' + (u === un ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select></span>' +
               '<button type="button" class="btn sec2 peq" data-a="cotSimMais" data-k="' + esc(i.chave) + '" data-d="1" aria-label="Mais" style="width:38px;min-height:38px;padding:0;font-size:20px">+</button></span>' : '') + '</div>';
         });
-        h += '<button class="btn ' + (c.itens.length ? 'sec2 peq' : '') + '" data-a="cotAdd">' + I.mais + 'Adicionar item</button>';
+        h += '<div class="grid2"><button class="btn ' + (c.itens.length ? 'sec2 peq' : '') + '" data-a="cotAdd">' + I.mais + 'Adicionar item</button><button class="btn sec2' + (c.itens.length ? ' peq' : '') + '" data-a="cotColarLista">Colar uma lista</button></div>';
         h += mais('Trocar a unidade (kg, un, cx), mudar o nome que o fornecedor vê, a categoria, adicionar fornecedor ou digitar preços.');
         h += '<button class="btn" data-a="cotSimPasso" data-v="2"' + (itensQ.length ? '' : ' disabled') + ' style="min-height:56px;font-size:17px">Continuar com ' + plural(itensQ.length, 'item', 'itens') + ' →</button>';
       } else if (passo === 2) {
@@ -4806,6 +4806,30 @@ const BtPrinter = (() => {
         if (el.dataset.cpz != null) { const f = forns[Number(el.dataset.cpz)]; if (f) { f.prazo = el.value; clearTimeout(ui.cotT); ui.cotT = setTimeout(salvar, 600); } }
       },
       change: (el) => { if (el.dataset.cu != null) { const i = c.itens[Number(el.dataset.cu)]; if (i) i.unidade = el.value; } clearTimeout(ui.cotT); salvar(); atualizar(); },
+      cotColarLista: () => {
+        const ex = '30 kg mussarela\n10 kg calabresa\n4 balde requeijão\ncoca cola 1L - 84 un\n6 cx molho de tomate';
+        modal('<h3>Colar uma lista</h3><p class="dica" style="margin:0">Um item por linha, com a quantidade e a unidade (kg, un, cx, balde). Pode ser do bloco de notas ou do WhatsApp. O app acha o produto pelo nome.</p><textarea id="cl-txt" class="inp" style="min-height:200px;font-size:15px" placeholder="' + esc(ex) + '"></textarea><button class="btn" data-m="ler">Ler a lista</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+          nao: fecharModal,
+          ler: (b, m) => {
+            const txt = $('#cl-txt', m).value, linhas = txt.split(/\r?\n/).map(lerLinhaLista).filter(Boolean);
+            if (!linhas.length) { toast('Cole a lista primeiro.'); return; }
+            fecharModal();
+            linhas.forEach((l) => { const a = acharProduto(l.texto); if (a) { l.produtoId = a.p.id; l.como = a.como; } });
+            const unC = (u) => { u = S.norm(u); if (/^(un|und|unid|unidades?)$/.test(u)) return 'un'; if (/^caixas?$/.test(u)) return 'cx'; if (/^baldes?$/.test(u)) return 'balde'; if (/^(sacos?|sc)$/.test(u)) return 'saco'; if (u === 'lt') return 'l'; return u; };
+            linhas.forEach((l) => { l.unidade = unC(l.unidade); });
+            conferirVinculos('Conferir a lista', linhas, 'Confira o produto de cada linha. A quantidade e a unidade vêm da lista.', (itens) => {
+              let n = 0;
+              itens.forEach((x) => {
+                const un = x.textoOriginal && !x.produtoId ? unC(x.unidade) : unC(x.unidade);
+                const ex2 = c.itens.find((i) => (x.produtoId && i.produtoId === x.produtoId) || (!x.produtoId && S.norm(i.nome) === S.norm(x.nome)));
+                if (ex2) { ex2.qtd = x.qtd; ex2.unidade = un; delete ex2.qtdAnt; }
+                else c.itens.push({ chave: uidCot(), produtoId: x.produtoId || '', nome: x.nome, unidade: un, qtd: x.qtd });
+                n++;
+              });
+              salvar(); atualizar(); toast(plural(n, 'item entrou', 'itens entraram') + ' na cotação.');
+            }, 'Pôr na cotação');
+          } });
+      },
       cotAdd: () => escolherProdutoPedido({ itens: [] }, (x) => {
         if (c.itens.some((i) => i.produtoId === x.id)) { toast(x.nome + ' já está na lista.'); return; }
         c.itens.push({ chave: uidCot(), produtoId: x.id, nome: x.nome, unidade: unidadeDoProduto(x), qtd: c.modo === 'simples' ? 1 : 0 }); salvar(); atualizar(); }),
