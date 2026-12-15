@@ -72,6 +72,13 @@ async def main():
         # 15 brigadeiro × 3 + 18 mussarela × 5 + 30 coca × 6 = 315
         check('Dinheiro em estoque' in t and 'R$ 315,00' in t, f'Produtos mostra o dinheiro em estoque: {t!r}')
         await pg.screenshot(path='test/shots/valor-estoque.png')
+        await pg.click('#valor-estoque a[href="#/estoque-lojas"]'); await pg.wait_for_selector('#el-tab')
+        t = await pg.inner_text('#el-tab'); v = await pg.inner_text('#el-valor')
+        check('MUSSARELA GRANDE PORÇÃO' in t and '18' in t and 'R$ 315,00' in v, f'Estoque por loja: tabela com as quantidades e o valor: {v!r}')
+        await pg.fill('#el-busca', 'coca'); await pg.wait_for_timeout(300)
+        t = await pg.inner_text('#el-tab'); v = await pg.inner_text('#el-valor')
+        check('COCA' in t and 'BRIGADEIRO' not in t and 'R$ 180,00' in v, f'busca filtra os itens e o valor: {v!r}')
+        await pg.screenshot(path='test/shots/estoque-lojas.png', full_page=True)
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

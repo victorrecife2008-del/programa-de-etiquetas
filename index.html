@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'c0bdd23783'; window.__VERSAO_EM = '2026-12-15T20:42:21Z';
+window.__VERSAO = '6b0cacebc2'; window.__VERSAO_EM = '2026-12-15T20:51:41Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -3434,7 +3434,7 @@ const BtPrinter = (() => {
   const VIEWS = {};
   // cada tela pertence a uma área de acesso (Ajustes › Equipe diz o que cada responsável pode abrir)
   const AREA_TELA = { nova: 'etiquetas', imprimir: 'etiquetas', produtos: 'produtos', produto: 'produtos', classificar: 'produtos', custos: 'produtos', transf: 'transf', nfe: 'nfe', req: 'req',
-    estoque: 'estoque', inventario: 'estoque', fichas: 'estoque', 'fichas-teste': 'estoque', cmv: 'estoque', 'unidades-lojas': 'estoque', pedidos: 'pedidos', cotacoes: 'cotacoes', cotacao: 'cotacoes', relatorio: 'relatorio' };
+    estoque: 'estoque', inventario: 'estoque', fichas: 'estoque', 'fichas-teste': 'estoque', 'estoque-lojas': 'estoque', cmv: 'estoque', 'unidades-lojas': 'estoque', pedidos: 'pedidos', cotacoes: 'cotacoes', cotacao: 'cotacoes', relatorio: 'relatorio' };
   const telaSemAcesso = (area) => () => ({ html: '<header class="hdr"><h1>Sem acesso</h1></header><div class="sec"><div class="aviso warn">Você não tem acesso a <b>' + esc(((S.ACESSOS.find((a) => a[0] === area) || [])[1]) || area) + '</b>. Fale com um administrador.</div><a class="btn" href="#/inicio">Voltar ao início</a></div>', aba: 'inicio' });
   let acoes = {};
   let carregado = false;
@@ -3526,6 +3526,62 @@ const BtPrinter = (() => {
   }
   // relatório do admin: contagens diárias de cada loja (sistema × contado)
   // ===== Unidades iguais em todas as lojas =====
+  // ===== Estoque por loja: cada item numa linha, a quantidade de cada loja nas colunas e o total =====
+  const SIGLA_LOJA = { 'boa viagem': 'BV', 'casa forte': 'CF', 'caxanga': 'CX', 'piedade': 'PD', 'olinda': 'OL' };
+  const siglaLoja = (n) => SIGLA_LOJA[S.norm(n).normalize('NFD').replace(/[̀-ͯ]/g, '')] || String(n).slice(0, 3).toUpperCase();
+  VIEWS['estoque-lojas'] = () => {
+    if (ui.elBusca == null) ui.elBusca = '';
+    if (ui.elCat == null) ui.elCat = '';
+    const hojeK = S.diaKey(new Date()), R = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const nq = (v) => { const r = Math.round(v * 1000) / 1000; return String(r).replace('.', ','); };
+    const lojas = S.lojas().map((l) => l.nome).map((n) => ({ n, r: S.estoqueRel(n) ? S.estoqueNoDia(n, hojeK, 'fechamento') : null })).filter((x) => x.r);
+    const hdr = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Estoque por loja</h1></header>';
+    if (!lojas.length) return { html: hdr + '<div class="sec"><div class="vazio">Nenhuma loja com estoque ainda.</div></div>', semNav: true };
+    const por = new Map();
+    lojas.forEach(({ n, r }) => r.itens.forEach((i) => {
+      let x = por.get(i.id); if (!x) { x = { id: i.id, nome: i.nome, grupo: i.grupo, unidade: i.unidade, q: {}, tot: 0, valor: 0 }; por.set(i.id, x); }
+      x.q[n] = i.qtd; x.tot += i.qtd; if (i.qtd > 0) x.valor += i.valor;
+    }));
+    const todos = Array.from(por.values()).sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const cats = Array.from(new Set(todos.map((i) => i.grupo))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    if (ui.elCat && !cats.includes(ui.elCat)) ui.elCat = '';
+    const b = S.norm(ui.elBusca);
+    const vis = todos.filter((i) => (!ui.elCat || i.grupo === ui.elCat) && (!b || S.norm(i.nome).includes(b)));
+    const visIds = new Set(vis.map((i) => i.id));
+    const valLoja = lojas.map(({ n, r }) => Math.round(r.itens.reduce((a, i) => a + (visIds.has(i.id) && i.qtd > 0 ? i.valor : 0), 0) * 100) / 100);
+    const valTot = Math.round(valLoja.reduce((a, v) => a + v, 0) * 100) / 100;
+    const th = 'style="padding:6px 4px;text-align:right;font-size:12px;color:var(--quiet);font-weight:600;white-space:nowrap"';
+    const td = (v, neg) => '<td style="padding:6px 4px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums' + (neg ? ';color:var(--r,#B91C1C);font-weight:600' : '') + '">' + v + '</td>';
+    let html = hdr + '<div class="sec">' +
+      '<label class="card" style="display:flex;align-items:center;gap:10px;padding:0 14px;height:48px"><span style="color:var(--quiet)">' + I.busca + '</span><span class="sr">Buscar item</span>' +
+      '<input id="el-busca" type="search" placeholder="Buscar item" value="' + esc(ui.elBusca) + '" style="border:none;outline:none;flex:1;font-size:16px;background:transparent;min-width:0"></label>' +
+      '<div class="chips" role="group" aria-label="Categorias"><button class="chip" data-a="elCat" data-v="" aria-pressed="' + (!ui.elCat) + '">Todas</button>' +
+      cats.map((c) => '<button class="chip" data-a="elCat" data-v="' + esc(c) + '" aria-pressed="' + (ui.elCat === c) + '">' + esc(c) + '</button>').join('') + '</div>' +
+      '<div class="card" id="el-valor" style="padding:14px;display:flex;flex-direction:column;gap:6px"><span class="dica" style="margin:0">Dinheiro em estoque' + (ui.elCat || b ? ' (só os itens filtrados)' : '') + '</span><b style="font-size:22px">' + R(valTot) + '</b>' +
+      lojas.map(({ n }, k) => '<span style="display:flex;justify-content:space-between;font-size:14px"><span>' + esc(n) + '</span><b>' + R(valLoja[k]) + '</b></span>').join('') + '</div>' +
+      '<p class="dica" style="margin:0">' + lojas.map(({ n }) => '<b>' + siglaLoja(n) + '</b> ' + esc(n)).join(' · ') + '. Quantidade de agora; em vermelho, saldo negativo.</p>';
+    if (!vis.length) html += '<div class="vazio">Nada encontrado.</div>';
+    else {
+      html += '<div class="card" style="padding:0;overflow-x:auto"><table id="el-tab" style="border-collapse:collapse;width:100%;font-size:13px"><thead><tr style="border-bottom:1px solid var(--line,#ddd)"><th style="padding:6px 8px;text-align:left;font-size:12px;color:var(--quiet);position:sticky;left:0;background:var(--card,#fff)">Item</th>' +
+        lojas.map(({ n }) => '<th ' + th + ' title="' + esc(n) + '">' + siglaLoja(n) + '</th>').join('') + '<th ' + th + '>Total</th></tr></thead><tbody>';
+      let g = null;
+      vis.forEach((i) => {
+        if (i.grupo !== g) { g = i.grupo; html += '<tr><td colspan="' + (lojas.length + 2) + '" style="padding:10px 8px 4px;font-size:12px;font-weight:700;color:var(--quiet)">' + esc(g) + '</td></tr>'; }
+        html += '<tr style="border-top:1px solid var(--line,#eee)"><td style="padding:6px 8px;position:sticky;left:0;background:var(--card,#fff);min-width:120px">' + esc(i.nome) + ' <span class="dica">' + esc(i.unidade) + '</span></td>' +
+          lojas.map(({ n }) => i.q[n] == null ? td('<span class="dica">—</span>') : td(nq(i.q[n]), i.q[n] < 0)).join('') + td('<b>' + nq(i.tot) + '</b>', i.tot < 0) + '</tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    html += '</div>';
+    return {
+      html, semNav: true,
+      acoes: {
+        elCat: (bt) => { ui.elCat = bt.dataset.v; atualizar(); },
+        input: (el) => { if (el.id === 'el-busca') { ui.elBusca = el.value; atualizar(); setTimeout(() => { const x = $('#el-busca'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 0); } }
+      }
+    };
+  };
+
   VIEWS['unidades-lojas'] = () => {
     if (!S.ehAdmin) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
     const ds = S.diferencasUnidade(), mz = (S.matriz() || {}).nome;
@@ -6320,6 +6376,7 @@ const BtPrinter = (() => {
     const manuais = ((doc && doc.manuais) || []).filter((m) => m.em.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
     let html = '<header class="hdr"><h1><span class="sup">Entradas, saídas e ajustes</span>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="grid3"><button class="btn" data-a="mov" data-v="entrada" style="padding:0 6px">+ Entrada</button><button class="btn" data-a="mov" data-v="saida" style="padding:0 6px;background:#9A3412;border-color:#9A3412">− Saída</button><button class="btn sec2" data-a="mov" data-v="ajuste" style="padding:0 6px">Ajuste</button></div>' +
+      '<a class="btn sec2" href="#/estoque-lojas">Estoque por loja (todas lado a lado)</a>' +
       '<a class="btn sec2" href="#/cmv">CMV por loja</a>' +
       '<a class="btn sec2" href="#/fichas">Fichas técnicas das pizzas</a>' +
       '<a class="btn sec2" href="#/inventario">' + (doc && doc.inventario && doc.inventario.base === 'produtos' ? 'Continuar inventário · ' + Object.keys(doc.inventario.contas || {}).length + ' de ' + S.produtos().length + ' contados' : 'Inventário') + '</a>' +
@@ -7596,7 +7653,7 @@ const BtPrinter = (() => {
         const tot = Math.round(vals.reduce((a, x) => a + x.v, 0) * 100) / 100;
         html += '<div class="card" id="valor-estoque" style="padding:14px;display:flex;flex-direction:column;gap:6px"><span class="dica" style="margin:0">Dinheiro em estoque' + (vals.length > 1 ? ' (todas as lojas)' : ' · ' + esc(vals[0].n)) + '</span><b style="font-size:24px">' + Rs(tot) + '</b>' +
           (vals.length > 1 ? vals.map((x) => '<span style="display:flex;justify-content:space-between;font-size:14px"><span>' + esc(x.n) + '</span><b>' + Rs(x.v) + '</b></span>').join('') : '') +
-          '<span class="dica" style="margin:0">Quantidade atual × custo de cada item. Itens com saldo negativo não entram.</span></div>';
+          '<span class="dica" style="margin:0">Quantidade atual × custo de cada item. Itens com saldo negativo não entram.</span><a class="btn sec2 peq" href="#/estoque-lojas">Ver estoque por loja</a></div>';
       }
     }
     const est = S.estoqueRel(S.minhaLoja());
