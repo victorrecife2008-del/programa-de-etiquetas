@@ -310,17 +310,24 @@
   VIEWS.contagens = (rt) => {
     if (!S.ehAdmin) { setTimeout(() => ir('#/estoque'), 0); return { html: '', semNav: true }; }
     if (rt && rt.arg === 'contar' && ui.cdLoja) { if (S.contagemDoDia(ui.cdLoja)) { setTimeout(() => ir('#/contagens'), 0); return { html: '', semNav: true }; } return viewContagemDia(ui.cdLoja); }
-    const lojas = S.lojas().map((l) => l.nome).filter((n) => S.estoqueRel(n));
+    const lojas = S.lojas().map((l) => l.nome).filter((n) => S.estoqueRel(n) && S.lojaFazContagem(n));
     if (!ui.cdLoja || !lojas.includes(ui.cdLoja)) ui.cdLoja = lojas.includes(S.minhaLoja()) ? S.minhaLoja() : lojas[0] || '';
     const doc = S.estoqueRel(ui.cdLoja), cs = Object.entries((doc && doc.contagensDia) || {})
       .concat([].concat(...Object.entries((doc && doc.contagensPessoa) || {}).map(([d, porUid]) => Object.values(porUid).map((c) => [d, Object.assign({ pessoal: true }, c)]))))
       .sort((a, b) => b[0].localeCompare(a[0]) || String(b[1].em || '').localeCompare(String(a[1].em || '')));
-    const hoje = S.diaKey(new Date()), feitaHoje = !!S.contagemDoDia(ui.cdLoja);
+    const hoje = S.diaKey(new Date()), feitaHoje = !!S.contagemDoDia(ui.cdLoja), itensCd = feitaHoje ? [] : S.itensContagemDia(ui.cdLoja);
+    ui.cdVal = ui.cdVal || {};
+    let campos = '', gCd = null;
+    itensCd.forEach((it) => {
+      if (it.grupo !== gCd) { gCd = it.grupo; campos += '<div class="dica" style="margin:4px 0 0;font-weight:700">' + esc(gCd) + '</div>'; }
+      campos += '<label class="card linha" style="padding:10px 10px 10px 14px"><span class="tx"><span class="t1">' + esc(it.nome) + '</span><span class="t2">em ' + esc(String(it.unidade || 'un').toLowerCase()) + '</span></span>' +
+        '<input class="inp" data-cd="' + esc(it.id) + '" inputmode="decimal" autocomplete="off" placeholder="Qtd" value="' + esc(ui.cdVal[it.id] != null ? ui.cdVal[it.id] : '') + '" style="width:96px;height:46px;text-align:center;font-size:18px;font-weight:700" aria-label="Quantidade de ' + esc(it.nome) + '"></label>';
+    });
+    if (itensCd.length) campos += '<button class="btn" data-a="cdSalvarAdm">Confirmar contagem</button>';
     let html = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Contagem do dia</h1></header><div class="sec">' +
-      '<p class="dica" style="margin:0">Todo dia o responsável do estoque de cada loja (usuário com <b>"estoque"</b> no nome) conta às cegas 3 porções e 2 bebidas sorteadas. ' + 'Até isso acontecer, o app fica travado para os outros responsáveis da loja. ' + (S.contagemPessoalAtiva() ? 'Além disso, <b>cada responsável</b> conta 3 itens sorteados só para ele antes de usar o app. ' : '') + 'O saldo é ajustado para o contado.</p>' +
+      '<p class="dica" style="margin:0">Só em ' + esc((S.cfgContagem().lojas || []).join(', ') || 'todas as lojas') + '. Todo dia o responsável do estoque (usuário com <b>"estoque"</b> no nome) conta às cegas 3 porções e 2 bebidas sorteadas. ' + 'Até isso acontecer, o app fica travado para os outros responsáveis da loja. ' + (S.contagemPessoalAtiva() ? 'Além disso, <b>cada responsável</b> conta 3 itens sorteados só para ele antes de usar o app. ' : '') + 'O saldo é ajustado para o contado.</p>' +
       '<div class="chips">' + lojas.map((n) => '<button class="chip" data-a="cdL" data-v="' + esc(n) + '" aria-pressed="' + (n === ui.cdLoja) + '">' + esc(n) + (S.contagemDoDia(n) ? ' ✓' : '') + '</button>').join('') + '</div>' +
-      (!feitaHoje && ui.cdLoja ? '<div class="aviso warn">Hoje ainda não foi feita em ' + esc(ui.cdLoja) + '. Itens sorteados: ' + esc(S.itensContagemDia(ui.cdLoja).map((x) => x.nome).join(', ') || '—') + '.</div>' +
-        (S.itensContagemDia(ui.cdLoja).length ? '<a class="btn" href="#/contagens/contar">Fazer a contagem de ' + esc(ui.cdLoja) + ' agora</a>' : '') : '');
+      (!feitaHoje && ui.cdLoja ? '<div class="aviso warn">Hoje ainda não foi feita em ' + esc(ui.cdLoja) + '. Conte estes itens e digite quanto tem de cada um:</div>' + campos : '');
     cs.forEach(([dia, c]) => {
       const difs = c.itens.filter((x) => x.dif), val = c.itens.reduce((a, x) => a + (x.dif || 0) * (x.custo || 0), 0);
       html += '<div class="card" style="padding:10px 14px;display:flex;flex-direction:column;gap:4px"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + S.fmtData(S.deKey(dia)) + (dia === hoje ? ' · hoje' : '') + '</b><span class="dica" style="margin:0">' + esc(c.por || '') + (c.pessoal ? ' · individual' : '') + ' · ' + S.fmtHora(new Date(c.em)) + '</span></div>' +
@@ -330,7 +337,17 @@
     });
     if (!cs.length) html += '<div class="vazio">Nenhuma contagem ainda nesta loja.</div>';
     html += '</div>';
-    return { html, semNav: true, acoes: { cdL: (b) => { ui.cdLoja = b.dataset.v; atualizar(); } } };
+    return { html, semNav: true, acoes: { cdL: (b) => { ui.cdLoja = b.dataset.v; ui.cdVal = {}; atualizar(); },
+      input: (el) => { if (el.dataset.cd) ui.cdVal[el.dataset.cd] = el.value; },
+      cdSalvarAdm: () => {
+        const loja = ui.cdLoja, vals = {}, falta = [];
+        itensCd.forEach((it) => { const v = String(ui.cdVal[it.id] == null ? '' : ui.cdVal[it.id]).trim().replace(',', '.'); if (v === '' || isNaN(Number(v)) || Number(v) < 0) falta.push(it.nome); else vals[it.id] = Number(v); });
+        if (falta.length) { toast('Falta contar: ' + falta.join(', ')); return; }
+        modal('<h3>Confirmar a contagem?</h3><p>' + itensCd.map((it) => esc(it.nome) + ': <b>' + S.fmtNum(vals[it.id]) + ' ' + esc(String(it.unidade || 'un').toLowerCase()) + '</b>').join('<br>') + '</p><p class="dica">Depois de confirmar não dá para mudar.</p><button class="btn" data-m="sim">Confirmar</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+          nao: fecharModal,
+          sim: () => { S.registrarContagemDiaria(loja, vals, false); ui.cdVal = {}; fecharModal(); toast('Contagem registrada. Bom trabalho!'); atualizar(); }
+        });
+      } } };
   };
   function lojaBarHtml() {
     const ls = S.lojas(); if (ls.length < 2) return '';
