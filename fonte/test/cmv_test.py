@@ -40,13 +40,29 @@ async def main():
         check('R$ 6.000,00' in await pg.inner_text('#fst-Boa\\ Viagem'), 'total do mês soma na hora')
         await pg.fill('[data-fs="Boa Viagem"][data-sem="2026-12-07"]', '4000'); await pg.locator('#cmv-mes').focus(); await pg.wait_for_timeout(300)
         body = await pg.inner_text('body')
-        check('R$ 2.400,00 (24,0%)' in body and 'teórico' not in body.lower(), 'mostra só o CMV real com % do faturamento')
+        check('R$ 2.400,00 (24,0%)' in body, 'mostra o CMV real com % do faturamento')
         check('30/11 → 06/12' in body and 'R$ 2.400,00 (40,0%)' in body, 'CMV por semana entre inventários, com o faturamento da semana (2.400 / 6.000 = 40%)')
         check('Total das lojas' in body and 'R$ 3.000,00' in body, 'total das lojas (2.400 + 600)')
         check('Sem estoque no sistema' in body, 'avisa a loja sem estoque')
         await pg.click('[data-fatdet="Boa Viagem"] summary') if not await pg.evaluate("document.querySelector('[data-fatdet=\"Boa Viagem\"]').open") else None
         await pg.screenshot(path='test/shots/cmv.png', full_page=True)
         check(await pg.evaluate("Store.config().cmvFatSem['2026-12']['Boa Viagem']") == {'2026-12-01': 6000, '2026-12-07': 4000}, 'faturamento guardado por semana')
+        # inventário parcial (por grupo) não entra; o que zerou o resto vale 0 no que não foi contado; custo de hoje nos dois
+        await pg.evaluate("""(() => { const d = JSON.parse(JSON.stringify(Store.estoqueRel('Boa Viagem'))); delete d.id;
+          d.inventarios.unshift({ id: 'p1', base: 'produtos', alcance: 'Bebidas', finalizadoEm: '2026-12-10T20:00:00.000Z', itens: [{ nome: 'QUEIJO', contado: 1, sistema: 0, custo: 30 }] });
+          return firebase.firestore().doc('estoqueSaipos/rel-boa-viagem').set(d); })()"""); await pg.wait_for_timeout(300)
+        r = await pg.evaluate("Store.cmvLoja('Boa Viagem', '2026-12-01', '2026-12-31')")
+        check(r['real'] == 2400 and r['invFim'].startswith('2026-12-06'), f"inventário parcial (só Bebidas) não vira estoque final ({r.get('real')} {r.get('invFim')})")
+        await pg.evaluate("Store.marcarInventarioCmv('Boa Viagem', 'i2', true)"); await pg.wait_for_timeout(300)
+        r = await pg.evaluate("Store.cmvLoja('Boa Viagem', '2026-12-01', '2026-12-31')")
+        check(r.get('real') is None, f"inventário marcado 'não usar' sai do CMV ({r.get('real')} {r.get('faltaInventario')})")
+        await pg.evaluate("Store.marcarInventarioCmv('Boa Viagem', 'i2', false)"); await pg.wait_for_timeout(300)
+        z = await pg.evaluate("""(() => { const r = { id: 'z', base: 'produtos', zerados: 3, itens: [{ nome: 'QUEIJO', contado: 2, sistema: 5, custo: 30 }, { nome: 'PRESUNTO', contado: null, sistema: 9, custo: 10 }] };
+          return [Store.inventarioCompleto(r), Store.inventarioCompleto({ itens: [{ nome: 'A', contado: 1 }, { nome: 'B' }, { nome: 'C' }] })]; })()""")
+        check(z == [True, False], f'inventário que zerou o resto conta como completo; com pouca coisa contada é parcial ({z})')
+        await ir(pg, '#/cmv'); await pg.click('[data-invcmv="Boa Viagem"] summary'); await pg.wait_for_timeout(200)
+        t = await pg.inner_text('[data-invcmv="Boa Viagem"]')
+        check('parcial: Bebidas' in t and 'entra no CMV' in t and 'Não usar' in t, 'tela lista os inventários e quais entram no CMV')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

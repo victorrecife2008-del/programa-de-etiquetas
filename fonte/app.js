@@ -3450,6 +3450,15 @@
             return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>' + S.fmtData(new Date(x.invIni), true).slice(0, 5) + ' → ' + S.fmtData(new Date(x.invFim), true).slice(0, 5) + (f ? '<br><span class="dica" style="margin:0">faturamento ' + R(f) + '</span>' : '') + '</span><b style="white-space:nowrap">' + R(x.real) + (f > 0 ? ' (' + (x.real / f * 100).toFixed(1).replace('.', ',') + '%)' : '') + '</b></div>'; }).join('')
             : '<span class="dica" style="margin:0">' + (d.semDados ? 'Sem estoque no sistema.' : 'Precisa de pelo menos dois inventários (um no começo e outro no fim da semana).') + '</span>') + '</div>';
       }
+      { // inventários da loja: quais entram no CMV real (parcial não entra; o admin pode tirar um que ficou errado)
+        const invs = ((S.estoqueRel(d.loja) || {}).inventarios || []).slice().sort((a, b) => String(b.finalizadoEm).localeCompare(String(a.finalizadoEm)));
+        if (invs.length) html += '<details data-invcmv="' + esc(d.loja) + '"' + (ui.cmvInvAberto === d.loja ? ' open' : '') + '><summary class="dica" style="cursor:pointer;margin:0">Inventários usados no CMV real</summary><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">' +
+          invs.map((r) => { const ok = S.inventarioCompleto(r), cont = (r.itens || []).filter((i) => i.contado != null).length;
+            const pq = r.foraCmv ? 'fora do CMV (marcado)' : r.alcance ? 'parcial: ' + esc(r.alcance) : !ok ? 'parcial: ' + cont + ' de ' + (r.itens || []).length + ' contados' : 'entra no CMV';
+            return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px"><span>' + S.fmtData(new Date(r.finalizadoEm), true) + '<br><span class="dica" style="margin:0;color:' + (ok ? 'var(--green-t,#166534)' : 'var(--quiet)') + '">' + pq + '</span></span>' +
+              (S.ehAdmin && !r.alcance && (r.foraCmv || ok) ? '<button class="btn sec2 peq" style="width:auto" data-a="invCmv" data-loja="' + esc(d.loja) + '" data-id="' + esc(r.id) + '" data-v="' + (r.foraCmv ? '0' : '1') + '">' + (r.foraCmv ? 'Usar' : 'Não usar') + '</button>' : '') + '</div>'; }).join('') +
+          '<span class="dica" style="margin:0">Inventário por grupo ou por item não serve para o CMV real. Os dois inventários são avaliados com o custo de hoje.</span></div></details>';
+      }
       html += '</div>';
     });
     const teos = lojasTeo.map((l) => ui.cmvTeo[l]).filter((t) => t && t.vendas), tTeoC = teos.reduce((a, t) => a + t.custo, 0), tTeoF = teos.reduce((a, t) => a + (t.temFat ? t.fat : fatDe(t.loja)), 0);
@@ -3460,6 +3469,7 @@
     html += '<p class="dica">Os valores usam o custo de cada item (custo da Saipos ou do cadastro). Com o inventário toda semana, cada inventário fecha o CMV da semana e já vira o estoque inicial da seguinte.</p></div>';
     return { html, semNav: true, acoes: {
       cmvVer: (b) => { ui.cmvVer = b.dataset.v; atualizar(); },
+      invCmv: (b) => { ui.cmvInvAberto = b.dataset.loja; S.marcarInventarioCmv(b.dataset.loja, b.dataset.id, b.dataset.v === '1'); toast(b.dataset.v === '1' ? 'Inventário fora do CMV.' : 'Inventário volta a contar no CMV.'); atualizar(); },
       change: (el) => {
         if (el.id === 'cmv-mes' && el.value) { ui.cmvMes = el.value; atualizar(); return; }
         if (el.dataset.fs) { // faturamento da semana: guarda e soma no mês

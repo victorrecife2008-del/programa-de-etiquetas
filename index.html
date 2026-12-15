@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '6b0cacebc2'; window.__VERSAO_EM = '2026-12-15T20:51:41Z';
+window.__VERSAO = '12ba130833'; window.__VERSAO_EM = '2026-12-15T21:10:34Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1436,7 +1436,7 @@ const Store = (() => {
     const conta = (s) => linhas.filter((l) => l.situacao === s).length;
     const resumo = { id: inv.id, base: 'produtos', loja, alcance: alcanceInventario(inv), iniciadoEm: inv.iniciadoEm, iniciadoPor: inv.por, finalizadoEm: agora, por: perfil ? perfil.nome : '',
       bateu: conta('bateu'), faltou: conta('faltou'), sobrou: conta('sobrou'), naoContados: conta('nao'),
-      valorDif: Math.round(linhas.reduce((a, l) => a + (l.dif ? l.dif * l.custo : 0), 0) * 100) / 100, zerados,
+      valorDif: Math.round(linhas.reduce((a, l) => a + (l.dif ? l.dif * l.custo : 0), 0) * 100) / 100, zerados, zerarResto: zerar,
       itens: linhas.map((l) => ({ nome: l.nome, categoria: l.categoria, unidade: l.unidade, sistema: l.sistema, contado: l.contado, dif: l.dif, situacao: l.situacao, custo: l.custo, por: l.por })) };
     doc.inventarios = [resumo].concat(doc.inventarios || []).slice(0, 12);
     delete doc.inventario;
@@ -1446,13 +1446,30 @@ const Store = (() => {
   // ----- CMV da loja num período -----
   // Real = estoque inicial (inventário) + compras + transferências recebidas + outras entradas − transferências enviadas − estoque final (inventário)
   // Teórico = saídas por venda da Saipos × custo. Transferências entre lojas não são consumo: saem de uma e entram na outra.
-  function valorInventario(r) { return Math.round((r.itens || []).reduce((a, i) => a + (i.contado != null ? Number(i.contado) : Number(i.sistema) || 0) * (Number(i.custo) || 0), 0) * 100) / 100; }
+  // Valor do inventário: o que foi contado; o que não foi contado vale o saldo do sistema, ou 0 se o inventário zerou o resto.
+  // custos (Map id → custo): quando vem, usa o custo de hoje nos dois inventários, para a troca de custo não virar consumo.
+  const zerouResto = (r) => !!(r && (r.zerarResto || Number(r.zerados) > 0));
+  function valorInventario(r, custos) {
+    const z = zerouResto(r);
+    return Math.round((r.itens || []).reduce((a, i) => { const q = i.contado != null ? Number(i.contado) : z ? 0 : Number(i.sistema) || 0; const c = (custos && custos.get(idItemEst(i.nome))) || Number(i.custo) || 0; return a + q * c; }, 0) * 100) / 100;
+  }
+  // Só inventário completo serve de início/fim do CMV real: sem escopo (grupo/itens), com a maior parte contada (ou o resto zerado) e não marcado para ficar fora.
+  function inventarioCompleto(r) {
+    if (!r || r.foraCmv || r.alcance) return false;
+    const its = r.itens || [], cont = its.filter((i) => i.contado != null).length;
+    return zerouResto(r) || (its.length > 0 && cont >= its.length * 0.5);
+  }
+  function marcarInventarioCmv(loja, id, fora) {
+    const doc = docEstoque(loja); const r = (doc.inventarios || []).find((x) => x.id === id); if (!r) return false;
+    if (fora) r.foraCmv = true; else delete r.foraCmv;
+    salvarEstoqueRel(loja, doc); return true;
+  }
   function cmvLoja(loja, de, ate, pares) {
     const doc = estoqueRel(loja); if (!doc) return { loja, semDados: true };
     // custo do item: o custo cadastrado no produto (o mesmo para todas as lojas); se o produto não tiver, o da Saipos da loja
     const custoProd = new Map(produtos().filter((p) => p.fiscal && Number(p.fiscal.custo) > 0).map((p) => [idItemEst(p.nome), Number(p.fiscal.custo)]));
     const custoItem = new Map((doc.itens || []).map((i) => [i.id, custoProd.get(i.id) || Number(i.custo) || 0]));
-    const invs = (doc.inventarios || []).slice().sort((a, b) => String(a.finalizadoEm).localeCompare(String(b.finalizadoEm)));
+    const invs = (doc.inventarios || []).filter(inventarioCompleto).sort((a, b) => String(a.finalizadoEm).localeCompare(String(b.finalizadoEm)));
     const ini = invs.filter((r) => diaKey(new Date(r.finalizadoEm)) < de).pop() || invs.find((r) => diaKey(new Date(r.finalizadoEm)) >= de && diaKey(new Date(r.finalizadoEm)) <= ate);
     const fim = invs.filter((r) => diaKey(new Date(r.finalizadoEm)) <= ate).pop();
     // somas de movimentos num intervalo [d1, d2] (dias)
@@ -1475,7 +1492,7 @@ const Store = (() => {
     if (pares) { // CMV entre cada par de inventários seguidos, terminando dentro de [de, ate]
       const out = [];
       for (let k = 1; k < invs.length; k++) { const a0 = invs[k - 1], b0 = invs[k], df = diaKey(new Date(b0.finalizadoEm)); if (df < de || df > ate) continue;
-        const mv = somar(diaKey(new Date(a0.finalizadoEm)), df, a0.finalizadoEm, b0.finalizadoEm), ei = valorInventario(a0), ef = valorInventario(b0);
+        const mv = somar(diaKey(new Date(a0.finalizadoEm)), df, a0.finalizadoEm, b0.finalizadoEm), ei = valorInventario(a0, custoItem), ef = valorInventario(b0, custoItem);
         out.push({ invIni: a0.finalizadoEm, invFim: b0.finalizadoEm, ei, ef, mov: mv, real: Math.round((ei + mv.compra + mv.transfEnt + mv.outrasEnt - mv.transfSai - ef) * 100) / 100 }); }
       return out;
     }
@@ -1484,7 +1501,7 @@ const Store = (() => {
     if (ini && fim && ini.id !== fim.id) {
       const di = diaKey(new Date(ini.finalizadoEm)), df = diaKey(new Date(fim.finalizadoEm));
       const mv = somar(di, df, ini.finalizadoEm, fim.finalizadoEm);
-      const ei = valorInventario(ini), ef = valorInventario(fim);
+      const ei = valorInventario(ini, custoItem), ef = valorInventario(fim, custoItem);
       out.real = Math.round((ei + mv.compra + mv.transfEnt + mv.outrasEnt - mv.transfSai - ef) * 100) / 100;
       Object.assign(out, { ei, ef, invIni: ini.finalizadoEm, invFim: fim.finalizadoEm, mov: mv });
     } else out.faltaInventario = !ini ? 'inicial' : 'final';
@@ -2249,7 +2266,7 @@ const Store = (() => {
   return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
@@ -6701,6 +6718,15 @@ const BtPrinter = (() => {
             return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>' + S.fmtData(new Date(x.invIni), true).slice(0, 5) + ' → ' + S.fmtData(new Date(x.invFim), true).slice(0, 5) + (f ? '<br><span class="dica" style="margin:0">faturamento ' + R(f) + '</span>' : '') + '</span><b style="white-space:nowrap">' + R(x.real) + (f > 0 ? ' (' + (x.real / f * 100).toFixed(1).replace('.', ',') + '%)' : '') + '</b></div>'; }).join('')
             : '<span class="dica" style="margin:0">' + (d.semDados ? 'Sem estoque no sistema.' : 'Precisa de pelo menos dois inventários (um no começo e outro no fim da semana).') + '</span>') + '</div>';
       }
+      { // inventários da loja: quais entram no CMV real (parcial não entra; o admin pode tirar um que ficou errado)
+        const invs = ((S.estoqueRel(d.loja) || {}).inventarios || []).slice().sort((a, b) => String(b.finalizadoEm).localeCompare(String(a.finalizadoEm)));
+        if (invs.length) html += '<details data-invcmv="' + esc(d.loja) + '"' + (ui.cmvInvAberto === d.loja ? ' open' : '') + '><summary class="dica" style="cursor:pointer;margin:0">Inventários usados no CMV real</summary><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">' +
+          invs.map((r) => { const ok = S.inventarioCompleto(r), cont = (r.itens || []).filter((i) => i.contado != null).length;
+            const pq = r.foraCmv ? 'fora do CMV (marcado)' : r.alcance ? 'parcial: ' + esc(r.alcance) : !ok ? 'parcial: ' + cont + ' de ' + (r.itens || []).length + ' contados' : 'entra no CMV';
+            return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px"><span>' + S.fmtData(new Date(r.finalizadoEm), true) + '<br><span class="dica" style="margin:0;color:' + (ok ? 'var(--green-t,#166534)' : 'var(--quiet)') + '">' + pq + '</span></span>' +
+              (S.ehAdmin && !r.alcance && (r.foraCmv || ok) ? '<button class="btn sec2 peq" style="width:auto" data-a="invCmv" data-loja="' + esc(d.loja) + '" data-id="' + esc(r.id) + '" data-v="' + (r.foraCmv ? '0' : '1') + '">' + (r.foraCmv ? 'Usar' : 'Não usar') + '</button>' : '') + '</div>'; }).join('') +
+          '<span class="dica" style="margin:0">Inventário por grupo ou por item não serve para o CMV real. Os dois inventários são avaliados com o custo de hoje.</span></div></details>';
+      }
       html += '</div>';
     });
     const teos = lojasTeo.map((l) => ui.cmvTeo[l]).filter((t) => t && t.vendas), tTeoC = teos.reduce((a, t) => a + t.custo, 0), tTeoF = teos.reduce((a, t) => a + (t.temFat ? t.fat : fatDe(t.loja)), 0);
@@ -6711,6 +6737,7 @@ const BtPrinter = (() => {
     html += '<p class="dica">Os valores usam o custo de cada item (custo da Saipos ou do cadastro). Com o inventário toda semana, cada inventário fecha o CMV da semana e já vira o estoque inicial da seguinte.</p></div>';
     return { html, semNav: true, acoes: {
       cmvVer: (b) => { ui.cmvVer = b.dataset.v; atualizar(); },
+      invCmv: (b) => { ui.cmvInvAberto = b.dataset.loja; S.marcarInventarioCmv(b.dataset.loja, b.dataset.id, b.dataset.v === '1'); toast(b.dataset.v === '1' ? 'Inventário fora do CMV.' : 'Inventário volta a contar no CMV.'); atualizar(); },
       change: (el) => {
         if (el.id === 'cmv-mes' && el.value) { ui.cmvMes = el.value; atualizar(); return; }
         if (el.dataset.fs) { // faturamento da semana: guarda e soma no mês
