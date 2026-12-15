@@ -1244,6 +1244,7 @@ const Store = (() => {
     const ci = (F.menu || {}).ci || {}, mapa = {};
     F.lista.forEach((f) => Object.keys(f.pares || {}).forEach((p) => { const [iv, ch] = p.split(':'); const k = N(ivN[iv] || '#' + iv) + '|' + (ch === 'null' ? '' : N(ci[ch] || '#' + ch)); if (!mapa[k]) mapa[k] = f; }));
     let L = {}, C = {}, V = {}; try { L = JSON.parse(T.linhas || '{}'); C = JSON.parse(T.cancelados || '{}'); V = JSON.parse(T.vendas || '{}'); } catch (e) { /* nada */ }
+    const ign = new Set(((mem.fichasAjustes || {})._ignorar || []).map((x) => N(x)));
     const out = {};
     Object.keys(L).forEach((loja) => {
       const doc = estoqueRel(loja), itensEst = (doc && doc.itens) || [];
@@ -1251,6 +1252,7 @@ const Store = (() => {
       const somar = (nome, q) => { r.itens[nome] = Math.round(((r.itens[nome] || 0) + q) * 1000) / 1000; };
       Object.entries(L[loja]).forEach(([k, q]) => {
         const [prod, esc] = k.split('||'), chs = esc ? esc.split('##') : [];
+        if (ign.has(N(prod))) { r.ignorados = (r.ignorados || 0) + q; return; } // produto que o dono mandou ignorar
         let usou = false;
         chs.forEach((c) => {
           const f = mapa[N(prod) + '|' + N(c)]; if (f) { usou = true; r.pizzas += q; f.itens.forEach((i) => somar(i.nome, i.q * q)); return; }
@@ -1265,6 +1267,13 @@ const Store = (() => {
       out[loja] = r;
     });
     return out;
+  }
+  // produtos vendidos que não entram na conta do consumo (ex.: combo que não existe mais)
+  function ignorarVendaProduto(nome, sim) {
+    const aj = Object.assign({}, mem.fichasAjustes || {}), l = new Set(aj._ignorar || []);
+    if (sim === false) Array.from(l).filter((x) => norm(x) === norm(nome)).forEach((x) => l.delete(x)); else l.add(String(nome).trim());
+    aj._ignorar = Array.from(l); mem.fichasAjustes = aj; mem.fichasCache = null; emitir('dados');
+    return escrever('config/fichasAjustes', aj);
   }
   function ajustarFicha(id, itens) {
     // itens: { insId: qtd | null (tirar) }
@@ -1666,7 +1675,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { testeVendasApi, consumoPelasVendas, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,

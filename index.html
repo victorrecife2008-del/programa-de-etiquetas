@@ -183,7 +183,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '209b2b2a81'; window.__VERSAO_EM = '2026-12-15T00:17:42Z';
+window.__VERSAO = 'b1e14fbc5e'; window.__VERSAO_EM = '2026-12-15T00:25:34Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1697,6 +1697,7 @@ const Store = (() => {
     const ci = (F.menu || {}).ci || {}, mapa = {};
     F.lista.forEach((f) => Object.keys(f.pares || {}).forEach((p) => { const [iv, ch] = p.split(':'); const k = N(ivN[iv] || '#' + iv) + '|' + (ch === 'null' ? '' : N(ci[ch] || '#' + ch)); if (!mapa[k]) mapa[k] = f; }));
     let L = {}, C = {}, V = {}; try { L = JSON.parse(T.linhas || '{}'); C = JSON.parse(T.cancelados || '{}'); V = JSON.parse(T.vendas || '{}'); } catch (e) { /* nada */ }
+    const ign = new Set(((mem.fichasAjustes || {})._ignorar || []).map((x) => N(x)));
     const out = {};
     Object.keys(L).forEach((loja) => {
       const doc = estoqueRel(loja), itensEst = (doc && doc.itens) || [];
@@ -1704,6 +1705,7 @@ const Store = (() => {
       const somar = (nome, q) => { r.itens[nome] = Math.round(((r.itens[nome] || 0) + q) * 1000) / 1000; };
       Object.entries(L[loja]).forEach(([k, q]) => {
         const [prod, esc] = k.split('||'), chs = esc ? esc.split('##') : [];
+        if (ign.has(N(prod))) { r.ignorados = (r.ignorados || 0) + q; return; } // produto que o dono mandou ignorar
         let usou = false;
         chs.forEach((c) => {
           const f = mapa[N(prod) + '|' + N(c)]; if (f) { usou = true; r.pizzas += q; f.itens.forEach((i) => somar(i.nome, i.q * q)); return; }
@@ -1718,6 +1720,13 @@ const Store = (() => {
       out[loja] = r;
     });
     return out;
+  }
+  // produtos vendidos que não entram na conta do consumo (ex.: combo que não existe mais)
+  function ignorarVendaProduto(nome, sim) {
+    const aj = Object.assign({}, mem.fichasAjustes || {}), l = new Set(aj._ignorar || []);
+    if (sim === false) Array.from(l).filter((x) => norm(x) === norm(nome)).forEach((x) => l.delete(x)); else l.add(String(nome).trim());
+    aj._ignorar = Array.from(l); mem.fichasAjustes = aj; mem.fichasCache = null; emitir('dados');
+    return escrever('config/fichasAjustes', aj);
   }
   function ajustarFicha(id, itens) {
     // itens: { insId: qtd | null (tirar) }
@@ -2119,7 +2128,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { testeVendasApi, consumoPelasVendas, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
@@ -4351,11 +4360,12 @@ const BtPrinter = (() => {
           html += '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span><span class="t2">' + (it ? 'tem ' + S.fmtNum(it.atual) + ' ' + esc(String(it.unidade || '').toLowerCase()) + ' → ficaria ' + S.fmtNum(Math.round((Number(it.atual) - q) * 1000) / 1000) : '<b style="color:#B3261E">não está no estoque desta loja</b>') + '</span></span><b style="font-size:18px">−' + S.fmtNum(q) + '</b></div>'; });
         const sem = Object.entries(r.semFicha).sort((a, b) => b[1] - a[1]);
         if (sem.length) html += '<div class="sec-t" style="padding:8px 0 0"><h2>Sem ficha (não baixaria)</h2></div><p class="dica" style="margin:0">Produtos vendidos que não acharam ficha técnica nem item com o mesmo nome no estoque.</p>' +
-          sem.map(([n, q]) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span></span><b>' + S.fmtNum(q) + '</b></div>').join('');
+          sem.map(([n, q]) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span></span><b>' + S.fmtNum(q) + '</b>' + (/^Opção: /.test(n) ? '' : '<button class="lnk" data-a="testeIgn" data-v="' + esc(n) + '" style="min-height:0;padding:4px 8px">Ignorar</button>') + '</div>').join('');
+        if (r.ignorados) html += '<p class="dica" style="margin:0">' + plural(r.ignorados, 'venda de produto ignorado', 'vendas de produtos ignorados') + ' (não contam).</p>';
       }
     }
     html += '</div>';
-    return { html, aba: 'estoque', acoes: { testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); } } };
+    return { html, aba: 'estoque', acoes: { testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); }, testeIgn: (b) => { S.ignorarVendaProduto(b.dataset.v); toast(b.dataset.v + ' não entra mais na conta.'); atualizar(); } } };
   };
   VIEWS.cotacoes = () => { if (!S.podeCotar()) { setTimeout(() => ir('#/inicio'), 0); return { html: '', semNav: true }; } return viewListaCotacoes(); };
   function viewListaCotacoes() {

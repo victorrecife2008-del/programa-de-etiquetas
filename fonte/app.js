@@ -1227,11 +1227,12 @@
           html += '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span><span class="t2">' + (it ? 'tem ' + S.fmtNum(it.atual) + ' ' + esc(String(it.unidade || '').toLowerCase()) + ' → ficaria ' + S.fmtNum(Math.round((Number(it.atual) - q) * 1000) / 1000) : '<b style="color:#B3261E">não está no estoque desta loja</b>') + '</span></span><b style="font-size:18px">−' + S.fmtNum(q) + '</b></div>'; });
         const sem = Object.entries(r.semFicha).sort((a, b) => b[1] - a[1]);
         if (sem.length) html += '<div class="sec-t" style="padding:8px 0 0"><h2>Sem ficha (não baixaria)</h2></div><p class="dica" style="margin:0">Produtos vendidos que não acharam ficha técnica nem item com o mesmo nome no estoque.</p>' +
-          sem.map(([n, q]) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span></span><b>' + S.fmtNum(q) + '</b></div>').join('');
+          sem.map(([n, q]) => '<div class="card linha" style="padding:8px 14px"><span class="tx"><span class="t1">' + esc(n) + '</span></span><b>' + S.fmtNum(q) + '</b>' + (/^Opção: /.test(n) ? '' : '<button class="lnk" data-a="testeIgn" data-v="' + esc(n) + '" style="min-height:0;padding:4px 8px">Ignorar</button>') + '</div>').join('');
+        if (r.ignorados) html += '<p class="dica" style="margin:0">' + plural(r.ignorados, 'venda de produto ignorado', 'vendas de produtos ignorados') + ' (não contam).</p>';
       }
     }
     html += '</div>';
-    return { html, aba: 'estoque', acoes: { testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); } } };
+    return { html, aba: 'estoque', acoes: { testeLoja: (b) => { ui.testeLoja = b.dataset.v; atualizar(); }, testeIgn: (b) => { S.ignorarVendaProduto(b.dataset.v); toast(b.dataset.v + ' não entra mais na conta.'); atualizar(); } } };
   };
   VIEWS.cotacoes = () => { if (!S.podeCotar()) { setTimeout(() => ir('#/inicio'), 0); return { html: '', semNav: true }; } return viewListaCotacoes(); };
   function viewListaCotacoes() {
