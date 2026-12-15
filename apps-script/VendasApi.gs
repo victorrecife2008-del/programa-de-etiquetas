@@ -93,3 +93,17 @@ function itensSemBaixa() {
     Logger.log(loja + ': ' + Object.keys(sem).sort(function (a, b) { return sem[b] - sem[a]; }).map(function (n) { return n + ' ' + sem[n]; }).join(' | '));
   });
 }
+
+/** Só lê: itens do estoque de cada loja cujo nome contém o texto. */
+function procurarItemEstoque(txt) {
+  txt = typeof txt === 'string' ? txt : 'agua';
+  Object.keys(LOJAS_VENDAS_API).forEach(function (k) { const loja = LOJAS_VENDAS_API[k], idE = 'rel-' + String(loja).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const est = lerDoc_('estoqueSaipos/' + idE) || {}; Logger.log(loja + ': ' + (est.itens || []).filter(function (i) { return String(i.nome).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().indexOf(txt) >= 0; }).map(function (i) { return i.nome + ' (' + i.atual + ' ' + i.unidade + ')'; }).join(' | ')); });
+}
+
+/** Liga um nome vendido na Saipos a um item do estoque (vale para todas as lojas). */
+function vincularVendaItem_(nomeVenda, nomeItem) {
+  const aj = lerDoc_('config/fichasAjustes') || {}; aj._vinculos = aj._vinculos || {}; aj._vinculos[nomeVenda] = nomeItem; gravarDoc_('config/fichasAjustes', aj);
+  Logger.log(nomeVenda + ' agora baixa ' + nomeItem + '. Ligações: ' + JSON.stringify(aj._vinculos));
+}
+function vincularAguaNormal() { vincularVendaItem_('Água normal', 'ÁGUA SEM GÁS'); }
