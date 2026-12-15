@@ -56,3 +56,13 @@ function sincronizarVendasApi() {
   gravarDoc_('config/vendasApiStatus', { em: new Date().toISOString(), resumo: JSON.stringify(resumo) });
   Logger.log('Vendas guardadas: ' + JSON.stringify(resumo));
 }
+
+/** Só lê: quantas vendas da API já foram baixadas no app, por loja e dia. */
+function conferirBaixaVendas() {
+  const ontem = Utilities.formatDate(new Date(Date.now() - 864e5), 'America/Fortaleza', 'yyyy-MM-dd'), hoje = Utilities.formatDate(new Date(), 'America/Fortaleza', 'yyyy-MM-dd');
+  const st = lerDoc_('config/vendasApiTrava'); Logger.log('Ultima trava do app: ' + JSON.stringify(st));
+  Object.keys(LOJAS_VENDAS_API).forEach(function (k) { const loja = LOJAS_VENDAS_API[k], id = String(loja).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    [ontem, hoje].forEach(function (dia) { const d = lerDoc_('movsSaipos/' + id + '_' + dia), movs = (d && d.movs) || [], api = movs.filter(function (m) { return /^api:/.test(m.ident || ''); }); const vendas = {}; api.forEach(function (m) { vendas[m.ident.split(':')[1]] = 1; }); const tot = {}; api.forEach(function (m) { tot[m.nome] = Math.round(((tot[m.nome] || 0) - m.qtd) * 100) / 100; }); const top = Object.keys(tot).sort(function (a, b) { return tot[b] - tot[a]; }).slice(0, 4).map(function (n) { return n.replace(' PORÇÃO', '') + ' ' + tot[n]; });
+      Logger.log(loja + ' ' + dia + ': ' + Object.keys(vendas).length + ' vendas baixadas, ' + api.length + ' linhas · ' + top.join(', ')); });
+  });
+}
