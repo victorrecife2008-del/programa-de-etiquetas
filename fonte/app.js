@@ -42,7 +42,7 @@
   let modalAcoes = {};
   // Prévia da importação da Saipos: mostra a qual item do estoque cada nome do relatório vai, e deixa trocar o vínculo
   function abrirPreviaImportacao(loja, r, arquivo, suspeito) {
-    const escolhas = {}, abertos = new Set();
+    const escolhas = {}, abertos = new Set(), forcarNf = new Set();
     let filtro = 'conferir';
     const doc = S.estoqueRel(loja), itens = ((doc && doc.itens) || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     const fmt = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
@@ -53,7 +53,7 @@
         '<optgroup label="Todos os itens">' + itens.filter((i) => !ids.has(i.id)).map((i) => '<option value="' + esc(i.id) + '"' + (g.itemId === i.id && g.itemId !== g.idProprio ? ' selected' : '') + '>' + esc(i.nome) + (i.unidade ? ' · ' + esc(i.unidade) : '') + '</option>').join('') + '</optgroup>';
     };
     const desenhar = (f) => {
-      const p = S.previaImportacao(loja, r.movs, escolhas);
+      const p = S.previaImportacao(loja, r.movs, escolhas, forcarNf);
       const conferir = (g) => !g.itemId || g.unidadeDiferente || g.vinculoSalvo || g.itemId !== g.idProprio || escolhas[g.nome] != null;
       const nConf = p.grupos.filter(conferir).length;
       if (filtro === 'conferir' && !nConf) filtro = 'todos';
@@ -64,6 +64,7 @@
           : '<span class="pill" style="background:#E2F3E5;color:#1E6B2F">✓ Mesmo nome</span>';
         const nums = (g.entra ? '<b style="color:#1E6B2F">+' + fmt(g.entra) + '</b> ' : '') + (g.sai ? '<b style="color:#A8361F">−' + fmt(g.sai) + '</b> ' : '') + esc(g.unidade || '') +
           (g.jaImportadas ? ' · <span style="color:var(--quiet)">' + g.jaImportadas + ' já importada' + (g.jaImportadas > 1 ? 's' : '') + '</span>' : '') +
+          (g.nfJa ? ' · <span style="color:var(--quiet)">' + g.nfJa + ' NF já lançada' + (g.nfJa > 1 ? 's' : '') + ' (descartada' + (g.nfJa > 1 ? 's' : '') + ')</span>' : '') +
           (g.naContagem ? ' · <span style="color:var(--quiet)">' + g.naContagem + ' dentro da contagem</span>' : '');
         const trocar = !g.itemId || abertos.has(g.nome) || escolhas[g.nome] != null;
         return '<div style="border-top:1px solid var(--line,#eee);padding:8px 0">' +
@@ -78,7 +79,12 @@
       };
       const html = '<h3>Conferir antes de importar · ' + esc(loja) + '</h3>' +
         '<p style="margin:4px 0">Relatório de <b>' + esc(r.de || '?') + '</b> a <b>' + esc(r.ate || '?') + '</b> · ' + plural(r.movs.length, 'linha', 'linhas') + ' · ' + plural(p.grupos.length, 'nome', 'nomes') + '</p>' +
-        '<p style="margin:4px 0"><b>' + p.novas + '</b> vão entrar no saldo' + (p.jaImportadas ? ' · ' + p.jaImportadas + ' já importadas' : '') + (p.naContagem ? ' · ' + p.naContagem + ' dentro da contagem' : '') + '</p>' +
+        '<p style="margin:4px 0"><b>' + p.novas + '</b> vão entrar no saldo' + (p.jaImportadas ? ' · ' + p.jaImportadas + ' já importadas' : '') + (p.nfJa ? ' · ' + p.nfJa + ' entradas de NF que já tinham entrado (descartadas)' : '') + (p.naContagem ? ' · ' + p.naContagem + ' dentro da contagem' : '') + '</p>' +
+        (p.nfLista.length ? '<details class="card" id="prev-nf" open style="padding:8px 12px;margin:6px 0"><summary style="cursor:pointer;font-weight:600">Entradas de NF que já entraram · ' + p.nfJa + '</summary>' +
+          '<p class="dica" style="margin:4px 0">Estas linhas vão ser <b>descartadas</b> para não entrar duas vezes. Se alguma for uma compra nova de verdade, marque para entrar.</p>' +
+          p.nfLista.map((x) => '<label style="display:flex;gap:8px;align-items:flex-start;border-top:1px solid var(--line,#eee);padding:6px 0;font-size:13px"><input type="checkbox" data-forcar="' + esc(x.ch) + '"' + (x.forcada ? ' checked' : '') + ' style="margin-top:3px">' +
+            '<span><b>' + esc(x.item || x.nome) + '</b> +' + fmt(x.qtd) + ' ' + esc(x.unidade) + (x.nf ? ' · NF ' + esc(x.nf) : '') + ' · ' + S.fmtData(new Date(x.em), true).slice(0, 5) +
+            '<br><span style="color:' + (x.forcada ? '#1E6B2F' : 'var(--quiet)') + '">' + (x.forcada ? 'Vai entrar (marcado por você)' : x.porque === 'lida' ? 'Essa NF já foi importada antes' : 'Já lançada no app em ' + S.fmtData(new Date(x.man.em), true) + (x.man.por ? ' por ' + esc(x.man.por) : '') + ' (' + esc(x.man.motivo) + ' +' + fmt(x.man.qtd) + ')') + '</span></span></label>').join('') + '</details>' : '') +
         (suspeito ? '<div class="aviso warn">Este relatório tem transferências <b>para</b> ' + esc(loja) + ' — ele parece ser de <b>outra loja</b>. Confira antes de importar.</div>' : '') +
         (p.semItem ? '<div class="aviso warn">' + plural(p.semItem, 'nome não existe', 'nomes não existem') + ' no estoque e ' + (p.semItem > 1 ? 'viram itens novos' : 'vira item novo') + '. Se for um item que já existe com outro nome, escolha ele na lista.</div>' : '') +
         '<div class="chips" style="margin:8px 0"><button class="chip" aria-pressed="' + (filtro === 'conferir') + '" data-m="filtro" data-v="conferir">A conferir · ' + nConf + '</button><button class="chip" aria-pressed="' + (filtro === 'todos') + '" data-m="filtro" data-v="todos">Todos · ' + p.grupos.length + '</button></div>' +
@@ -92,12 +98,12 @@
       nao: fecharModal,
       filtro: (b, f) => { filtro = b.dataset.v; desenhar(f); },
       trocar: (b, f) => { abertos.add(b.dataset.v); desenhar(f); },
-      input: (el, f) => { if (el.dataset && el.dataset.vinc != null) { escolhas[el.dataset.vinc] = el.value; desenhar(f); } },
+      input: (el, f) => { if (el.dataset && el.dataset.vinc != null) { escolhas[el.dataset.vinc] = el.value; desenhar(f); } else if (el.dataset && el.dataset.forcar != null) { if (el.checked) forcarNf.add(el.dataset.forcar); else forcarNf.delete(el.dataset.forcar); desenhar(f); } },
       ok: async (bt) => {
         if (bt) { bt.disabled = true; bt.textContent = 'Importando…'; }
-        const x = S.importarMovimentos(loja, r.movs, { de: r.de, ate: r.ate, arquivo, vinculos: escolhas }); fecharModal(); ui.movsS = null;
+        const x = S.importarMovimentos(loja, r.movs, { de: r.de, ate: r.ate, arquivo, vinculos: escolhas, forcarNf }); fecharModal(); ui.movsS = null;
         const nfs = S.ehAdmin ? custosDaNf(r.movs) : []; if (nfs.length) setTimeout(() => mostrarCustosNf(nfs), 300);
-        toast(x.novas ? plural(x.novas, 'movimento importado', 'movimentos importados') + (x.puladas ? ' (' + x.puladas + ' já estavam)' : '') + '.' : 'Nada novo: esses movimentos já tinham sido importados.'); atualizar();
+        toast(x.novas ? plural(x.novas, 'movimento importado', 'movimentos importados') + (x.puladas ? ' (' + x.puladas + ' já estavam' + (x.nfJa ? ', ' + x.nfJa + ' de NF já lançada' : '') + ')' : '') + '.' : 'Nada novo: esses movimentos já tinham sido importados.'); atualizar();
       }
     };
     desenhar(null);

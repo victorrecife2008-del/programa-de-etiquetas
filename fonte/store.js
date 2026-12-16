@@ -564,19 +564,36 @@ const Store = (() => {
   }
   // Prévia da importação: para cada nome do relatório, a qual item do estoque ele vai, e quantas linhas entram de fato.
   // Precisa das linhas já guardadas dos dias do relatório no cache (movsSaipos) para saber o que já entrou.
-  function previaImportacao(nome, movs, escolhas) {
+  // ----- Entrada por NF que já entrou: não entra de novo -----
+  // 1) a mesma NF + item + quantidade já foi lida antes (mesmo que a Saipos tenha mudado a hora da linha);
+  // 2) a compra já foi lançada à mão no app (entrada de Compra/NF do mesmo item e quantidade, até 7 dias antes ou depois, ou com o número da NF na observação).
+  const ehEntradaNf = (m) => Number(m.qtd) > 0 && /(\bnf\b|nota)/i.test(m.motivo || '');
+  const numNf = (m) => { const x = /(\d{3,})/.exec(String(m.ident || '') + ' ' + String(m.obs || '')); return x ? x[1] : ''; };
+  const chaveNf = (m, id) => numNf(m) + '|' + id + '|' + Math.round(Math.abs(Number(m.qtd)) * 1000);
+  function nfJaLancada(doc, m, id, usadosMan) {
+    if (!ehEntradaNf(m)) return '';
+    const nf = numNf(m);
+    if (nf && doc.nfsLidas && doc.nfsLidas[chaveNf(m, id)]) return 'lida';
+    const t = new Date(m.em).getTime(), q = Math.abs(Number(m.qtd));
+    const man = (doc.manuais || []).find((x) => !usadosMan.has(x.id) && !x.nfSaipos && x.itemId === id && Number(x.qtd) > 0 && /(compra|\bnf\b|nota)/i.test(x.motivo || '') &&
+      ((nf && String(x.obs || '').includes(nf)) || (Math.abs(Number(x.qtd) - q) < 0.001 && Math.abs(new Date(x.em).getTime() - t) <= 7 * 864e5)));
+    if (man) { usadosMan.add(man.id); return man; }
+    return '';
+  }
+  function previaImportacao(nome, movs, escolhas, forcar) {
+    const nfLista = [];
     const doc = estoqueRel(nome) || { itens: [], ultimoMov: '' }, corte = doc.ultimoMov || '';
     const vinc = Object.assign({}, doc.vinculos || {});
     Object.entries(escolhas || {}).forEach(([n, id]) => { const k = norm(n); if (!id || id === idItemEst(n)) delete vinc[k]; else vinc[k] = id; });
     const vistos = doc.vistos || {}, por = new Map((doc.itens || []).map((i) => [i.id, i]));
-    const chaves = chavesMovs(movs), sets = {}, vistosAqui = new Set();
+    const chaves = chavesMovs(movs), sets = {}, vistosAqui = new Set(), usadosMan = new Set();
     const setDoDia = (d) => { if (d in sets) return sets[d]; let st = null; if (vistos[d]) st = new Set(vistos[d].match(/.{7}/g) || []); else { const c = cacheMovsSaipos.get(nome + '|' + d); if (c && c.length) st = new Set(chavesMovs(c)); } return (sets[d] = st); };
     const grupos = new Map();
     movs.forEach((m, k) => {
       const kn = norm(m.nome); let g = grupos.get(kn);
       if (!g) {
         const idP = idItemEst(m.nome), idV = vinc[kn] || idP, it = por.get(idV) || null;
-        g = { nome: m.nome, grupo: m.grupo || '', unidade: m.unidade || '', idProprio: idP, itemId: it ? it.id : '', itemNome: it ? it.nome : '', itemUnidade: it ? it.unidade || '' : '', vinculoSalvo: !!vinc[kn], linhas: 0, novas: 0, jaImportadas: 0, naContagem: 0, entra: 0, sai: 0, motivos: {} };
+        g = { nome: m.nome, grupo: m.grupo || '', unidade: m.unidade || '', idProprio: idP, itemId: it ? it.id : '', itemNome: it ? it.nome : '', itemUnidade: it ? it.unidade || '' : '', vinculoSalvo: !!vinc[kn], linhas: 0, novas: 0, jaImportadas: 0, nfJa: 0, naContagem: 0, entra: 0, sai: 0, motivos: {} };
         g.unidadeDiferente = !!(it && g.unidade && it.unidade && unEst(it.unidade) !== unEst(g.unidade));
         g.sugestoes = it ? [] : sugerirItens(doc.itens || [], m.nome);
         grupos.set(kn, g);
@@ -585,13 +602,16 @@ const Store = (() => {
       const st = setDoDia(diaKey(new Date(m.em))), ch = chaves[k];
       if ((st ? st.has(ch) : (corte && m.em <= corte)) || vistosAqui.has(ch)) { g.jaImportadas++; return; }
       vistosAqui.add(ch);
+      if (g.itemId && !(forcar && forcar.has(ch))) { const jl = nfJaLancada(doc, m, g.itemId, usadosMan);
+        if (jl) { g.nfJa++; nfLista.push({ ch, nf: numNf(m), nome: m.nome, item: g.itemNome, qtd: m.qtd, unidade: m.unidade || g.itemUnidade || '', em: m.em, porque: jl === 'lida' ? 'lida' : 'manual', man: jl === 'lida' ? null : { em: jl.em, por: jl.por || '', motivo: jl.motivo || '', qtd: jl.qtd } }); return; } }
+      if (forcar && forcar.has(ch)) nfLista.push({ ch, nf: numNf(m), nome: m.nome, item: g.itemNome, qtd: m.qtd, unidade: m.unidade || g.itemUnidade || '', em: m.em, forcada: true });
       const it = por.get(g.itemId);
       if (it && it.contadoEm && m.em <= it.contadoEm) { g.naContagem++; return; }
       g.novas++; if (m.qtd > 0) g.entra += m.qtd; else g.sai -= m.qtd;
     });
     const lista = Array.from(grupos.values()).map((g) => Object.assign(g, { entra: Math.round(g.entra * 1000) / 1000, sai: Math.round(g.sai * 1000) / 1000 }));
     lista.sort((a, b) => (a.itemId ? 1 : 0) - (b.itemId ? 1 : 0) || (b.unidadeDiferente ? 1 : 0) - (a.unidadeDiferente ? 1 : 0) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-    return { grupos: lista, novas: lista.reduce((t, g) => t + g.novas, 0), jaImportadas: lista.reduce((t, g) => t + g.jaImportadas, 0), naContagem: lista.reduce((t, g) => t + g.naContagem, 0), semItem: lista.filter((g) => !g.itemId).length };
+    return { grupos: lista, novas: lista.reduce((t, g) => t + g.novas, 0), jaImportadas: lista.reduce((t, g) => t + g.jaImportadas, 0), nfJa: lista.reduce((t, g) => t + g.nfJa, 0), nfLista, naContagem: lista.reduce((t, g) => t + g.naContagem, 0), semItem: lista.filter((g) => !g.itemId).length };
   }
   // itens parecidos (palavras em comum), para sugerir o vínculo de um nome que não existe no estoque
   function sugerirItens(itens, nome) {
@@ -606,7 +626,7 @@ const Store = (() => {
     delete doc.id;
     const por = new Map(doc.itens.map((i) => [i.id, i]));
     const corte = doc.ultimoMov || '';
-    let novas = 0, puladas = 0, maior = corte;
+    let novas = 0, puladas = 0, nfJa = 0, maior = corte; const usadosMan = new Set();
     const vendas = {}; let ini = '', fim = '';
     const chaves = chavesMovs(movs);
     // vínculos: nome na Saipos → item do estoque (escolhidos na prévia; ficam guardados para as próximas importações)
@@ -632,6 +652,9 @@ const Store = (() => {
       const id = idVinc(m.nome); if (!id) return;
       if (!vistosSet[dia]) vistosSet[dia] = new Set();
       vistosSet[dia].add(ch); novasLinhas.push(m);
+      { const jl = info.forcarNf && info.forcarNf.has(ch) ? '' : nfJaLancada(doc, m, id, usadosMan);
+        if (jl) { puladas++; nfJa++; if (typeof jl === 'object') jl.nfSaipos = numNf(m) || m.em; return; } // essa NF já entrou: descarta
+        if (ehEntradaNf(m) && numNf(m)) { const nl = doc.nfsLidas = doc.nfsLidas || {}; nl[chaveNf(m, id)] = dia; } }
       let it = por.get(id);
       if (!it) { it = { id, nome: m.nome, grupo: m.grupo || '', unidade: m.unidade || '', atual: 0, minimo: 0, custo: 0, controla: true }; por.set(id, it); }
       // valores por dia (para o CMV): venda, compra, transferências e outras, pelo custo da Saipos
@@ -655,6 +678,7 @@ const Store = (() => {
     Object.keys(vistosSet).forEach((d) => { if (vistosSet[d]) vistos[d] = Array.from(vistosSet[d]).join(''); });
     const lim = diaKey(addDias(new Date(), -75)); Object.keys(vistos).forEach((d) => { if (d < lim) delete vistos[d]; });
     const limH = diaKey(addDias(new Date(), -200)); Object.keys(h).forEach((d) => { if (d < limH) delete h[d]; });
+    if (doc.nfsLidas) { const limN = diaKey(addDias(new Date(), -150)); Object.keys(doc.nfsLidas).forEach((k) => { if (doc.nfsLidas[k] < limN) delete doc.nfsLidas[k]; }); }
     if (Object.keys(h).length) doc.histDe = Object.keys(h).sort()[0];
     if (novas && ini) {
       const dias = Math.max(1, Math.round((new Date(fim) - new Date(ini)) / 864e5) || 1);
@@ -662,10 +686,10 @@ const Store = (() => {
     }
     doc.itens = Array.from(por.values()).sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     doc.ultimoMov = maior;
-    doc.importacoes = [{ em: new Date().toISOString(), por: perfil ? perfil.nome : '', de: info.de || '', ate: info.ate || '', arquivo: info.arquivo || '', linhas: movs.length, novas, puladas }].concat(doc.importacoes || []).slice(0, 20);
+    doc.importacoes = [{ em: new Date().toISOString(), por: perfil ? perfil.nome : '', de: info.de || '', ate: info.ate || '', arquivo: info.arquivo || '', linhas: movs.length, novas, puladas, nfJa }].concat(doc.importacoes || []).slice(0, 20);
     salvarEstoqueRel(nome, doc);
     guardarMovsSaipos(nome, movs);
-    return { novas, puladas, itens: doc.itens.length };
+    return { novas, puladas, nfJa, itens: doc.itens.length };
   }
   // ===== Movimentações vindas da Saipos (vendas, entradas por NF, perdas…), uma por linha do relatório =====
   // Guardadas por loja e por dia em "movsSaipos/<loja>_<dia>"; o dia é trocado inteiro quando o arquivo traz ele igual ou mais completo.

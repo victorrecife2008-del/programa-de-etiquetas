@@ -38,6 +38,25 @@ async def main():
           Store.importarMovimentos(L, [{ em: new Date(2026, 11, 8, 20).toISOString(), nome: 'QUEIJO X', grupo: 'OUTRO GRUPO', motivo: 'Saída de venda', qtd: -1, unidade: 'UN', ident: 'P77' }], {});
           await new Promise((ok) => setTimeout(ok, 300)); const j = Store.estoqueRel(L).itens.find(i => i.nome === 'QUEIJO X'); return [j.unidade, j.grupo !== 'OUTRO GRUPO', j.atual]; })()""")
         check(u[0] == 'KG' and u[2] == 5, f'a Saipos não troca a unidade nem o grupo do nosso sistema: {u}')
+        # NF que já foi lida (a Saipos mudou a hora da linha) e compra já lançada à mão no app: descartadas
+        n = await pg.evaluate("""(async () => {
+          const L = 'Boa Viagem', d = (dd, h) => new Date(2026, 11, dd, h, 0).toISOString(), w = () => new Promise((ok) => setTimeout(ok, 300));
+          const id = Store.estoqueRel(L).itens.find((i) => i.nome === 'QUEIJO X').id;
+          const a = Store.importarMovimentos(L, [{ em: d(10, 9), nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 12, unidade: 'KG', ident: 'NF: 4876426' }], {}); await w();
+          const s1 = Store.estoqueRel(L).itens.find((i) => i.id === id).atual;
+          const b = Store.importarMovimentos(L, [{ em: d(10, 11), nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 12, unidade: 'KG', ident: 'NF: 4876426' }], {}); await w();
+          Store.movimentarEstoque(L, { itemId: id, tipo: 'entrada', qtd: 7, motivo: 'Compra', obs: '', custo: 20 }); await w();
+          const s2 = Store.estoqueRel(L).itens.find((i) => i.id === id).atual;
+          const linhas = [{ em: d(12, 9), nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 7, unidade: 'KG', ident: 'NF: 555123' }, { em: d(12, 9), nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 3, unidade: 'KG', ident: 'NF: 555123' }];
+          const pv = Store.previaImportacao(L, linhas, {});
+          const c = Store.importarMovimentos(L, linhas, {}); await w();
+          const s3 = Store.estoqueRel(L).itens.find((i) => i.id === id).atual;
+          const man = (Store.estoqueRel(L).manuais || []).find((m) => m.qtd === 7 && m.motivo === 'Compra');
+          return { a: [a.novas, a.puladas], b: [b.novas, b.puladas, b.nfJa], s: [s1, s2, s3], pv: [pv.novas, pv.nfJa], c: [c.novas, c.nfJa], marcado: man && man.nfSaipos };
+        })()""")
+        print(n)
+        check(n['a'] == [1, 0] and n['b'] == [0, 1, 1] and n['s'][0] == n['s'][1] - 7, f"a mesma NF, item e quantidade com outra hora não entra de novo: {n}")
+        check(n['pv'] == [1, 1] and n['c'] == [1, 1] and n['s'][2] == n['s'][1] + 3 and n['marcado'] == '555123', f"compra já lançada à mão (7) é descartada, o resto da NF (3) entra: {n}")
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)
