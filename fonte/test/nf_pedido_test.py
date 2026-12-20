@@ -34,7 +34,7 @@ async def main():
         t = await pg.inner_text('main')
         check('A nota é pedida na hora de conferir' in t, 'antes da conferência: avisa que a nota é pedida na conferência')
         await pg.click('[data-a="receber"]'); await pg.wait_for_selector('#nf-bloco')
-        check('Fotografar a nota' in await pg.inner_text('#nf-bloco'), 'a conferência tem o bloco da nota fiscal')
+        check('Escanear a nota' in await pg.inner_text('#nf-bloco'), 'a conferência tem o bloco da nota fiscal')
         await pg.click('[data-m="todos"]'); await pg.click('[data-m="fim"]'); await pg.wait_for_timeout(200)
         check(await pg.locator('#nf-bloco').count() == 1 and 'sem nota' in (await pg.inner_text('.toast')).lower(), 'não deixa confirmar sem a nota (ou marcar "Chegou sem nota")')
         # foto sem código de barras: avisa para digitar

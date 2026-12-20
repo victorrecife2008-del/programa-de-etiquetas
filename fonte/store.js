@@ -1480,6 +1480,7 @@ const Store = (() => {
   function excluirPedido(id) {
     const p = mem.pedidos.get(id); if (!p) return;
     (p.anexos || []).forEach((a) => excluirAnexo(a));
+    [p.nf && p.nf.anexo, p.boleto && p.boleto.anexo].filter(Boolean).forEach((a) => excluirAnexo(a));
     mem.pedidos.delete(id); emitir('dados');
     escrever('pedidos/' + id, null);
   }
