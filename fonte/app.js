@@ -1061,15 +1061,76 @@
     });
     tela();
   }
+  // ===== Nota fiscal na conferência da entrega: foto da DANFE (lê a chave pelo código de barras) e/ou número; concilia com a Saipos =====
+  async function lerChaveDaFoto(dataUrl) {
+    if (!('BarcodeDetector' in window)) return '';
+    try {
+      let det; try { const sup = await BarcodeDetector.getSupportedFormats(); det = new BarcodeDetector({ formats: ['code_128', 'qr_code', 'itf', 'code_39'].filter((f) => sup.includes(f)) }); } catch (e) { det = new BarcodeDetector(); }
+      const bmp = await createImageBitmap(await (await fetch(dataUrl)).blob());
+      const r = await det.detect(bmp);
+      for (const c of r) { const m = String(c.rawValue || '').replace(/\s/g, '').match(/\d{44}/); if (m) return m[0]; }
+    } catch (e) { /* sem leitor: digita */ }
+    return '';
+  }
+  const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null });
+  const nfInfoHtml = (st) => { const i = st.info; return i ? (i.chave ? (i.valida ? '✓ Chave válida · ' : '⚠ Chave com dígito errado · ') : '') + 'NF nº <b>' + esc(i.numero) + '</b>' + (i.serie ? ' · série ' + esc(i.serie) : '') + (i.cnpj ? ' · CNPJ ' + esc(i.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) : '') : ''; };
+  function nfBlocoHtml(st) {
+    return '<div class="card" id="nf-bloco" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (st.semNota ? '#B3261E' : (st.foto || st.info) ? 'var(--green)' : 'var(--line)') + '">' +
+      '<b>Nota fiscal</b>' +
+      (st.semNota ? '<span style="color:#B3261E;font-size:14px">Chegou sem nota.</span>' :
+        (st.foto ? '<span style="font-size:13px">' + I.camera.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' Foto da nota anexada' + (st.lendo ? ' · lendo o código de barras…' : '') + '</span>' : '') +
+        '<div class="grid2"><button class="btn sec2 peq" data-m="nfFoto">' + I.camera + (st.foto ? 'Outra foto' : 'Fotografar a nota') + '</button><button class="btn sec2 peq" data-m="nfArq">' + I.pdf + 'Arquivo</button></div>' +
+        '<input type="file" id="nf-cam" accept="image/*" capture="environment" hidden><input type="file" id="nf-arq" accept="application/pdf,image/*" hidden>' +
+        '<div class="campo" style="margin:0"><label class="lbl" for="nf-num">Número ou chave de acesso da NF</label><input id="nf-num" class="inp" inputmode="numeric" value="' + esc(st.chave || st.numero) + '" placeholder="Ex.: 103070 ou os 44 números da chave" autocomplete="off"></div>' +
+        '<span class="dica" id="nf-info" style="margin:0">' + nfInfoHtml(st) + '</span>' +
+        (st.sug ? '<button class="btn peq" data-m="nfPreencher">Preencher com o que veio na nota (' + plural(st.sug.n, 'item', 'itens') + ')</button>' : '')) +
+      '<button class="lnk" data-m="nfSem" style="align-self:flex-start">' + (st.semNota ? 'Tem nota, sim' : 'Chegou sem nota') + '</button></div>';
+  }
+  // ações do bloco da nota dentro de um modal (st = estado; redesenhar(m) = desenha o modal de novo; p = pedido)
+  function nfAcoes(st, p, redesenhar, aoPreencher) {
+    const buscar = async (m) => {
+      st.sug = null; if (!st.numero || !(p.itens || []).length) return;
+      const c = await S.conciliarNfPedido(Object.assign({}, p, { nf: { numero: st.numero } }));
+      if (c && c.achou) { const ok = c.itens.filter((x) => x.nf); if (ok.length) { st.sug = { n: ok.length, c }; redesenhar(m); } }
+    };
+    const definir = (txt, m) => { const i = S.lerChaveNfe(txt); st.info = i; st.numero = i ? i.numero : ''; st.chave = i ? i.chave : ''; buscar(m); };
+    const foto = async (f, m) => {
+      try { st.foto = await lerArquivoRomaneio(f); } catch (e) { toast(e.message); return; }
+      st.lendo = /^image/.test(st.foto.tipo); redesenhar(m);
+      if (st.lendo) { const ch = await lerChaveDaFoto(st.foto.dados); st.lendo = false; if (ch) { definir(ch, m); toast('Chave da nota lida pelo código de barras.'); } else toast('Não consegui ler o código de barras: digite o número da nota.'); redesenhar(m); }
+    };
+    return {
+      nfFoto: (b, m) => { const x = $('#nf-cam', m); if (x) x.click(); },
+      nfArq: (b, m) => { const x = $('#nf-arq', m); if (x) x.click(); },
+      nfSem: (b, m) => { st.semNota = !st.semNota; redesenhar(m); },
+      nfPreencher: (b, m) => { if (st.sug && aoPreencher) aoPreencher(st.sug.c); st.sug = null; redesenhar(m); },
+      nfInput: (el, m) => {
+        if (el.id === 'nf-num') { clearTimeout(st._t); st._t = setTimeout(() => { const tinha = !!st.sug; definir(el.value, m); const d = $('#nf-info', m); if (d) d.innerHTML = nfInfoHtml(st); if (tinha) redesenhar(m); }, 500); return true; }
+        if ((el.id === 'nf-cam' || el.id === 'nf-arq') && el.files && el.files[0]) { foto(el.files[0], m); return true; }
+        return false;
+      }
+    };
+  }
+  // grava a nota no pedido (o arquivo vai para os anexos)
+  function gravarNfNoPedido(q, st) {
+    if (st.semNota) { q.nf = { semNota: true, em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' }; return; }
+    const anexo = st.foto ? S.salvarAnexo(q.id, 'NF ' + (st.numero || '') + ' ' + st.foto.nome, st.foto.tipo, st.foto.dados) : (q.nf && q.nf.anexo) || null;
+    const i = st.info || {};
+    q.nf = { numero: st.numero || '', chave: st.chave || '', cnpj: i.cnpj || '', serie: i.serie || '', emissao: i.emissao || '', anexo, em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' };
+  }
+  const nfFaltando = (st) => !st.semNota && !st.foto && !st.numero;
   // conferência item a item da entrega do fornecedor (✓ chegou, ✗ não chegou, tocar no nome = quanto chegou)
   function receberPedidoItens(p, depois) {
     const itens = p.itens || [], rc = {}, mk = {};
     (p.conferencia || []).forEach((c, i) => { if (itens[i]) { rc[i] = c.recebida; mk[i] = c.recebida >= (Number(itens[i].qtd) || 0) ? 'ok' : c.recebida > 0 ? 'parte' : 'x'; } });
     let quem = S.perfil ? S.perfil.nome : '', obs = '';
+    const nfSt = nfVazia();
+    if (p.nf) { if (p.nf.semNota) nfSt.semNota = true; else { nfSt.numero = p.nf.numero || ''; nfSt.chave = p.nf.chave || ''; nfSt.info = S.lerChaveNfe(p.nf.chave || p.nf.numero); } }
     const un = (i) => String(i.unidade || 'UN').toLowerCase(), passo = (i) => /kg|^l$|lt/i.test(i.unidade || '') ? 0.5 : 1;
     const corpo = () => {
       const feitos = Object.keys(mk).length;
       return '<h3>Conferir entrega · ' + esc(p.fornecedor) + '</h3><p class="dica" style="margin:0">Marque <b>✓</b> no que chegou e <b>✗</b> no que não chegou. Toque no nome para dizer quanto chegou. ' + feitos + ' de ' + itens.length + ' conferidos.</p>' +
+        nfBlocoHtml(nfSt) +
         '<button class="btn sec2 peq" data-m="todos">✓ Chegou tudo</button>' +
         '<div style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:6px">' + itens.map((i, k) => {
           const q = Number(i.qtd) || 0, r = rc[k], m = mk[k];
@@ -1084,9 +1145,13 @@
     };
     const redesenhar = (m) => { const md = m.querySelector('.modal') || m, sc = md.querySelector('[style*="max-height"]'), top = sc ? sc.scrollTop : 0; md.innerHTML = corpo(); const sc2 = md.querySelector('[style*="max-height"]'); if (sc2) sc2.scrollTop = top; };
     const guardar = (m) => { const a = $('#rc-nome', m), b = $('#rc-obs', m); if (a) quem = a.value; if (b) obs = b.value; };
-    const h = {
+    const nfH = nfAcoes(nfSt, p, (m) => { guardar(m); redesenhar(m); }, (c) => {
+      c.itens.forEach((x, k) => { if (!x.nf || mk[k]) return; rc[k] = x.nf.qtd; const q = Number(itens[k].qtd) || 0; mk[k] = x.nf.qtd >= q ? 'ok' : x.nf.qtd > 0 ? 'parte' : 'x'; });
+      toast('Quantidades preenchidas pela nota. Confira o que chegou de verdade.');
+    });
+    const h = Object.assign({}, nfH, {
       nao: fecharModal,
-      input: (el) => { if (el.id === 'rc-nome') quem = el.value; if (el.id === 'rc-obs') obs = el.value; },
+      input: (el, m) => { if (nfH.nfInput(el, m)) return; if (el.id === 'rc-nome') quem = el.value; if (el.id === 'rc-obs') obs = el.value; },
       todos: (b, m) => { guardar(m); itens.forEach((i, k) => { if (mk[k] !== 'x') { mk[k] = 'ok'; rc[k] = Number(i.qtd) || 0; } }); redesenhar(m); },
       ok1: (b, m) => { guardar(m); const k = Number(b.dataset.i); if (mk[k] === 'ok') { delete mk[k]; delete rc[k]; } else { mk[k] = 'ok'; rc[k] = Number(itens[k].qtd) || 0; } redesenhar(m); },
       x1: (b, m) => { guardar(m); const k = Number(b.dataset.i); if (mk[k] === 'x') { delete mk[k]; delete rc[k]; } else { mk[k] = 'x'; rc[k] = 0; } redesenhar(m); },
@@ -1097,14 +1162,16 @@
         const falta = itens.map((i, k) => k).filter((k) => !mk[k]);
         if (falta.length) { toast('Falta conferir ' + plural(falta.length, 'item', 'itens') + ': marque ✓ ou ✗.'); return; }
         if (!quem) { toast('Escreva quem recebeu.'); $('#rc-nome', m).focus(); return; }
+        if (nfFaltando(nfSt)) { toast('Fotografe a nota fiscal ou digite o número. Se não veio nota, toque em "Chegou sem nota".'); const b2 = m.querySelector('#nf-bloco'); if (b2) b2.scrollIntoView({ block: 'center' }); return; }
         const conf = itens.map((i, k) => ({ produtoId: i.produtoId || '', nome: i.nome, unidade: i.unidade || '', pedida: Number(i.qtd) || 0, recebida: Number(rc[k]) || 0 }));
         const dif = conf.filter((c) => c.recebida !== c.pedida);
         const resumo = dif.map((c) => c.nome + ': ' + (c.recebida === 0 ? 'não chegou' : 'chegou ' + S.fmtNum(c.recebida) + ' de ' + S.fmtNum(c.pedida) + ' ' + String(c.unidade || '').toLowerCase())).join('; ');
         const q = S.pedido(p.id);
         Object.assign(q, { status: dif.length ? 'problema' : 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: [resumo, obs].filter(Boolean).join(' · '), conferencia: conf });
+        gravarNfNoPedido(q, nfSt);
         S.salvarPedido(q); fecharModal(); toast(dif.length ? 'Entrega conferida com ' + plural(dif.length, 'diferença', 'diferenças') + '.' : 'Entrega de ' + q.fornecedor + ' conferida: tudo certo.'); if (depois) depois(); else atualizar();
       }
-    };
+    });
     const abrir = () => modal(corpo(), h);
     abrir();
   }
@@ -1118,12 +1185,16 @@
       return;
     }
     if ((p.itens || []).length) { receberPedidoItens(p, depois); return; }
-    const nome = S.perfil ? S.perfil.nome : '';
+    const nome = S.perfil ? S.perfil.nome : '', nfSt = nfVazia();
+    if (p.nf) { if (p.nf.semNota) nfSt.semNota = true; else { nfSt.numero = p.nf.numero || ''; nfSt.chave = p.nf.chave || ''; nfSt.info = S.lerChaveNfe(p.nf.chave || p.nf.numero); } }
+    const nfH = nfAcoes(nfSt, p, (m) => { const b2 = m.querySelector('#nf-bloco'); if (b2) b2.outerHTML = nfBlocoHtml(nfSt); });
     modal('<h3>Conferir entrega</h3><p style="margin:0"><b>' + esc(p.fornecedor) + '</b> · ' + esc(p.loja) + (p.seq ? ' · pedido nº ' + S.numPedido(p) : '') + '</p>' +
       '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(nome) + '" autocomplete="name"></div>' +
+      nfBlocoHtml(nfSt) +
       '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Como chegou"><button data-m="st" data-v="recebido" aria-pressed="true">✓ Tudo certo</button><button data-m="st" data-v="problema" aria-pressed="false">Com problema</button></div>' +
       '<div class="campo"><label class="lbl" for="rc-obs">Observação (opcional)</label><input id="rc-obs" class="inp" placeholder="Ex.: faltou 1 caixa de tomate"></div>' +
-      '<button class="btn" data-m="ok">✓ Confirmar recebimento</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+      '<button class="btn" data-m="ok">✓ Confirmar recebimento</button><button class="btn sec2" data-m="nao">Cancelar</button>', Object.assign({}, nfH, {
+      input: (el, m) => { nfH.nfInput(el, m); },
       st: (b, m) => { m.querySelectorAll('[data-m=st]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); },
       nao: fecharModal,
       ok: (b, m) => {
@@ -1131,11 +1202,13 @@
         const st = (m.querySelector('[data-m=st][aria-pressed=true]') || {}).dataset || {};
         if (!quem) { toast('Escreva quem recebeu.'); $('#rc-nome', m).focus(); return; }
         if (st.v === 'problema' && !obs) { toast('Conte qual foi o problema.'); $('#rc-obs', m).focus(); return; }
+        if (nfFaltando(nfSt)) { toast('Fotografe a nota fiscal ou digite o número. Se não veio nota, toque em "Chegou sem nota".'); return; }
         const q = S.pedido(p.id);
         Object.assign(q, { status: st.v || 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: obs });
+        gravarNfNoPedido(q, nfSt);
         S.salvarPedido(q); fecharModal(); toast('Entrega de ' + q.fornecedor + ' conferida.'); if (depois) depois(); else atualizar();
       }
-    });
+    }));
   }
   // Romaneio: foto reduzida (JPEG) ou PDF até 5 MB
   function lerArquivoRomaneio(f) {
@@ -1203,7 +1276,7 @@
       doDia.forEach((p) => {
         const ok = pedRecebido(p);
         html += '<div class="card linha" style="gap:10px"><a href="#/pedidos/' + p.id + '" class="tx" style="color:inherit;text-decoration:none;min-width:0"><span class="t1">' + (p.seq ? '<span style="color:var(--quiet);font-weight:600">nº ' + S.numPedido(p) + '</span> ' : '') + esc(p.fornecedor || 'Sem empresa') + '</span>' + +
-          '<span class="t2">' + esc(p.loja || '—') +  + ((p.anexos || []).length ? ' · ' + I.pdf.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' romaneio' : ' · sem romaneio') + '</span>' +
+          '<span class="t2">' + esc(p.loja || '—') + ((p.anexos || []).length ? ' · ' + I.pdf.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"') + ' romaneio' : ' · sem romaneio') + '</span>' +
           (p.valor || p.prazo ? '<span class="t2">' + [valorPedTxt(p) ? '<b style="color:var(--ink,inherit)">' + valorPedTxt(p) + '</b>' : '', p.prazo ? prazoPedTxt(p) : ''].filter(Boolean).join(' · ') + '</span>' : '') +
           '<span class="t2">' + statusPedTxt(p) + '</span></a>' +
           '<button class="marca ' + (p.status === 'problema' ? 'x' : 'ok') + '" data-a="receber" data-id="' + p.id + '" aria-pressed="' + ok + '" aria-label="' + (ok ? 'Recebido' : 'Marcar como recebido') + ': ' + esc(p.fornecedor) + '">' + (ok ? (p.status === 'problema' ? '!' : '✓') : '') + '</button></div>';
@@ -1224,7 +1297,7 @@
       lojaP: (b) => { ui.pedLoja = b.dataset.v; atualizar(); },
       receber: (b) => { const p = S.pedido(b.dataset.id); if (p) receberPedido(p); },
       wppPend: () => {
-        const li = (p) => '• ' + (p.seq ? 'nº ' + S.numPedido(p) + ' ' : '') + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' +  + (valorPedTxt(p) ? ' · ' + valorPedTxt(p) : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
+        const li = (p) => '• ' + (p.seq ? 'nº ' + S.numPedido(p) + ' ' : '') + p.fornecedor + ' → ' + (p.loja || '—') + ' (' + fmtDia(p.dia) + ')' + (valorPedTxt(p) ? ' · ' + valorPedTxt(p) : '') + (p.obsRecebimento ? ' — ' + p.obsRecebimento : '');
         const txt = '*Pedidos da semana ' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + (ui.pedLoja ? ' · ' + ui.pedLoja : '') + '*\n\n' +
           (pend.length ? '*Não entregues (' + pend.length + '):*\n' + pend.map(li).join('\n') + '\n\n' : 'Todos entregues ✓\n\n') +
           (prob.length ? '*Com problema (' + prob.length + '):*\n' + prob.map(li).join('\n') : '');
@@ -1978,7 +2051,7 @@
       if (dia !== atual) { if (atual) html += '</div>'; atual = dia; html += '<div class="sec-t"><h2>' + fmtDia(dia) + (dia === hoje ? ' · hoje' : '') + '</h2></div><div class="sec" style="padding-top:0">'; }
       html += '<a class="card" href="#/pedidos/' + p.id + '" style="display:flex;flex-direction:column;gap:3px;padding:10px 14px;color:inherit;text-decoration:none;border-left:4px solid ' + (p.status === 'problema' ? '#B3261E' : 'var(--green)') + '">' +
         '<span style="display:flex;justify-content:space-between;gap:8px"><b>' + (p.seq ? '<span style="color:var(--quiet)">nº ' + S.numPedido(p) + '</span> ' : '') + esc(p.fornecedor || 'Sem empresa') + '</b>' + (valorPedTxt(p) ? '<b style="white-space:nowrap">' + valorPedTxt(p) + '</b>' : '') + '</span>' +
-        '<span class="dica" style="margin:0">' + esc(p.loja || '—') + ' · entrega ' + fmtDia(p.dia) +  + ((p.anexos || []).length ? ' · romaneio' : '') + '</span>' +
+        '<span class="dica" style="margin:0">' + esc(p.loja || '—') + ' · entrega ' + fmtDia(p.dia) + ((p.anexos || []).length ? ' · romaneio' : '') + (p.nf ? (p.nf.semNota ? ' · <b style="color:#B3261E">sem nota</b>' : ' · NF ' + esc(p.nf.numero || '✓')) : '') + '</span>' +
         (p.prazo ? '<span class="dica" style="margin:0">' + prazoPedTxt(p) + '</span>' : '') +
         '<span style="font-size:13px">' + statusPedTxt(p) + '</span>' + (p.obsRecebimento ? '<span class="dica" style="margin:0">' + esc(p.obsRecebimento) + '</span>' : '') + '</a>';
     });
@@ -2201,6 +2274,56 @@
       }
     } };
   }
+  // seção "Nota fiscal" na tela do pedido: dados da nota, foto e a conciliação com as linhas da NF que vieram da Saipos
+  function nfPedidoHtml(p) {
+    const ok = pedRecebido(p), nf = p.nf;
+    let h = '<div class="sec-t" style="padding:6px 0 0"><h2>Nota fiscal</h2></div>';
+    if (!nf) return h + (ok ? '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><span style="color:var(--quiet)">A conferência foi feita sem anexar a nota.</span><button class="btn sec2 peq" data-a="nfAnexar">' + I.camera + 'Anexar a nota fiscal</button></div>'
+      : '<div class="vazio" style="padding:14px">A nota é pedida na hora de conferir a entrega.</div>');
+    if (nf.semNota) return h + '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid #B3261E"><span>Chegou <b>sem nota</b> · ' + esc(nf.por || '') + '</span><button class="btn sec2 peq" data-a="nfAnexar">' + I.camera + 'Anexar a nota agora</button></div>';
+    h += '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;border-left:4px solid var(--green)">' +
+      '<span><b>NF nº ' + esc(nf.numero || '—') + '</b>' + (nf.serie ? ' · série ' + esc(nf.serie) : '') + (nf.cnpj ? ' · CNPJ ' + esc(nf.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) : '') + '</span>' +
+      (nf.chave ? '<span class="dica" style="margin:0;word-break:break-all">Chave ' + esc(nf.chave.replace(/(\d{4})(?=\d)/g, '$1 ')) + '</span>' : '') +
+      '<span class="dica" style="margin:0">Anexada por ' + esc(nf.por || '—') + (nf.em ? ' em ' + S.fmtData(new Date(nf.em), true) : '') + '</span>' +
+      '<div class="grid2">' + (nf.anexo ? '<button class="btn sec2 peq" data-a="nfAbrir">' + I.pdf + 'Ver a nota</button>' : '<span></span>') + '<button class="btn sec2 peq" data-a="nfAnexar">Trocar</button></div></div>';
+    if (!nf.numero || !(p.itens || []).length) return h;
+    ui.nfConc = ui.nfConc || {};
+    const ver = S.versaoMovsSaipos, c = ui.nfConc[p.id];
+    if (!c || c.ver !== ver || c.numero !== nf.numero) {
+      ui.nfConc[p.id] = { ver, numero: nf.numero, r: c && c.numero === nf.numero ? c.r : undefined };
+      S.conciliarNfPedido(p).then((r) => { ui.nfConc[p.id] = { ver: S.versaoMovsSaipos, numero: nf.numero, r }; atualizar(); }).catch(() => {});
+    }
+    const r = ui.nfConc[p.id].r;
+    if (r === undefined) return h + '<p class="dica">Conferindo a nota com a Saipos…</p>';
+    if (!r || !r.achou) return h + '<div class="aviso">A NF nº ' + esc(nf.numero) + ' ainda não entrou pela importação da Saipos. A conciliação com o pedido aparece aqui quando a movimentação com essa nota for importada.</div>';
+    const un = (x) => esc(String(x || '').toLowerCase()), n = S.fmtNum;
+    const cor = { ok: 'var(--green)', menos: '#B3261E', mais: '#B26A00', naoveio: '#B3261E' };
+    const txt = (x) => x.sit === 'ok' ? '✓ veio ' + n(x.nf.qtd) + ' ' + un(x.nf.unidade || x.unidade) : x.sit === 'naoveio' ? 'não está na nota' : (x.sit === 'menos' ? 'veio a menos: ' : 'veio a mais: ') + n(x.nf.qtd) + ' ' + un(x.nf.unidade || x.unidade);
+    h += '<div class="sec-t" style="padding:6px 0 0"><h2>Pedido × nota</h2><span class="dica">' + (r.problemas ? plural(r.problemas, 'diferença', 'diferenças') : 'tudo bate') + '</span></div>' +
+      r.itens.map((x) => '<div class="card linha" style="padding:8px 14px;border-left:4px solid ' + cor[x.sit] + '"><span class="tx"><span class="t1">' + esc(x.nome) + '</span><span class="t2">Pedido ' + n(x.pedida) + ' ' + un(x.unidade) + ' · <b style="color:' + cor[x.sit] + '">' + txt(x) + '</b>' +
+        (x.precoDif ? ' · <b style="color:#B26A00">preço na nota ' + valorPedTxt({ valor: x.nf.custo }) + ' (pedido ' + valorPedTxt({ valor: x.preco }) + ')</b>' : '') +
+        (x.nf && S.norm(x.nf.nome) !== S.norm(x.nome) ? '<br><span style="color:var(--quiet)">na nota: ' + esc(x.nf.nome) + '</span>' : '') + '</span></span></div>').join('') +
+      (r.fora.length ? '<div class="card" style="padding:8px 14px;border-left:4px solid #B26A00"><b style="font-size:14px">Na nota, mas fora do pedido</b>' + r.fora.map((x) => '<div style="font-size:13px">' + esc(x.nome) + ' · ' + n(x.qtd) + ' ' + un(x.unidade) + (x.custo ? ' × ' + valorPedTxt({ valor: x.custo }) : '') + '</div>').join('') + '</div>' : '') +
+      (r.valorNf ? '<p class="dica">Valor das linhas da nota na Saipos: <b>' + valorPedTxt({ valor: r.valorNf }) + '</b>' + (p.valor ? ' · pedido: ' + valorPedTxt(p) : '') + '</p>' : '');
+    return h;
+  }
+  // anexar ou trocar a nota de um pedido já conferido
+  function anexarNfDepois(p) {
+    const st = nfVazia(); if (p.nf && !p.nf.semNota) { st.numero = p.nf.numero || ''; st.chave = p.nf.chave || ''; st.info = S.lerChaveNfe(p.nf.chave || p.nf.numero); }
+    const corpo = () => '<h3>Nota fiscal · ' + esc(p.fornecedor) + '</h3>' + nfBlocoHtml(st) + '<button class="btn" data-m="ok">Salvar a nota</button><button class="btn sec2" data-m="nao">Cancelar</button>';
+    const redesenhar = (m) => { (m.querySelector('.modal') || m).innerHTML = corpo(); };
+    const nfH = nfAcoes(st, p, redesenhar);
+    modal(corpo(), Object.assign({}, nfH, {
+      nao: fecharModal,
+      input: (el, m) => { nfH.nfInput(el, m); },
+      ok: () => {
+        if (nfFaltando(st)) { toast('Fotografe a nota ou digite o número.'); return; }
+        const q = S.pedido(p.id); const velho = q.nf && q.nf.anexo; gravarNfNoPedido(q, st);
+        if (velho && q.nf.anexo && velho.id !== q.nf.anexo.id) S.excluirAnexo(velho);
+        S.salvarPedido(q); delete (ui.nfConc || {})[p.id]; fecharModal(); toast('Nota fiscal salva no pedido.'); atualizar();
+      }
+    }));
+  }
   function viewPedido(id) {
     const p = S.pedido(id);
     if (!p) { setTimeout(() => ir('#/pedidos'), 0); return { html: '', semNav: true }; }
@@ -2217,6 +2340,7 @@
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio</h2></div>' +
       ((p.anexos || []).length ? p.anexos.map((a, i) => '<button class="card linha" style="text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit" data-a="abrir" data-i="' + i + '"><span style="color:var(--green)">' + (/^image/.test(a.tipo) ? I.camera : I.pdf) + '</span><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">Toque para abrir</span></span></button>').join('')
         : '<div class="vazio" style="padding:14px">Sem romaneio. Toque em Editar para anexar o PDF ou a foto.</div>') +
+      nfPedidoHtml(p) +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Conferência</h2></div>' +
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (ok ? (p.status === 'problema' ? '#B3261E' : 'var(--green)') : 'var(--line)') + '">' + statusPedTxt(p) + (p.obsRecebimento ? '<span>' + esc(p.obsRecebimento) + '</span>' : '') + '</div>' +
       '</div><div class="rodape-fixo" style="display:flex;flex-direction:column;gap:8px">' +
@@ -2224,6 +2348,9 @@
       '<div class="grid2"><a class="btn sec2" href="#/pedidos/' + p.id + '?editar=1">Editar</a>' + (S.ehAdmin ? '<button class="btn sec2" data-a="apagar">Apagar</button>' : '<button class="btn sec2" data-a="wpp">' + I.wpp + 'WhatsApp</button>') + '</div></div>';
     return { html, semNav: true, acoes: {
       abrir: (b) => abrirAnexo(p.anexos[Number(b.dataset.i)]),
+      nfAbrir: () => { if (p.nf && p.nf.anexo) abrirAnexo(p.nf.anexo); },
+      nfAnexar: () => anexarNfDepois(p),
+      nfRefazer: () => { delete (ui.nfConc || {})[p.id]; atualizar(); },
       receber: () => receberPedido(p),
       pedPdf: async (b) => { b.disabled = true; const r = await salvarArquivo('pedido-' + (p.seq ? S.numPedido(p) + '-' : '') + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', await pdfPedido(p)); atualizar(); if (r === 'ok') toast('PDF do pedido salvo.'); else if (r !== 'recusado') toast('Não foi possível gerar o PDF.'); },
       pedWpp: async (b) => { b.disabled = true; await enviarWhatsApp('pedido-' + (p.seq ? S.numPedido(p) + '-' : '') + nomeArquivo(p.fornecedor || 'fornecedor') + '-' + p.dia + '.pdf', await pdfPedido(p), textoPedido(p)); atualizar(); },

@@ -1483,6 +1483,53 @@ const Store = (() => {
     mem.pedidos.delete(id); emitir('dados');
     escrever('pedidos/' + id, null);
   }
+  // ===== Nota fiscal do pedido: a pessoa fotografa a DANFE (e/ou digita o número/chave) na conferência; o app guarda e concilia
+  // com as linhas "Entrada por NF" que vêm da Saipos com o mesmo número. =====
+  function lerChaveNfe(txt) {
+    const d = String(txt || '').replace(/\D/g, '');
+    if (d.length === 44) {
+      let soma = 0, peso = 2; for (let i = 42; i >= 0; i--) { soma += Number(d[i]) * peso; peso = peso === 9 ? 2 : peso + 1; }
+      const r = soma % 11, dv = r < 2 ? 0 : 11 - r;
+      return { chave: d, valida: dv === Number(d[43]), uf: d.slice(0, 2), emissao: '20' + d.slice(2, 4) + '-' + d.slice(4, 6), cnpj: d.slice(6, 20), modelo: d.slice(20, 22), serie: String(Number(d.slice(22, 25))), numero: String(Number(d.slice(25, 34))) };
+    }
+    if (d.length >= 1 && d.length <= 9) return { chave: '', valida: true, numero: String(Number(d)) };
+    return null;
+  }
+  function salvarNfPedido(id, nf) {
+    const p = mem.pedidos.get(id); if (!p) return null;
+    if (p.nf && p.nf.anexo && nf.anexo && p.nf.anexo.id !== nf.anexo.id) excluirAnexo(p.nf.anexo);
+    p.nf = Object.assign({}, p.nf || {}, nf, { em: new Date().toISOString(), por: perfil ? perfil.nome : '' });
+    salvarPedido(p); return p.nf;
+  }
+  function tirarNfPedido(id) { const p = mem.pedidos.get(id); if (!p || !p.nf) return; if (p.nf.anexo) excluirAnexo(p.nf.anexo); delete p.nf; salvarPedido(p); }
+  // concilia: itens do pedido × linhas da NF importadas da Saipos (mesmo número, até 15 dias antes/10 depois da entrega)
+  async function conciliarNfPedido(p) {
+    if (!p || !p.nf || !p.nf.numero) return null;
+    const loja = p.loja || minhaLoja(), base = deKey(p.dia || diaKey(new Date()));
+    const de = diaKey(addDias(base, -15)), ate = diaKey(addDias(base, 10));
+    let movs = []; try { movs = await movsSaipos(loja, de, ate); } catch (e) { movs = []; }
+    const doc = estoqueRel(loja) || { itens: [], vinculos: {} }, vinc = doc.vinculos || {};
+    const idDe = (n) => vinc[norm(n)] || idItemEst(n), nomeItem = new Map((doc.itens || []).map((i) => [i.id, i.nome]));
+    const linhas = movs.filter((m) => Number(m.qtd) > 0 && /(\bnf\b|nota)/i.test(m.motivo || '') && String(Number(String(m.ident || '').replace(/\D/g, '') || -1)) === String(p.nf.numero));
+    const porItem = new Map();
+    linhas.forEach((m) => { const id = idDe(m.nome); const x = porItem.get(id) || { id, nome: nomeItem.get(id) || m.nome, unidade: m.unidade || '', qtd: 0, custo: Number(m.custo) || 0, usada: false }; x.qtd = Math.round((x.qtd + Number(m.qtd)) * 1000) / 1000; porItem.set(id, x); });
+    const pal = (t) => new Set(norm(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+    const parecido = (a, b) => { const A = pal(a), B = pal(b); let c = 0; A.forEach((w) => { if (B.has(w)) c++; }); return c / Math.max(1, Math.min(A.size, B.size)); };
+    const nf = Array.from(porItem.values());
+    const itens = (p.itens || []).map((i) => {
+      const prod = i.produtoId ? produto(i.produtoId) : null, nomes = [i.nome, i.produtoNome, prod && prod.nome].filter(Boolean);
+      let x = nf.find((n) => !n.usada && nomes.some((k) => idItemEst(k) === n.id));
+      if (!x) { let best = null, sc = 0; nf.filter((n) => !n.usada).forEach((n) => { const v = Math.max.apply(null, nomes.map((k) => parecido(k, n.nome))); if (v > sc) { sc = v; best = n; } }); if (sc >= 0.5) x = best; }
+      if (x) x.usada = true;
+      const pedida = Number(i.qtd) || 0, cf = (p.conferencia || []).find((c) => c.nome === i.nome), recebida = cf ? cf.recebida : null;
+      const sit = !x ? 'naoveio' : Math.abs(x.qtd - pedida) < 0.001 ? 'ok' : x.qtd < pedida ? 'menos' : 'mais';
+      const preco = Number(i.preco) || 0, precoDif = !!(x && preco && x.custo && Math.abs(x.custo - preco) / preco > 0.02);
+      return { nome: i.nome, unidade: i.unidade || '', pedida, recebida, preco, nf: x ? { nome: x.nome, qtd: x.qtd, unidade: x.unidade, custo: x.custo } : null, sit, precoDif };
+    });
+    const fora = nf.filter((n) => !n.usada).map((n) => ({ nome: n.nome, qtd: n.qtd, unidade: n.unidade, custo: n.custo }));
+    const valorNf = Math.round(nf.reduce((a, n) => a + n.qtd * (n.custo || 0), 0) * 100) / 100;
+    return { achou: linhas.length > 0, itens, fora, valorNf, problemas: itens.filter((x) => x.sit !== 'ok' || x.precoDif).length + fora.length };
+  }
   function salvarAnexo(pedidoId, nome, tipo, dataUrl) {
     const aid = uid(), b64 = String(dataUrl).split(',')[1] || '', partes = Math.max(1, Math.ceil(b64.length / PARTE));
     for (let i = 0; i < partes; i++) {
@@ -1837,7 +1884,7 @@ const Store = (() => {
   return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

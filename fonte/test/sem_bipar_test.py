@@ -49,6 +49,7 @@ async def main():
         await pg.click('.modal [data-m=x1][data-i="2"]'); await pg.wait_for_timeout(100)
         await pg.click('.modal [data-m=qtd][data-i="1"]'); await pg.fill('#pq-v', '4'); await pg.click('.modal [data-m=ok]'); await pg.wait_for_timeout(200)
         await pg.screenshot(path='test/shots/pedido-conferir-itens.png')
+        await pg.click('.modal [data-m=nfSem]'); await pg.wait_for_timeout(100)
         await pg.click('.modal [data-m=fim]'); await pg.wait_for_timeout(300)
         q = await pg.evaluate("Store.pedido('pf')")
         print(q['status'], q['obsRecebimento'])
