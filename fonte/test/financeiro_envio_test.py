@@ -38,7 +38,7 @@ async def main():
         await pg.click('[data-m="bolSem"]'); await pg.click('[data-m="fim"]'); await pg.wait_for_timeout(1500)
         f = await pg.evaluate("(id) => Store.pedido(id).financeiro", pid)
         check(len(envios) == 0 and f and f['status'] == 'aguardando', f'com o envio pausado, a conta fica segurada ({f})')
-        check('envio ao financeiro está pausado' in await pg.inner_text('main'), 'o pedido mostra que está aguardando')
+        check('Aguardando: envio ao financeiro começa' in await pg.inner_text('main'), 'o pedido mostra que está aguardando')
         await ir(pg, '#/pedidos')
         t = await pg.inner_text('main')
         check('Envio ao financeiro pausado' in t and '1 conta segurada' in t, f'a tela de pedidos mostra a chave e quantas estão seguradas')
@@ -63,6 +63,14 @@ async def main():
         await pg.click('[data-a="receber"]'); await pg.click('.modal [data-m="desfazer"]'); await pg.wait_for_timeout(1200)
         check(envios[-1][1]['acao'] == 'desfazer' and (await pg.evaluate("(id) => Store.pedido(id).financeiro.status", pid)) == 'desfeito', 'desfazer a conferência avisa o financeiro')
         await pg.screenshot(path='test/shots/financeiro-envio.png', full_page=True)
+        r = await pg.evaluate('''async () => { await Store.ligarFinanceiro(false, { ligaEm: '2027-01-01', desde: '2027-01-01' });
+          const a = [Store.financeiroLigado(), Store.financeiroVale({ recebidoEm: '2026-12-21T15:00:00' }), Store.financeiroVale({ recebidoEm: '2027-01-01T09:00:00' })];
+          await Store.ligarFinanceiro(false, { ligaEm: '2026-01-01', desde: '2027-01-01' }); a.push(Store.financeiroLigado());
+          await Store.ligarFinanceiro(false, { ligaEm: '2027-01-01', desde: '2027-01-01' }); return a; }''')
+        check(r == [False, False, True, True], f'liga sozinho no dia 1 e só manda o que foi conferido desde o dia 1 ({r})')
+        await ir(pg, '#/pedidos')
+        t = await pg.inner_text('main')
+        check('Liga sozinho em 01/01/2027' in t, 'a chave mostra que liga sozinho no dia 1')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

@@ -1497,8 +1497,12 @@ const Store = (() => {
     escrever('pedidos/' + id, null);
   }
   // envio das contas a pagar para o app Financeiro: ligado/desligado pelo administrador (desligado = segura e manda depois)
-  const financeiroLigado = () => !!(mem.config.financeiro && mem.config.financeiro.ativo);
-  function ligarFinanceiro(v) { mem.config.financeiro = { ativo: !!v, em: new Date().toISOString(), por: perfil ? perfil.nome : '' }; return salvarConfig(); }
+  // ligaEm: liga sozinho nesse dia; desde: só entregas conferidas desse dia em diante vão ao financeiro
+  const finCfg = () => mem.config.financeiro || {};
+  const financeiroLigado = () => { const c = finCfg(); return c.ligaEm ? diaKey(new Date()) >= c.ligaEm : !!c.ativo; };
+  const financeiroDesde = () => finCfg().desde || '';
+  const financeiroVale = (p) => !financeiroDesde() || (p && p.recebidoEm ? diaKey(new Date(p.recebidoEm)) : diaKey(new Date())) >= financeiroDesde();
+  function ligarFinanceiro(v, extra) { mem.config.financeiro = Object.assign({ desde: finCfg().desde || '' }, { ativo: !!v, ligaEm: '', em: new Date().toISOString(), por: perfil ? perfil.nome : '' }, extra || {}); return salvarConfig(); }
   // ===== Produtos da nota → produtos do estoque (lembra por fornecedor/CNPJ) =====
   const palavrasNf = (t) => new Set(norm(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !/^\d+$/.test(w)));
   function ligarItensNf(loja, cnpj, itens) {
@@ -1992,7 +1996,7 @@ const Store = (() => {
   return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, financeiroLigado, ligarFinanceiro, movimentarVarios, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, financeiroLigado, financeiroDesde, financeiroVale, ligarFinanceiro, movimentarVarios, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

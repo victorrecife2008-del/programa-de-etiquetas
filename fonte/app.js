@@ -1139,6 +1139,7 @@
   async function enviarFinanceiro(id, acao) {
     const p = S.pedido(id); if (!p) return false;
     const marcar = (f) => { const q = S.pedido(id); if (!q) return; q.financeiro = Object.assign({}, q.financeiro || {}, f, { em: new Date().toISOString() }); S.salvarPedido(q); { const r = rota(); if (r.nome === 'pedidos' && r.arg === id && !$('.modal-fundo')) atualizar(); } };
+    if (acao !== 'desfazer' && !S.financeiroVale(p)) { marcar({ status: 'antes', erro: '' }); return false; }
     if (!S.financeiroLigado()) { marcar({ status: acao === 'desfazer' ? 'desfazerPendente' : 'aguardando', erro: '' }); return false; }
     try {
       if (window.__finFake) return window.__finFake(p, acao, marcar);
@@ -1186,17 +1187,19 @@
     const f = p.financeiro; if (!f) return '';
     const ok = f.status === 'enviado', des = f.status === 'desfeito';
     return '<div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-left:4px solid ' + (ok || des ? '#1E4E80' : '#B26A00') + '"><span style="font-size:14px">' +
-      (ok ? '✓ Conta a pagar enviada ao <b>financeiro</b>' : des ? 'Financeiro avisado: conferência desfeita' : f.status === 'aguardando' ? '⏸ Aguardando: envio ao financeiro está pausado' : '⚠ Ainda não foi para o financeiro') +
+      (ok ? '✓ Conta a pagar enviada ao <b>financeiro</b>' : des ? 'Financeiro avisado: conferência desfeita' : f.status === 'antes' ? 'Conferida antes de ' + fmtDiaCurto(S.financeiroDesde()) + ': não vai ao financeiro' : f.status === 'aguardando' ? '⏸ Aguardando: envio ao financeiro começa ' + (S.financeiroDesde() ? 'em ' + fmtDiaCurto(S.financeiroDesde()) : 'quando for ligado') : '⚠ Ainda não foi para o financeiro') +
       '<br><span class="dica" style="margin:0">' + (f.em ? S.fmtData(new Date(f.em), true) : '') + (!ok && !des && f.erro ? ' · ' + esc(f.erro) : '') + '</span></span>' +
       (!ok && !des && S.financeiroLigado() ? '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="finReenviar">Tentar de novo</button>' : '') + '</div>';
   }
   // chave do administrador: liga/pausa o envio das contas a pagar ao app Financeiro
+  const fmtDiaCurto = (k) => k ? k.slice(8, 10) + '/' + k.slice(5, 7) + '/' + k.slice(0, 4) : '';
   function finChaveHtml() {
     if (!S.ehAdmin) return '';
-    const lig = S.financeiroLigado(), seg = S.pedidos().filter((p) => p.financeiro && /aguardando|pendente/i.test(p.financeiro.status || '')).length;
+    const cfgF = S.config().financeiro || {}, lig = S.financeiroLigado(), seg = S.pedidos().filter((p) => p.financeiro && /aguardando|pendente/i.test(p.financeiro.status || '')).length;
     return '<div class="card" style="padding:10px 14px;display:flex;align-items:center;gap:10px;border-left:4px solid ' + (lig ? '#1E4E80' : '#B26A00') + '"><span style="flex:1;font-size:14px">' +
       (lig ? '● Envio ao <b>financeiro</b> ligado' : '⏸ Envio ao <b>financeiro</b> pausado') + '<br><span class="dica" style="margin:0">' +
-      (lig ? 'Cada entrega conferida vira conta a pagar lá.' : seg ? plural(seg, 'conta segurada', 'contas seguradas') + ' aqui: vão quando você ligar.' : 'As entregas conferidas ficam seguradas aqui.') + '</span></span>' +
+      (!lig && cfgF.ligaEm ? 'Liga sozinho em ' + fmtDiaCurto(cfgF.ligaEm) + ': vão as entregas conferidas desse dia em diante. ' : '') +
+      (lig ? 'Cada entrega conferida' + (cfgF.desde ? ' desde ' + fmtDiaCurto(cfgF.desde) : '') + ' vira conta a pagar lá.' : cfgF.ligaEm ? '' : seg ? plural(seg, 'conta segurada', 'contas seguradas') + ' aqui: vão quando você ligar.' : 'As entregas conferidas ficam seguradas aqui.') + '</span></span>' +
       '<button class="btn ' + (lig ? 'sec2 ' : '') + 'peq" style="width:auto;padding:0 14px" data-a="finLigar" data-v="' + (lig ? '0' : '1') + '">' + (lig ? 'Pausar' : 'Ligar') + '</button></div>';
   }
   document.addEventListener('click', (e) => {
