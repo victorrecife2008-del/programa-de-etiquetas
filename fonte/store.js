@@ -913,9 +913,19 @@ const Store = (() => {
   }
   // m: { itemId? , nome (para item novo), grupo, unidade, tipo: 'entrada'|'saida'|'ajuste', qtd (positiva; no ajuste é o saldo contado), motivo, obs }
   function movimentarEstoque(loja, m) {
+    const doc = docEstoque(loja), r = aplicarMov(doc, m);
+    if (r.ok) salvarEstoqueRel(loja, doc);
+    return r;
+  }
+  // vários ajustes/entradas/saídas de uma vez (um só salvamento): lista de { itemId, tipo, qtd, motivo, obs }
+  function movimentarVarios(loja, movs) {
+    const doc = docEstoque(loja), res = movs.map((m) => aplicarMov(doc, m));
+    if (res.some((r) => r.ok)) salvarEstoqueRel(loja, doc);
+    return res;
+  }
+  function aplicarMov(doc, m) {
     const qtd = Number(m.qtd);
     if (!(qtd >= 0) || (m.tipo !== 'ajuste' && !(qtd > 0))) return { ok: false, erro: 'Informe a quantidade.' };
-    const doc = docEstoque(loja);
     let it = m.itemId ? doc.itens.find((i) => i.id === m.itemId) : null;
     if (!it && m.nome) { const id = idItemEst(m.nome); it = doc.itens.find((i) => i.id === id); if (!it) { if (m.tipo !== 'entrada') return { ok: false, erro: 'Escolha um item da lista.' }; it = { id, nome: String(m.nome).trim().toUpperCase(), grupo: (m.grupo || '').trim().toUpperCase(), unidade: (m.unidade || 'UN').toUpperCase(), atual: 0, minimo: 0, custo: 0, controla: true, contadoEm: new Date().toISOString() }; doc.itens.push(it); doc.itens.sort((a, b) => String(a.grupo).localeCompare(String(b.grupo), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR')); } }
     if (!it) return { ok: false, erro: 'Escolha um item.' };
@@ -930,7 +940,6 @@ const Store = (() => {
     }
     const idMov = registrarMov(doc, it, m.tipo, delta, m.motivo, m.obs);
     if (m.tipo === 'entrada' && Number(m.custo) > 0) { const mv = doc.manuais.find((x) => x.id === idMov); if (mv) { mv.custo = Number(m.custo); mv.valor = Math.round(Number(m.custo) * qtd * 100) / 100; } }
-    salvarEstoqueRel(loja, doc);
     return { ok: true, item: it, delta, mov: idMov };
   }
   // Desfaz uma movimentação feita no app (devolve a diferença ao saldo)
@@ -1980,7 +1989,7 @@ const Store = (() => {
   return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, movimentarVarios, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

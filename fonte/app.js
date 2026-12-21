@@ -189,7 +189,7 @@
   const VIEWS = {};
   // cada tela pertence a uma área de acesso (Ajustes › Equipe diz o que cada responsável pode abrir)
   const AREA_TELA = { nova: 'etiquetas', imprimir: 'etiquetas', produtos: 'produtos', produto: 'produtos', classificar: 'produtos', custos: 'produtos', transf: 'transf', nfe: 'nfe', req: 'req',
-    estoque: 'estoque', inventario: 'estoque', fichas: 'estoque', 'fichas-teste': 'estoque', 'estoque-lojas': 'estoque', cmv: 'estoque', 'unidades-lojas': 'estoque', pedidos: 'pedidos', cotacoes: 'cotacoes', cotacao: 'cotacoes', relatorio: 'relatorio' };
+    estoque: 'estoque', inventario: 'estoque', fichas: 'estoque', 'fichas-teste': 'estoque', 'estoque-lojas': 'estoque', 'ajuste-lote': 'estoque', cmv: 'estoque', 'unidades-lojas': 'estoque', pedidos: 'pedidos', cotacoes: 'cotacoes', cotacao: 'cotacoes', relatorio: 'relatorio' };
   const telaSemAcesso = (area) => () => ({ html: '<header class="hdr"><h1>Sem acesso</h1></header><div class="sec"><div class="aviso warn">Você não tem acesso a <b>' + esc(((S.ACESSOS.find((a) => a[0] === area) || [])[1]) || area) + '</b>. Fale com um administrador.</div><a class="btn" href="#/inicio">Voltar ao início</a></div>', aba: 'inicio' });
   let acoes = {};
   let carregado = false;
@@ -281,6 +281,78 @@
   }
   // relatório do admin: contagens diárias de cada loja (sistema × contado)
   // ===== Unidades iguais em todas as lojas =====
+  // ===== Ajuste de vários itens de uma vez, por categoria (não é inventário: só corrige os itens que você mudar) =====
+  VIEWS['ajuste-lote'] = () => {
+    const loja = S.minhaLoja(), doc = S.estoqueRel(loja), itens = ((doc && doc.itens) || []).filter((i) => i.controla !== false);
+    const st = ui.aj = ui.aj && ui.aj.loja === loja ? ui.aj : { loja, cat: '', busca: '', modo: 'saldo', motivo: 'Correção', obs: '', v: {} };
+    const hdr = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Ajustar vários itens<span class="sup">' + esc(loja) + '</span></h1></header>';
+    if (!itens.length) return { html: hdr + '<div class="sec"><div class="vazio">Sem itens no estoque desta loja.</div></div>', semNav: true };
+    const cats = Array.from(new Set(itens.map((i) => i.grupo || 'SEM CATEGORIA'))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    if (!st.cat || !cats.includes(st.cat)) st.cat = cats[0];
+    const b = S.norm(st.busca), vis = itens.filter((i) => (b ? S.norm(i.nome).includes(b) : (i.grupo || 'SEM CATEGORIA') === st.cat)).sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+    const MOT = st.modo === 'saldo' ? ['Correção', 'Contagem', 'Outro'] : ['Correção', 'Perda / quebra', 'Vencido', 'Consumo interno', 'Outro'];
+    if (!MOT.includes(st.motivo)) st.motivo = MOT[0];
+    const mud = mudancas(), nCat = (c) => mud.filter((x) => (x.it.grupo || 'SEM CATEGORIA') === c).length;
+    function mudancas() {
+      return Object.entries(st.v).map(([id, txt]) => { const it = itens.find((i) => i.id === id); if (!it || String(txt).trim() === '') return null; const n = S.num(txt); if (!isFinite(n)) return null;
+        const atual = Number(it.atual) || 0, novo = st.modo === 'saldo' ? n : Math.round((atual + n) * 10000) / 10000;
+        if (st.modo === 'saldo' ? Math.abs(novo - atual) < 0.0001 : Math.abs(n) < 0.0001) return null;
+        if (novo < 0 && st.modo === 'saldo') return null;
+        return { it, atual, novo, dif: Math.round((novo - atual) * 10000) / 10000 }; }).filter(Boolean);
+    }
+    const un = (i) => esc(String(i.unidade || '').toLowerCase());
+    let html = hdr + '<div class="sec">' +
+      '<p class="dica" style="margin:0">Não é inventário: só mudam os itens em que você mexer. Cada mudança vira uma movimentação de ajuste, com o motivo.</p>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Como ajustar"><button data-a="ajModo" data-v="saldo" aria-pressed="' + (st.modo === 'saldo') + '">Novo saldo</button><button data-a="ajModo" data-v="soma" aria-pressed="' + (st.modo === 'soma') + '">Somar ou tirar</button></div>' +
+      '<label class="card" style="display:flex;align-items:center;gap:10px;padding:0 14px;height:46px"><span style="color:var(--quiet)">' + I.busca + '</span><input id="aj-busca" type="search" placeholder="Buscar item em todas as categorias" value="' + esc(st.busca) + '" style="border:none;outline:none;flex:1;font-size:16px;background:transparent;min-width:0"></label>' +
+      (b ? '' : '<div class="chips" role="group" aria-label="Categorias">' + cats.map((c) => '<button class="chip" data-a="ajCat" data-v="' + esc(c) + '" aria-pressed="' + (st.cat === c) + '">' + esc(c) + (nCat(c) ? ' · ' + nCat(c) : '') + '</button>').join('') + '</div>') +
+      '<div class="card" id="aj-lista" style="padding:0">' + (vis.length ? vis.map((i) => { const v = st.v[i.id] != null ? st.v[i.id] : '', m = mud.find((x) => x.it.id === i.id);
+        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line)"><span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px">' + esc(i.nome) + '</span><span class="dica" style="margin:0">Agora: ' + S.fmtNum(Number(i.atual) || 0) + ' ' + un(i) +
+          '<span data-ajr="' + esc(i.id) + '">' + (m ? ' → <b style="color:' + (m.dif < 0 ? '#9A3412' : '#1E6B2F') + '">' + S.fmtNum(m.novo) + ' (' + (m.dif > 0 ? '+' : '') + S.fmtNum(m.dif) + ')</b>' : '') + '</span></span></span>' +
+          '<input class="inp" style="width:96px;height:42px;text-align:right" inputmode="' + (st.modo === 'saldo' ? 'decimal' : 'text') + '" data-aj="' + esc(i.id) + '" value="' + esc(v) + '" placeholder="' + (st.modo === 'saldo' ? S.fmtNum(Number(i.atual) || 0) : '+ ou −') + '" aria-label="' + (st.modo === 'saldo' ? 'Novo saldo de ' : 'Somar ou tirar de ') + esc(i.nome) + '"></div>'; }).join('') : '<div class="vazio" style="padding:16px">Nenhum item.</div>') + '</div>' +
+      (st.modo === 'soma' ? '<p class="dica" style="margin:0">Digite <b>5</b> para somar 5 ou <b>-2</b> para tirar 2.</p>' : '') +
+      '<div class="campo"><span class="lbl">Motivo</span><div class="chips">' + MOT.map((x) => '<button class="chip" data-a="ajMot" data-v="' + esc(x) + '" aria-pressed="' + (st.motivo === x) + '">' + esc(x) + '</button>').join('') + '</div></div>' +
+      '<div class="campo"><label class="lbl" for="aj-obs">Observação</label><input id="aj-obs" class="inp" maxlength="120" value="' + esc(st.obs) + '" placeholder="Opcional (ex.: acerto depois da conferência da câmara fria)"></div>' +
+      '<button class="btn" id="aj-ok" data-a="ajRevisar"' + (mud.length ? '' : ' disabled') + '>' + (mud.length ? 'Revisar ' + plural(mud.length, 'ajuste', 'ajustes') : 'Mude a quantidade de algum item') + '</button>' +
+      (mud.length ? '<button class="lnk" data-a="ajLimpar" style="align-self:center">Limpar tudo</button>' : '') + '</div>';
+    const atualizarLinha = (id) => {
+      const m = mudancas(), x = m.find((y) => y.it.id === id), sp = $('[data-ajr="' + id + '"]');
+      if (sp) sp.innerHTML = x ? ' → <b style="color:' + (x.dif < 0 ? '#9A3412' : '#1E6B2F') + '">' + S.fmtNum(x.novo) + ' (' + (x.dif > 0 ? '+' : '') + S.fmtNum(x.dif) + ')</b>' : '';
+      const bt = $('#aj-ok'); if (bt) { bt.disabled = !m.length; bt.textContent = m.length ? 'Revisar ' + plural(m.length, 'ajuste', 'ajustes') : 'Mude a quantidade de algum item'; }
+    };
+    return {
+      html, semNav: true,
+      acoes: {
+        ajModo: (bt) => { if (st.modo !== bt.dataset.v) { st.modo = bt.dataset.v; st.v = {}; } atualizar(); },
+        ajCat: (bt) => { st.cat = bt.dataset.v; atualizar(); },
+        ajMot: (bt) => { st.motivo = bt.dataset.v; atualizar(); },
+        ajLimpar: () => { st.v = {}; atualizar(); },
+        input: (el) => {
+          if (el.dataset && el.dataset.aj) { st.v[el.dataset.aj] = el.value; atualizarLinha(el.dataset.aj); return; }
+          if (el.id === 'aj-obs') { st.obs = el.value; return; }
+          if (el.id === 'aj-busca') { st.busca = el.value; clearTimeout(st._t); st._t = setTimeout(() => { atualizar(); const x = $('#aj-busca'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 250); }
+        },
+        ajRevisar: () => {
+          const m = mudancas(); if (!m.length) return;
+          const neg = m.filter((x) => x.novo < 0);
+          modal('<h3>Confirmar ' + plural(m.length, 'ajuste', 'ajustes') + '</h3><p class="dica" style="margin:0">' + esc(loja) + ' · motivo: <b>' + esc(st.motivo) + '</b>' + (st.obs ? ' · ' + esc(st.obs) : '') + '</p>' +
+            '<div class="card" style="padding:0;max-height:52vh;overflow:auto">' + m.map((x) => '<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px"><span>' + esc(x.it.nome) + '</span><span style="white-space:nowrap">' + S.fmtNum(x.atual) + ' → <b>' + S.fmtNum(x.novo) + '</b> <span style="color:' + (x.dif < 0 ? '#9A3412' : '#1E6B2F') + '">(' + (x.dif > 0 ? '+' : '') + S.fmtNum(x.dif) + ')</span></span></div>').join('') + '</div>' +
+            (neg.length ? '<div class="aviso warn">' + plural(neg.length, 'item fica', 'itens ficam') + ' com saldo negativo.</div>' : '') +
+            '<button class="btn" data-m="ok">✓ Lançar os ajustes</button><button class="btn sec2" data-m="nao">Voltar</button>', {
+            nao: fecharModal,
+            ok: () => {
+              const obs = [st.obs.trim(), 'ajuste em lote'].filter(Boolean).join(' · ');
+              const movs = m.map((x) => st.modo === 'saldo' ? { itemId: x.it.id, tipo: 'ajuste', qtd: x.novo, motivo: st.motivo, obs } : { itemId: x.it.id, tipo: x.dif > 0 ? 'entrada' : 'saida', qtd: Math.abs(x.dif), motivo: st.motivo, obs });
+              const r = S.movimentarVarios(loja, movs), ok = r.filter((y) => y.ok).length;
+              fecharModal(); st.v = {}; st.obs = '';
+              toast(ok === m.length ? plural(ok, 'ajuste lançado', 'ajustes lançados') + '.' : ok + ' de ' + m.length + ' lançados. Confira os que faltaram.');
+              atualizar();
+            }
+          });
+        }
+      }
+    };
+  };
   // ===== Estoque por loja: cada item numa linha, a quantidade de cada loja nas colunas e o total =====
   const SIGLA_LOJA = { 'boa viagem': 'BV', 'casa forte': 'CF', 'caxanga': 'CX', 'piedade': 'PD', 'olinda': 'OL' };
   const siglaLoja = (n) => SIGLA_LOJA[S.norm(n).normalize('NFD').replace(/[̀-ͯ]/g, '')] || String(n).slice(0, 3).toUpperCase();
@@ -3661,6 +3733,7 @@
     const manuais = ((doc && doc.manuais) || []).filter((m) => m.em.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
     let html = '<header class="hdr"><h1><span class="sup">Entradas, saídas e ajustes</span>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="grid3"><button class="btn" data-a="mov" data-v="entrada" style="padding:0 6px">+ Entrada</button><button class="btn" data-a="mov" data-v="saida" style="padding:0 6px;background:#9A3412;border-color:#9A3412">− Saída</button><button class="btn sec2" data-a="mov" data-v="ajuste" style="padding:0 6px">Ajuste</button></div>' +
+      '<a class="btn sec2" href="#/ajuste-lote">Ajustar vários itens (por categoria)</a>' +
       '<a class="btn sec2" href="#/estoque-lojas">Estoque por loja (todas lado a lado)</a>' +
       '<a class="btn sec2" href="#/cmv">CMV por loja</a>' +
       '<a class="btn sec2" href="#/fichas">Fichas técnicas das pizzas</a>' +
