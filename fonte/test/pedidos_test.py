@@ -53,7 +53,7 @@ async def main():
         # conferir pela marca ✓
         await pg.click('[data-a=receber]'); await pg.wait_for_timeout(200)
         check(await pg.input_value('#rc-nome') != '', 'quem recebeu vem preenchido')
-        await pg.fill('#rc-nome', 'Maria'); await pg.click('[data-m=nfSem]'); await pg.click('[data-m=ok]'); await pg.wait_for_timeout(300)
+        await pg.fill('#rc-nome', 'Maria'); await pg.click('[data-m=nfSem]'); await pg.click('[data-m=bolSem]'); await pg.click('[data-m=ok]'); await pg.wait_for_timeout(300)
         p0 = await pg.evaluate("Store.pedidos()[0]")
         check(p0['status']=='recebido' and p0['recebidoPor']=='Maria' and p0['recebidoEm'], 'recebido por Maria com hora')
         body = await pg.inner_text('body')
