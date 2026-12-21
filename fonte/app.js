@@ -1133,6 +1133,62 @@
     });
     tela();
   }
+  // ===== Ligação com o app FINANCEIRO (outro app, outro banco): a conta a pagar da entrega conferida vai para lá =====
+  const FIN_URL = 'https://ipkhuccpwrbstofnnljx.supabase.co/functions/v1/estoque';
+  const b64DeDataUrl = (u) => String(u || '').split(',')[1] || '';
+  async function enviarFinanceiro(id, acao) {
+    const p = S.pedido(id); if (!p) return false;
+    const marcar = (f) => { const q = S.pedido(id); if (!q) return; q.financeiro = Object.assign({}, q.financeiro || {}, f, { em: new Date().toISOString() }); S.salvarPedido(q); { const r = rota(); if (r.nome === 'pedidos' && r.arg === id && !$('.modal-fundo')) atualizar(); } };
+    try {
+      if (window.__finFake) return window.__finFake(p, acao, marcar);
+      const tok = typeof FirebaseSync !== 'undefined' && FirebaseSync.tokenLogin ? await FirebaseSync.tokenLogin() : '';
+      if (!tok) throw new Error('sem login');
+      let corpo;
+      if (acao === 'desfazer') corpo = { acao: 'desfazer', pedido: { id: p.id }, por: S.perfil ? S.perfil.nome : '' };
+      else {
+        const arq = async (a, nome) => { if (!a) return null; try { const u = await S.lerAnexo(a); return { nome: nome + (/pdf/.test(a.tipo) ? '.pdf' : '.jpg'), tipo: a.tipo, base64: b64DeDataUrl(u) }; } catch (e) { return null; } };
+        const loja = S.lojaPorNome(p.loja) || {}, e = p.entradaEstoque && !p.entradaEstoque.desfeita ? p.entradaEstoque : null;
+        const nfIt = (p.nfItens || []).filter((x) => !x.ignorar), valorNota = Math.round(nfIt.reduce((a, x) => a + (Number(x.qtd) || 0) * (Number(x.vUnit) || 0), 0) * 100) / 100;
+        const nomeArq = (t) => t + '-pedido-' + S.numPedido(p) + '-' + String(p.fornecedor || '').normalize('NFD').replace(/[^\w]+/g, '_').slice(0, 30);
+        corpo = {
+          acao: 'enviar',
+          pedido: { id: p.id, numero: S.numPedido(p), fornecedor: p.fornecedor, loja: p.loja, lojaCnpj: loja.cnpj || '', valor: Number(p.valor) || 0, resumo: (p.itens || []).slice(0, 3).map((i) => i.nome).join(', ') + ((p.itens || []).length > 3 ? '…' : ''),
+            recebidoPor: p.recebidoPor || '', recebidoEm: p.recebidoEm || '', entrada: e ? (e.movs || []).map((m) => '+' + S.fmtNum(m.qtd) + ' ' + String(m.unidade || '').toLowerCase() + ' ' + m.nome).join(', ').slice(0, 300) : '' },
+          nf: p.nf ? { numero: p.nf.numero || '', chave: p.nf.chave || '', cnpj: p.nf.cnpj || '', semNota: !!p.nf.semNota, arquivo: await arq(p.nf.anexo, nomeArq('NF')) } : { semNota: false },
+          boleto: p.boleto ? { valor: p.boleto.valor || 0, vencimento: p.boleto.vencimento || '', linha: p.boleto.linha || '', semBoleto: !!p.boleto.semBoleto, arquivo: await arq(p.boleto.anexo, nomeArq('boleto')) } : {},
+          valorNota
+        };
+      }
+      const r = await fetch(FIN_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-firebase-token': tok }, body: JSON.stringify(corpo) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || ('erro ' + r.status));
+      marcar({ status: acao === 'desfazer' ? 'desfeito' : 'enviado', erro: '', id: j.id || '' });
+      return true;
+    } catch (e) {
+      marcar({ status: acao === 'desfazer' ? 'desfazerPendente' : 'pendente', erro: String((e && e.message) || e).slice(0, 160), tentativas: ((S.pedido(id) || {}).financeiro || {}).tentativas + 1 || 1 });
+      return false;
+    }
+  }
+  // o que ficou pendente (sem internet, erro) vai de novo quando o app abre ou a cada 10 minutos
+  let finTentando = false;
+  async function reenviarFinanceiro() {
+    if (finTentando || !navigator.onLine) return; finTentando = true;
+    try {
+      const pend = S.pedidos().filter((p) => p.financeiro && /pendente/i.test(p.financeiro.status || '') && (p.financeiro.tentativas || 0) < 30);
+      for (const p of pend) await enviarFinanceiro(p.id, p.financeiro.status === 'desfazerPendente' ? 'desfazer' : 'enviar');
+    } finally { finTentando = false; }
+  }
+  setInterval(reenviarFinanceiro, 10 * 60 * 1000);
+  window.addEventListener('online', () => reenviarFinanceiro());
+  setTimeout(reenviarFinanceiro, 20000);
+  function finPedidoHtml(p) {
+    const f = p.financeiro; if (!f) return '';
+    const ok = f.status === 'enviado', des = f.status === 'desfeito';
+    return '<div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-left:4px solid ' + (ok || des ? '#1E4E80' : '#B26A00') + '"><span style="font-size:14px">' +
+      (ok ? '✓ Conta a pagar enviada ao <b>financeiro</b>' : des ? 'Financeiro avisado: conferência desfeita' : '⚠ Ainda não foi para o financeiro') +
+      '<br><span class="dica" style="margin:0">' + (f.em ? S.fmtData(new Date(f.em), true) : '') + (!ok && !des && f.erro ? ' · ' + esc(f.erro) : '') + '</span></span>' +
+      (!ok && !des ? '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="finReenviar">Tentar de novo</button>' : '') + '</div>';
+  }
   // ===== Scanner de documento pela câmera: acha as bordas do papel, deixa ajustar os 4 cantos, endireita, realça e gera PDF =====
   const Scan = (() => {
     const carregar = (f) => new Promise((ok, erro) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error('Não consegui abrir a foto.')); im.src = u; });
@@ -1564,7 +1620,7 @@
         gravarNfNoPedido(q, nfSt);
         S.salvarPedido(q); fecharModal();
         const fim2 = () => { if (depois) depois(); else atualizar(); };
-        darEntradaPedido(q.id, (r) => { toast((dif.length ? 'Entrega conferida com ' + plural(dif.length, 'diferença', 'diferenças') : 'Entrega conferida') + (r && r.n ? ' · entrada de ' + plural(r.n, 'item', 'itens') + ' no estoque.' : '.')); fim2(); });
+        darEntradaPedido(q.id, (r) => { toast((dif.length ? 'Entrega conferida com ' + plural(dif.length, 'diferença', 'diferenças') : 'Entrega conferida') + (r && r.n ? ' · entrada de ' + plural(r.n, 'item', 'itens') + ' no estoque.' : '.')); enviarFinanceiro(q.id, 'enviar'); fim2(); });
       }
     });
     const abrir = () => modal(corpo(), h);
@@ -1592,7 +1648,7 @@
       modal('<h3>' + esc(p.fornecedor) + '</h3><p>' + statusPedTxt(p) + (p.obsRecebimento ? '<br>' + esc(p.obsRecebimento) : '') + '</p>' +
         '<button class="btn sec2" data-m="desfazer">Desfazer conferência</button><button class="btn" data-m="ok">Fechar</button>', {
         ok: fecharModal,
-        desfazer: () => { const n = S.desfazerEntradaPedido(p.id); if (n) toast('Entrada no estoque desfeita (' + plural(n, 'item', 'itens') + ').'); const q = S.pedido(p.id); Object.assign(q, { status: 'aguardando', recebidoPor: '', recebidoEm: '', recebidoUid: '', obsRecebimento: '' }); S.salvarPedido(q); fecharModal(); toast('Conferência desfeita.'); if (depois) depois(); else atualizar(); }
+        desfazer: () => { const n = S.desfazerEntradaPedido(p.id); if (n) toast('Entrada no estoque desfeita (' + plural(n, 'item', 'itens') + ').'); if (p.financeiro && p.financeiro.status === 'enviado') enviarFinanceiro(p.id, 'desfazer'); const q = S.pedido(p.id); Object.assign(q, { status: 'aguardando', recebidoPor: '', recebidoEm: '', recebidoUid: '', obsRecebimento: '' }); S.salvarPedido(q); fecharModal(); toast('Conferência desfeita.'); if (depois) depois(); else atualizar(); }
       });
       return;
     }
@@ -1625,8 +1681,8 @@
         gravarNfNoPedido(q, nfSt);
         S.salvarPedido(q); fecharModal();
         const fim2 = () => { if (depois) depois(); else atualizar(); };
-        if ((q.nfItens || []).length) darEntradaPedido(q.id, (r) => { toast('Entrega de ' + q.fornecedor + ' conferida' + (r && r.n ? ' · entrada de ' + plural(r.n, 'item', 'itens') + ' no estoque.' : '.')); fim2(); });
-        else { toast('Entrega de ' + q.fornecedor + ' conferida.'); fim2(); }
+        if ((q.nfItens || []).length) darEntradaPedido(q.id, (r) => { toast('Entrega de ' + q.fornecedor + ' conferida' + (r && r.n ? ' · entrada de ' + plural(r.n, 'item', 'itens') + ' no estoque.' : '.')); enviarFinanceiro(q.id, 'enviar'); fim2(); });
+        else { toast('Entrega de ' + q.fornecedor + ' conferida.'); enviarFinanceiro(q.id, 'enviar'); fim2(); }
       }
     });
     abrir();
@@ -2742,7 +2798,7 @@
         if (nfFaltando(st)) { toast('Fotografe a nota ou digite o número.'); return; }
         const q = S.pedido(p.id); const velho = q.nf && q.nf.anexo; gravarNfNoPedido(q, st);
         if (velho && q.nf.anexo && velho.id !== q.nf.anexo.id) S.excluirAnexo(velho);
-        S.salvarPedido(q); delete (ui.nfConc || {})[p.id]; fecharModal(); toast('Nota fiscal salva no pedido.'); atualizar();
+        S.salvarPedido(q); delete (ui.nfConc || {})[p.id]; fecharModal(); toast('Nota fiscal salva no pedido.'); if (q.financeiro) enviarFinanceiro(q.id, 'enviar'); atualizar();
       }
     });
     modal(corpo(), hh);
@@ -2791,7 +2847,7 @@
       },
       ok: () => {
         if (!arq && !(b && (b.linha || b.codigo || b.anexo))) { toast('Escaneie o boleto ou digite a linha digitável.'); return; }
-        const q = S.pedido(p.id); gravarBoletoNoPedido(q, Object.assign({}, b || {}, { arquivo: arq })); S.salvarPedido(q); fecharModal(); toast('Boleto guardado no pedido.'); atualizar();
+        const q = S.pedido(p.id); gravarBoletoNoPedido(q, Object.assign({}, b || {}, { arquivo: arq })); S.salvarPedido(q); fecharModal(); toast('Boleto guardado no pedido.'); if (q.financeiro) enviarFinanceiro(q.id, 'enviar'); atualizar();
       }
     };
     abrir();
@@ -2812,7 +2868,7 @@
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio</h2></div>' +
       ((p.anexos || []).length ? p.anexos.map((a, i) => '<button class="card linha" style="text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit" data-a="abrir" data-i="' + i + '"><span style="color:var(--green)">' + (/^image/.test(a.tipo) ? I.camera : I.pdf) + '</span><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">Toque para abrir</span></span></button>').join('')
         : '<div class="vazio" style="padding:14px">Sem romaneio. Toque em Editar para anexar o PDF ou a foto.</div>') +
-      nfPedidoHtml(p) + boletoPedidoHtml(p) + entradaPedidoHtml(p) +
+      finPedidoHtml(p) + nfPedidoHtml(p) + boletoPedidoHtml(p) + entradaPedidoHtml(p) +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Conferência</h2></div>' +
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (ok ? (p.status === 'problema' ? '#B3261E' : 'var(--green)') : 'var(--line)') + '">' + statusPedTxt(p) + (p.obsRecebimento ? '<span>' + esc(p.obsRecebimento) + '</span>' : '') + '</div>' +
       '</div><div class="rodape-fixo" style="display:flex;flex-direction:column;gap:8px">' +
@@ -2823,6 +2879,7 @@
       nfAbrir: () => { if (p.nf && p.nf.anexo) verEspelho(p.nf.anexo, 'NF nº ' + (p.nf.numero || '')); },
       nfAnexar: () => anexarNfDepois(p),
       bolAnexar: () => anexarBoletoPedido(p),
+      finReenviar: async () => { toast('Enviando ao financeiro…'); const ok = await enviarFinanceiro(p.id, 'enviar'); toast(ok ? 'Conta enviada ao financeiro.' : 'Não foi: ' + ((S.pedido(p.id).financeiro || {}).erro || 'tente mais tarde')); atualizar(); },
       bolAbrir: () => { if (p.boleto && p.boleto.anexo) verEspelho(p.boleto.anexo, 'Boleto · ' + p.fornecedor); },
       bolCopiar: async () => { try { await navigator.clipboard.writeText(p.boleto.linha); toast('Linha digitável copiada.'); } catch (e) { toast(fmtLinha(p.boleto.linha)); } },
       nfRefazer: () => { delete (ui.nfConc || {})[p.id]; atualizar(); },

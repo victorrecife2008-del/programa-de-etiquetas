@@ -307,5 +307,7 @@ const FirebaseSync = (() => {
     };
     desenhar('');
   }
-  return { conectar, criarUsuario, trocarSenha, sair, loginDe, DONO, get perfil() { return perfil; } };
+  // token do login (para o app financeiro conferir quem está mandando a conta)
+  const tokenLogin = async () => { const u = auth && auth.currentUser; return u ? u.getIdToken() : ''; };
+  return { conectar, criarUsuario, trocarSenha, sair, loginDe, tokenLogin, DONO, get perfil() { return perfil; } };
 })();
