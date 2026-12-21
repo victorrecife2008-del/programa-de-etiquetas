@@ -1139,6 +1139,7 @@
   async function enviarFinanceiro(id, acao) {
     const p = S.pedido(id); if (!p) return false;
     const marcar = (f) => { const q = S.pedido(id); if (!q) return; q.financeiro = Object.assign({}, q.financeiro || {}, f, { em: new Date().toISOString() }); S.salvarPedido(q); { const r = rota(); if (r.nome === 'pedidos' && r.arg === id && !$('.modal-fundo')) atualizar(); } };
+    if (!S.financeiroLigado()) { marcar({ status: acao === 'desfazer' ? 'desfazerPendente' : 'aguardando', erro: '' }); return false; }
     try {
       if (window.__finFake) return window.__finFake(p, acao, marcar);
       const tok = typeof FirebaseSync !== 'undefined' && FirebaseSync.tokenLogin ? await FirebaseSync.tokenLogin() : '';
@@ -1172,9 +1173,9 @@
   // o que ficou pendente (sem internet, erro) vai de novo quando o app abre ou a cada 10 minutos
   let finTentando = false;
   async function reenviarFinanceiro() {
-    if (finTentando || !navigator.onLine) return; finTentando = true;
+    if (finTentando || !navigator.onLine || !S.financeiroLigado()) return; finTentando = true;
     try {
-      const pend = S.pedidos().filter((p) => p.financeiro && /pendente/i.test(p.financeiro.status || '') && (p.financeiro.tentativas || 0) < 30);
+      const pend = S.pedidos().filter((p) => p.financeiro && /pendente|aguardando/i.test(p.financeiro.status || '') && (p.financeiro.tentativas || 0) < 30);
       for (const p of pend) await enviarFinanceiro(p.id, p.financeiro.status === 'desfazerPendente' ? 'desfazer' : 'enviar');
     } finally { finTentando = false; }
   }
@@ -1185,10 +1186,32 @@
     const f = p.financeiro; if (!f) return '';
     const ok = f.status === 'enviado', des = f.status === 'desfeito';
     return '<div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-left:4px solid ' + (ok || des ? '#1E4E80' : '#B26A00') + '"><span style="font-size:14px">' +
-      (ok ? '✓ Conta a pagar enviada ao <b>financeiro</b>' : des ? 'Financeiro avisado: conferência desfeita' : '⚠ Ainda não foi para o financeiro') +
+      (ok ? '✓ Conta a pagar enviada ao <b>financeiro</b>' : des ? 'Financeiro avisado: conferência desfeita' : f.status === 'aguardando' ? '⏸ Aguardando: envio ao financeiro está pausado' : '⚠ Ainda não foi para o financeiro') +
       '<br><span class="dica" style="margin:0">' + (f.em ? S.fmtData(new Date(f.em), true) : '') + (!ok && !des && f.erro ? ' · ' + esc(f.erro) : '') + '</span></span>' +
-      (!ok && !des ? '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="finReenviar">Tentar de novo</button>' : '') + '</div>';
+      (!ok && !des && S.financeiroLigado() ? '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="finReenviar">Tentar de novo</button>' : '') + '</div>';
   }
+  // chave do administrador: liga/pausa o envio das contas a pagar ao app Financeiro
+  function finChaveHtml() {
+    if (!S.ehAdmin) return '';
+    const lig = S.financeiroLigado(), seg = S.pedidos().filter((p) => p.financeiro && /aguardando|pendente/i.test(p.financeiro.status || '')).length;
+    return '<div class="card" style="padding:10px 14px;display:flex;align-items:center;gap:10px;border-left:4px solid ' + (lig ? '#1E4E80' : '#B26A00') + '"><span style="flex:1;font-size:14px">' +
+      (lig ? '● Envio ao <b>financeiro</b> ligado' : '⏸ Envio ao <b>financeiro</b> pausado') + '<br><span class="dica" style="margin:0">' +
+      (lig ? 'Cada entrega conferida vira conta a pagar lá.' : seg ? plural(seg, 'conta segurada', 'contas seguradas') + ' aqui: vão quando você ligar.' : 'As entregas conferidas ficam seguradas aqui.') + '</span></span>' +
+      '<button class="btn ' + (lig ? 'sec2 ' : '') + 'peq" style="width:auto;padding:0 14px" data-a="finLigar" data-v="' + (lig ? '0' : '1') + '">' + (lig ? 'Pausar' : 'Ligar') + '</button></div>';
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a="finLigar"]'); if (!b) return;
+    const ligar = b.dataset.v === '1';
+    if (ligar) {
+      const seg = S.pedidos().filter((p) => p.financeiro && /aguardando|pendente/i.test(p.financeiro.status || ''));
+      modal('<h3>Ligar o envio ao financeiro?</h3><p style="margin:0">' + (seg.length ? plural(seg.length, 'conta segurada vai', 'contas seguradas vão') + ' agora para o app financeiro, e as próximas entregas conferidas também.' : 'As próximas entregas conferidas vão para o app financeiro.') + '</p>' +
+        (seg.length ? '<div class="card" style="padding:0">' + seg.map((p) => '<div style="padding:7px 12px;border-bottom:1px solid var(--line);font-size:14px">' + esc(p.fornecedor) + ' · pedido nº ' + S.numPedido(p) + (p.boleto && p.boleto.valor ? ' · ' + valorPedTxt({ valor: p.boleto.valor }) : '') + '</div>').join('') + '</div>' : '') +
+        '<button class="btn" data-m="ok">Ligar e enviar</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+        nao: fecharModal,
+        ok: async () => { fecharModal(); await S.ligarFinanceiro(true); toast('Envio ao financeiro ligado.'); atualizar(); await reenviarFinanceiro(); atualizar(); }
+      });
+    } else { S.ligarFinanceiro(false); toast('Envio ao financeiro pausado: as contas ficam seguradas aqui.'); atualizar(); }
+  });
   // ===== Scanner de documento pela câmera: acha as bordas do papel, deixa ajustar os 4 cantos, endireita, realça e gera PDF =====
   const Scan = (() => {
     const carregar = (f) => new Promise((ok, erro) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error('Não consegui abrir a foto.')); im.src = u; });
@@ -1742,7 +1765,7 @@
         return '<button class="chip" role="tab" data-a="lojaP" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.pedLoja) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
     let html = '<header class="hdr"><h1><span class="sup">Entregas de fornecedores</span>Pedidos da semana</h1></header><div class="sec">' +
       abasPedidos('rec') +
-      '<a class="btn" href="#/pedidos/novo">' + I.mais + 'Novo pedido</a>' +
+      '<a class="btn" href="#/pedidos/novo">' + I.mais + 'Novo pedido</a>' + finChaveHtml() +
       '<div class="card linha" style="padding:6px"><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="-1" aria-label="Semana anterior">‹</button>' +
       '<span class="tx" style="text-align:center"><span class="t1">' + (ui.pedSem === 0 ? 'Esta semana' : ui.pedSem === 1 ? 'Próxima semana' : ui.pedSem === -1 ? 'Semana passada' : 'Semana') + '</span><span class="t2">' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + ' · ' + plural(lista.length, 'a receber', 'a receber') + (lista.some((p) => p.valor > 0) ? ' · ' + valorPedTxt({ valor: lista.reduce((a, p) => a + (Number(p.valor) || 0), 0) }) : '') + (rec ? ' · ' + rec + ' conferido' + (rec > 1 ? 's' : '') : '') + '</span></span>' +
       '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="1" aria-label="Próxima semana">›</button></div>' + abas + '</div>';

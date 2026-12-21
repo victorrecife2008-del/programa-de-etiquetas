@@ -37,11 +37,20 @@ async def main():
         # boleto pela linha digitável não existe na conferência: usa "sem boleto"? não: simula boleto já lido
         await pg.click('[data-m="bolSem"]'); await pg.click('[data-m="fim"]'); await pg.wait_for_timeout(1500)
         f = await pg.evaluate("(id) => Store.pedido(id).financeiro", pid)
+        check(len(envios) == 0 and f and f['status'] == 'aguardando', f'com o envio pausado, a conta fica segurada ({f})')
+        check('envio ao financeiro está pausado' in await pg.inner_text('main'), 'o pedido mostra que está aguardando')
+        await ir(pg, '#/pedidos')
+        t = await pg.inner_text('main')
+        check('Envio ao financeiro pausado' in t and '1 conta segurada' in t, f'a tela de pedidos mostra a chave e quantas estão seguradas')
+        await pg.click('[data-a="finLigar"]'); await pg.wait_for_selector('.modal >> text=Ligar o envio ao financeiro?')
+        check('Frios Fin · pedido nº 0031' in await pg.inner_text('.modal'), 'antes de ligar mostra o que vai sair')
+        await pg.click('.modal [data-m="ok"]'); await pg.wait_for_timeout(1500)
+        f = await pg.evaluate("(id) => Store.pedido(id).financeiro", pid)
         check(len(envios) == 1 and f and f['status'] == 'pendente', f'sem conexão com o financeiro: fica pendente ({f})')
         tk, corpo = envios[0]
         check(tk == 'TOKEN-FB' and corpo['acao'] == 'enviar' and corpo['pedido']['numero'] == '0031' and corpo['pedido']['fornecedor'] == 'Frios Fin' and corpo['nf']['numero'] == '8800' and corpo['boleto']['semBoleto'] is True, f'manda o login, o pedido, a nota e o boleto: {json.dumps(corpo)[:300]}')
         check('+4 kg QUEIJO FN' in corpo['pedido']['entrada'] and corpo['pedido']['lojaCnpj'] != None, f"manda o que entrou no estoque e o CNPJ da loja: {corpo['pedido']['entrada']!r}")
-        await pg.wait_for_timeout(300)
+        await ir(pg, '#/pedidos/' + pid); await pg.wait_for_timeout(300)
         t = await pg.inner_text('main')
         check('Ainda não foi para o financeiro' in t, 'a tela do pedido avisa que não foi')
         estado['falhar'] = False
