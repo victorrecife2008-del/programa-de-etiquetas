@@ -575,8 +575,11 @@ const Store = (() => {
     const nf = numNf(m);
     if (nf && doc.nfsLidas && doc.nfsLidas[chaveNf(m, id)]) return 'lida';
     const t = new Date(m.em).getTime(), q = Math.abs(Number(m.qtd));
-    const man = (doc.manuais || []).find((x) => !usadosMan.has(x.id) && !x.nfSaipos && x.itemId === id && Number(x.qtd) > 0 && /(compra|\bnf\b|nota)/i.test(x.motivo || '') &&
-      ((nf && String(x.obs || '').includes(nf)) || (Math.abs(Number(x.qtd) - q) < 0.001 && Math.abs(new Date(x.em).getTime() - t) <= 7 * 864e5)));
+    const ehCompra = (x) => !x.estornado && x.itemId === id && Number(x.qtd) > 0 && /(compra|\bnf\b|nota)/i.test(x.motivo || '');
+    const porNf = nf && (doc.manuais || []).find((x) => ehCompra(x) && new RegExp('(^|\\D)' + nf + '(\\D|$)').test(String(x.obs || '')));
+    if (porNf) return porNf; // a entrada dessa NF já foi feita no app (ex.: pela conferência do pedido): todas as linhas dela são descartadas
+    const man = (doc.manuais || []).find((x) => ehCompra(x) && !usadosMan.has(x.id) && !x.nfSaipos &&
+      Math.abs(Number(x.qtd) - q) < 0.001 && Math.abs(new Date(x.em).getTime() - t) <= 7 * 864e5);
     if (man) { usadosMan.add(man.id); return man; }
     return '';
   }
@@ -928,7 +931,7 @@ const Store = (() => {
     const idMov = registrarMov(doc, it, m.tipo, delta, m.motivo, m.obs);
     if (m.tipo === 'entrada' && Number(m.custo) > 0) { const mv = doc.manuais.find((x) => x.id === idMov); if (mv) { mv.custo = Number(m.custo); mv.valor = Math.round(Number(m.custo) * qtd * 100) / 100; } }
     salvarEstoqueRel(loja, doc);
-    return { ok: true, item: it, delta };
+    return { ok: true, item: it, delta, mov: idMov };
   }
   // Desfaz uma movimentação feita no app (devolve a diferença ao saldo)
   function estornarMov(loja, movId) {
@@ -1484,6 +1487,52 @@ const Store = (() => {
     mem.pedidos.delete(id); emitir('dados');
     escrever('pedidos/' + id, null);
   }
+  // ===== Entrada no estoque pela conferência do pedido (o que chegou de verdade, com o número da NF) =====
+  function itemEstoqueDoPedido(loja, pi) {
+    const doc = estoqueRel(loja); if (!doc) return '';
+    const tem = new Set(doc.itens.map((i) => i.id)), vinc = doc.vinculos || {}, lig = (mem.config && mem.config.pedidoVinc) || {};
+    const prod = pi.produtoId ? produto(pi.produtoId) : null;
+    const nomes = [pi.itemEst ? '#' + pi.itemEst : '', prod && prod.nome, pi.nome, pi.produtoNome, pi.nomeCot].filter(Boolean);
+    for (const n of nomes) {
+      if (n[0] === '#' && tem.has(n.slice(1))) return n.slice(1);
+      const k = norm(n), c = [lig[k], vinc[k], idItemEst(n)].filter(Boolean).find((x) => tem.has(x)); if (c) return c;
+    }
+    return '';
+  }
+  function itensSemEstoqueNoPedido(id) {
+    const q = mem.pedidos.get(id); if (!q) return [];
+    return (q.conferencia || []).map((c, k) => ({ k, c })).filter((x) => x.c.recebida > 0 && !itemEstoqueDoPedido(q.loja, Object.assign({}, (q.itens || [])[x.k] || {}, { nome: x.c.nome, produtoId: x.c.produtoId }))).map((x) => ({ k: x.k, nome: x.c.nome, recebida: x.c.recebida, unidade: x.c.unidade }));
+  }
+  // escolhas: { k: itemId | '' (não dar entrada) } para os itens que o app não ligou sozinho
+  function entradaPedido(id, escolhas) {
+    const q = mem.pedidos.get(id); if (!q || !q.conferencia) return { n: 0 };
+    if (q.entradaEstoque && !q.entradaEstoque.desfeita) return { n: 0, ja: true };
+    const loja = q.loja || minhaLoja(), nf = q.nf && q.nf.numero ? q.nf.numero : '';
+    const obs = [nf ? 'NF ' + nf : (q.nf && q.nf.semNota ? 'sem nota' : ''), 'Pedido nº ' + numPedido(q), q.fornecedor].filter(Boolean).join(' · ');
+    const lig = Object.assign({}, (mem.config && mem.config.pedidoVinc) || {}); let mudouLig = false;
+    const movs = [], pulados = [], jaSaipos = [];
+    q.conferencia.forEach((c, k) => {
+      if (!(c.recebida > 0)) return;
+      const pi = Object.assign({}, (q.itens || [])[k] || {}, { nome: c.nome, produtoId: c.produtoId });
+      let itemId = escolhas && escolhas[k] !== undefined ? escolhas[k] : itemEstoqueDoPedido(loja, pi);
+      if (escolhas && escolhas[k]) { lig[norm(c.nome)] = escolhas[k]; mudouLig = true; }
+      if (!itemId) { pulados.push(c.nome); return; }
+      const lidas = (estoqueRel(loja) || {}).nfsLidas || {};
+      if (nf && Object.keys(lidas).some((x) => x.startsWith(nf + '|' + itemId + '|'))) { jaSaipos.push(c.nome); return; } // essa NF já entrou pela importação da Saipos
+      const r = movimentarEstoque(loja, { itemId, tipo: 'entrada', qtd: c.recebida, motivo: 'Entrada por NF', obs, custo: Number(pi.preco) > 0 ? Number(pi.preco) : undefined });
+      if (r.ok) movs.push({ mov: r.mov, itemId, nome: r.item.nome, qtd: c.recebida, unidade: r.item.unidade });
+    });
+    if (mudouLig) { mem.config.pedidoVinc = lig; salvarConfig(); }
+    q.entradaEstoque = { em: new Date().toISOString(), por: perfil ? perfil.nome : '', loja, movs, pulados, jaSaipos };
+    salvarPedido(q);
+    return { n: movs.length, pulados, jaSaipos };
+  }
+  function desfazerEntradaPedido(id) {
+    const q = mem.pedidos.get(id); if (!q || !q.entradaEstoque || q.entradaEstoque.desfeita) return 0;
+    let n = 0; (q.entradaEstoque.movs || []).forEach((m) => { if (m.mov && estornarMov(q.entradaEstoque.loja, m.mov)) n++; });
+    q.entradaEstoque.desfeita = { em: new Date().toISOString(), por: perfil ? perfil.nome : '' };
+    salvarPedido(q); return n;
+  }
   // ===== Nota fiscal do pedido: a pessoa fotografa a DANFE (e/ou digita o número/chave) na conferência; o app guarda e concilia
   // com as linhas "Entrada por NF" que vêm da Saipos com o mesmo número. =====
   function lerChaveNfe(txt) {
@@ -1885,7 +1934,7 @@ const Store = (() => {
   return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

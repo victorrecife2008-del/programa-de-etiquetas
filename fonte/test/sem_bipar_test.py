@@ -51,6 +51,7 @@ async def main():
         await pg.screenshot(path='test/shots/pedido-conferir-itens.png')
         await pg.click('.modal [data-m=nfSem]'); await pg.click('.modal [data-m=bolSem]'); await pg.wait_for_timeout(100)
         await pg.click('.modal [data-m=fim]'); await pg.wait_for_timeout(300)
+        if await pg.locator('.modal >> text=Dar entrada no estoque').count(): await pg.click('.modal [data-m="nao"]'); await pg.wait_for_timeout(500)
         q = await pg.evaluate("Store.pedido('pf')")
         print(q['status'], q['obsRecebimento'])
         check(q['status'] == 'problema' and 'Cebola: chegou 4 de 5 kg' in q['obsRecebimento'] and 'Óleo: não chegou' in q['obsRecebimento'], 'diferenças viram problema com resumo')

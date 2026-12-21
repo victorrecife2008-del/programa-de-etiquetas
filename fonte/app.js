@@ -1390,18 +1390,37 @@
         const q = S.pedido(p.id);
         Object.assign(q, { status: dif.length ? 'problema' : 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: [resumo, obs].filter(Boolean).join(' · '), conferencia: conf });
         gravarNfNoPedido(q, nfSt);
-        S.salvarPedido(q); fecharModal(); toast(dif.length ? 'Entrega conferida com ' + plural(dif.length, 'diferença', 'diferenças') + '.' : 'Entrega de ' + q.fornecedor + ' conferida: tudo certo.'); if (depois) depois(); else atualizar();
+        S.salvarPedido(q); fecharModal();
+        const fim2 = () => { if (depois) depois(); else atualizar(); };
+        darEntradaPedido(q.id, (r) => { toast((dif.length ? 'Entrega conferida com ' + plural(dif.length, 'diferença', 'diferenças') : 'Entrega conferida') + (r && r.n ? ' · entrada de ' + plural(r.n, 'item', 'itens') + ' no estoque.' : '.')); fim2(); });
       }
     });
     const abrir = () => modal(corpo(), h);
     abrir();
+  }
+  // dá entrada no estoque com o que chegou; se algum item do pedido não estiver ligado a um item do estoque, pergunta qual é
+  function darEntradaPedido(id, fim) {
+    const falta = S.itensSemEstoqueNoPedido(id), q = S.pedido(id);
+    if (!falta.length) { fim(S.entradaPedido(id)); return; }
+    const est = (S.estoqueRel(q.loja) || { itens: [] }).itens.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), esc2 = {};
+    const opts = '<option value="">— escolha o item do estoque —</option>' + est.map((i) => '<option value="' + esc(i.id) + '">' + esc(i.nome) + ' (' + esc(String(i.unidade || '').toLowerCase()) + ')</option>').join('') + '<option value="-">Não dar entrada deste item</option>';
+    modal('<h3>Dar entrada no estoque</h3><p class="dica" style="margin:0">' + plural(falta.length, 'item do pedido não está ligado', 'itens do pedido não estão ligados') + ' a um item do estoque de ' + esc(q.loja) + '. Escolha qual é (o app lembra da próxima vez).</p>' +
+      falta.map((f) => '<div class="campo"><label class="lbl" for="ep-' + f.k + '">' + esc(f.nome) + ' · chegou ' + S.fmtNum(f.recebida) + ' ' + esc(String(f.unidade || '').toLowerCase()) + '</label><select id="ep-' + f.k + '" class="inp" data-ep="' + f.k + '">' + opts + '</select></div>').join('') +
+      '<button class="btn" data-m="ok">✓ Dar entrada</button><button class="btn sec2" data-m="nao">Agora não</button>', {
+      input: (el) => { if (el.dataset && el.dataset.ep != null) esc2[el.dataset.ep] = el.value; },
+      nao: () => { fecharModal(); const r = S.entradaPedido(id, Object.fromEntries(falta.map((f) => [f.k, '']))); fim(r); },
+      ok: () => {
+        const sem = falta.filter((f) => !esc2[f.k]); if (sem.length) { toast('Escolha o item de: ' + sem.map((f) => f.nome).join(', ') + ' (ou "Não dar entrada").'); return; }
+        fecharModal(); fim(S.entradaPedido(id, Object.fromEntries(falta.map((f) => [f.k, esc2[f.k] === '-' ? '' : esc2[f.k]]))));
+      }
+    });
   }
   function receberPedido(p, depois) {
     if (pedRecebido(p)) {
       modal('<h3>' + esc(p.fornecedor) + '</h3><p>' + statusPedTxt(p) + (p.obsRecebimento ? '<br>' + esc(p.obsRecebimento) : '') + '</p>' +
         '<button class="btn sec2" data-m="desfazer">Desfazer conferência</button><button class="btn" data-m="ok">Fechar</button>', {
         ok: fecharModal,
-        desfazer: () => { const q = S.pedido(p.id); Object.assign(q, { status: 'aguardando', recebidoPor: '', recebidoEm: '', recebidoUid: '', obsRecebimento: '' }); S.salvarPedido(q); fecharModal(); toast('Conferência desfeita.'); if (depois) depois(); else atualizar(); }
+        desfazer: () => { const n = S.desfazerEntradaPedido(p.id); if (n) toast('Entrada no estoque desfeita (' + plural(n, 'item', 'itens') + ').'); const q = S.pedido(p.id); Object.assign(q, { status: 'aguardando', recebidoPor: '', recebidoEm: '', recebidoUid: '', obsRecebimento: '' }); S.salvarPedido(q); fecharModal(); toast('Conferência desfeita.'); if (depois) depois(); else atualizar(); }
       });
       return;
     }
@@ -2552,6 +2571,15 @@
     });
     modal(corpo(), hh);
   }
+  function entradaPedidoHtml(p) {
+    const e = p.entradaEstoque; if (!e) return '';
+    let h = '<div class="sec-t" style="padding:6px 0 0"><h2>Entrada no estoque</h2></div>';
+    if (e.desfeita) return h + '<div class="card" style="padding:12px 14px;color:var(--quiet)">Desfeita por ' + esc(e.desfeita.por || '—') + ' em ' + S.fmtData(new Date(e.desfeita.em), true) + '.</div>';
+    return h + '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px;border-left:4px solid var(--green)"><span class="dica" style="margin:0">' + esc(e.loja) + ' · por ' + esc(e.por || '—') + ' em ' + S.fmtData(new Date(e.em), true) + '</span>' +
+      (e.movs || []).map((m) => '<span style="font-size:14px">+' + S.fmtNum(m.qtd) + ' ' + esc(String(m.unidade || '').toLowerCase()) + ' · ' + esc(m.nome) + '</span>').join('') +
+      ((e.jaSaipos || []).length ? '<span class="dica" style="margin:0">Já tinham entrado pela Saipos (mesma NF): ' + esc(e.jaSaipos.join(', ')) + '</span>' : '') +
+      ((e.pulados || []).length ? '<span class="dica" style="margin:0;color:#B26A00">Sem entrada: ' + esc(e.pulados.join(', ')) + '</span>' : '') + '</div>';
+  }
   // seção "Boleto" na tela do pedido
   function boletoPedidoHtml(p) {
     const b = p.boleto;
@@ -2608,7 +2636,7 @@
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio</h2></div>' +
       ((p.anexos || []).length ? p.anexos.map((a, i) => '<button class="card linha" style="text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit" data-a="abrir" data-i="' + i + '"><span style="color:var(--green)">' + (/^image/.test(a.tipo) ? I.camera : I.pdf) + '</span><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">Toque para abrir</span></span></button>').join('')
         : '<div class="vazio" style="padding:14px">Sem romaneio. Toque em Editar para anexar o PDF ou a foto.</div>') +
-      nfPedidoHtml(p) + boletoPedidoHtml(p) +
+      nfPedidoHtml(p) + boletoPedidoHtml(p) + entradaPedidoHtml(p) +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Conferência</h2></div>' +
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (ok ? (p.status === 'problema' ? '#B3261E' : 'var(--green)') : 'var(--line)') + '">' + statusPedTxt(p) + (p.obsRecebimento ? '<span>' + esc(p.obsRecebimento) + '</span>' : '') + '</div>' +
       '</div><div class="rodape-fixo" style="display:flex;flex-direction:column;gap:8px">' +

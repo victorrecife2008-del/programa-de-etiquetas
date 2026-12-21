@@ -55,6 +55,7 @@ async def main():
         await pg.click('[data-m="scPdf"]'); await pg.wait_for_selector('#nf-bloco'); await pg.wait_for_timeout(600)
         check('escaneado' in await pg.inner_text('#nf-bloco') and await pg.locator('#nf-bloco img').count() == 2, 'boleto escaneado junto, com miniatura')
         await pg.click('[data-m="fim"]'); await pg.wait_for_timeout(800)
+        if await pg.locator('.modal >> text=Dar entrada no estoque').count(): await pg.click('.modal [data-m="nao"]'); await pg.wait_for_timeout(500)
         nf = await pg.evaluate("(id) => Store.pedido(id).nf", pid)
         check(nf and nf['numero'] == '4455' and nf['anexo'] and nf['anexo']['tipo'] == 'application/pdf', f'nota salva em PDF no pedido')
         pdfok = await pg.evaluate("async (id) => { const u = await Store.lerAnexo(Store.pedido(id).nf.anexo); const t = await (await fetch(u)).text(); return t.startsWith('%PDF') && t.includes('/Type /Page'); }", pid)

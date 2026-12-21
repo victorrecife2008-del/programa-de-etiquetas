@@ -1,4 +1,8 @@
-import asyncio, pathlib, sys
+import asyncio, pathlib, sys, datetime, openpyxl
+_h = datetime.date.today().strftime('%d/%m/%Y')
+_wb = openpyxl.Workbook(); _ws = _wb.active
+for r in [['Movimentação de estoque'], ['De','Até'], [_h, _h], [], ['Data','Ingrediente','Grupo','Motivo','Identificação','QTD / Unid. consumo','Custo','Observação'], [_h + ' 09:00','QUEIJO NF','FRIOS','Entrada por NF','NF: 555123','7 / KG','20',''], [_h + ' 09:00','QUEIJO NF','FRIOS','Entrada por NF','NF: 555123','3 / KG','20','']]: _ws.append(r)
+_wb.save('test/mov_nf.xlsx')
 from playwright.async_api import async_playwright
 URL='http://localhost:8765/'
 falhas=[]

@@ -47,7 +47,7 @@ async def main():
           const b = Store.importarMovimentos(L, [{ em: d(10, 11), nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 12, unidade: 'KG', ident: 'NF: 4876426' }], {}); await w();
           Store.movimentarEstoque(L, { itemId: id, tipo: 'entrada', qtd: 7, motivo: 'Compra', obs: '', custo: 20 }); await w();
           const s2 = Store.estoqueRel(L).itens.find((i) => i.id === id).atual;
-          const linhas = [{ em: d(12, 9), nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 7, unidade: 'KG', ident: 'NF: 555123' }, { em: d(12, 9), nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 3, unidade: 'KG', ident: 'NF: 555123' }];
+          const hj = (() => { const x = new Date(); x.setHours(9, 0, 0, 0); return x.toISOString(); })(); const linhas = [{ em: hj, nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 7, unidade: 'KG', ident: 'NF: 555123' }, { em: hj, nome: 'QUEIJO X', motivo: 'Entrada por NF', qtd: 3, unidade: 'KG', ident: 'NF: 555123' }];
           const pv = Store.previaImportacao(L, linhas, {});
           const c = Store.importarMovimentos(L, linhas, {}); await w();
           const s3 = Store.estoqueRel(L).itens.find((i) => i.id === id).atual;
