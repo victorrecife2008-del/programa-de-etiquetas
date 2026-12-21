@@ -544,6 +544,7 @@
     if (S.modo === 'nuvem' && !S.produtos().length && !antigos && S.ehAdmin) html += '<div class="aviso info">Ainda não há produtos. <a href="#/produto/novo">Cadastrar o primeiro</a> ou <button class="lnk" style="min-height:0;padding:0 4px" data-a="exemplos">usar produtos de exemplo</button>.</div>';
     if (cfg.exemplo && S.ehAdmin) html += '<div class="aviso info">Estes são <b>produtos de exemplo</b>, com prazos fictícios. <button class="lnk" style="min-height:0;padding:0 4px" data-a="limpar">Começar do zero</button></div>';
     if (window.__pwa && window.__pwa.podeInstalar()) html += '<div class="aviso ok" style="display:flex;gap:10px;align-items:center"><span style="flex:1">Instale o app na tela inicial para abrir como um aplicativo, mesmo sem internet.</span><button class="btn peq" style="width:auto;padding:0 16px;flex:none" data-a="instalar">Instalar</button></div>';
+    if (ehIphone() && !localStorage.getItem('permVista')) html += '<a class="aviso info" href="#/permissoes" style="display:block;text-decoration:none;color:inherit">🔐 <b>Primeira vez no iPhone?</b> Toque aqui para liberar câmera e ver como imprimir.</a>';
     else if (window.__pwa && window.__pwa.dicaIos()) html += '<div class="aviso info">Para instalar no iPhone: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</div>';
     if (semBackup) html += '<div class="aviso warn" style="display:flex;gap:10px;align-items:center"><span style="flex:1">' + (cfg.ultimoBackup ? 'Hora do backup: o último foi em ' + S.fmtData(new Date(cfg.ultimoBackup)) + '.' : 'Você ainda não salvou um backup fora do celular.') + '</span><button class="btn peq" style="width:auto;padding:0 14px;flex:none" data-a="backupAgora">Salvar agora</button></div>';
     html += '<a class="card linha" href="#/ajustes" style="text-decoration:none;color:inherit;background:var(--green-bg);border-color:transparent"><span style="color:var(--green)">' + I.impressora + '</span><span class="tx"><span class="t1" style="color:var(--green-d)">' + esc(cfg.ajustes.impressora || 'Impressão por PDF') + '</span><span class="t2" style="color:var(--green-t)">Etiqueta padrão ' + tam + ' mm</span></span>' + I.seta + '</a>';
@@ -6737,7 +6738,7 @@
   };
 
   function ajustesResponsavel() {
-    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() + modeloImpHtml() + impressoraBtHtml() + impressoraPcHtml() +
+    const html = '<header class="hdr"><h1>Ajustes</h1></header><div class="sec">' + contaHtml() + permLinkHtml() + modeloImpHtml() + impressoraBtHtml() + impressoraPcHtml() +
       '<p class="dica" style="margin:0">Produtos, ajustes e equipe são cuidados pelos administradores.</p>' +
       '<details class="card" style="padding:12px 14px"><summary style="font-weight:600;cursor:pointer;min-height:28px">Como imprimir na impressora térmica</summary><ol style="margin:10px 0 0;padding-left:20px;line-height:1.5;font-size:14px">' +
       '<li>Toque em <b>Imprimir</b> e escolha <b>Enviar PDF para o app da impressora</b>.</li><li>Escolha o app da sua impressora e imprima.</li><li>Volte aqui e confirme quantas etiquetas saíram.</li></ol></details></div>';
@@ -6745,6 +6746,66 @@
   }
 
   // ================= AJUSTES =================
+  // ===== Permissões do aparelho (câmera, Bluetooth, armazenamento…) — pensado para o iPhone =====
+  const ehIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const permLinkHtml = () => '<a class="card linha" href="#/permissoes" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">🔐 Permissões do aparelho</span><span class="t2">Câmera, Bluetooth, armazenamento e tela de início</span></span><span aria-hidden="true">›</span></a>';
+  async function estadoPerm(nome) { try { if (!navigator.permissions || !navigator.permissions.query) return ''; return (await navigator.permissions.query({ name: nome })).state; } catch (e) { return ''; } }
+  async function itensPermissoes() {
+    const ios = ehIphone(), instalado = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    const temCam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), cam = temCam ? (await estadoPerm('camera')) || (ui.camOk ? 'granted' : '') : '';
+    let pers = ''; try { pers = navigator.storage && navigator.storage.persisted ? ((await navigator.storage.persisted()) ? 'granted' : 'prompt') : ''; } catch (e) { /* ok */ }
+    const btApk = temBt(), btWeb = webBt();
+    return [
+      { id: 'cam', ic: '📷', nome: 'Câmera', uso: 'Escanear nota fiscal e boleto, fotos do romaneio' + ('BarcodeDetector' in window ? ' e ler códigos de barras/QR' : ''),
+        st: !temCam ? 'nao' : cam === 'granted' ? 'ok' : (cam === 'denied' || ui.camNegada) ? 'negado' : 'pedir', botao: 'Permitir câmera',
+        negado: ios ? 'No iPhone: abra <b>Ajustes</b> › <b>Apps</b> › <b>Safari</b> › <b>Câmera</b> e escolha <b>Permitir</b>. Ou, no Safari, toque em <b>aA</b> na barra de endereço › <b>Ajustes do Site</b> › <b>Câmera</b> › <b>Permitir</b>. Depois volte aqui.' : 'Toque no cadeado ao lado do endereço › <b>Permissões</b> › <b>Câmera</b> › <b>Permitir</b>.',
+        nao: 'Este navegador não dá acesso à câmera. Abra o app no Safari (iPhone) ou no Chrome.' },
+      { id: 'cod', ic: '▦', nome: 'Ler código de barras pela câmera', uso: 'Bipar etiquetas e insumos',
+        st: 'BarcodeDetector' in window ? (cam === 'granted' ? 'ok' : 'info') : 'nao',
+        nao: ios ? 'O Safari do iPhone ainda não lê códigos de barras pela câmera. No iPhone, digite o código ou use um leitor de código Bluetooth (funciona como teclado, sem permissão). A conferência 1 a 1 sem bipar funciona normal.' : 'Este navegador não lê códigos pela câmera: digite o código ou use um leitor USB/Bluetooth.',
+        info: 'Funciona depois que a câmera for permitida.' },
+      { id: 'bt', ic: '🖨', nome: 'Bluetooth (impressora NIIMBOT)', uso: 'Imprimir etiquetas direto na impressora',
+        st: btApk || btWeb ? 'ok' : 'nao',
+        okTx: btApk ? 'O app Android usa o Bluetooth do celular: escolha a impressora em Ajustes.' : 'Este navegador tem Bluetooth: na hora de imprimir, escolha "Bluetooth direto na NIIMBOT" e permita o aparelho.',
+        nao: ios ? 'A Apple não deixa sites usarem o Bluetooth no Safari nem no Chrome do iPhone, e não existe botão para liberar. Para imprimir pelo iPhone: use <b>Enviar PDF para o app da impressora</b> (app NIIMBOT), ou abra este app no navegador <b>Bluefy</b> (grátis na App Store), que tem Bluetooth.' : 'Este navegador não tem Bluetooth. Use o Chrome ou o app Android.' },
+      { id: 'arm', ic: '💾', nome: 'Guardar dados no aparelho', uso: 'Mantém o que ainda não subiu (sem internet) e não deixa o aparelho apagar',
+        st: pers === 'granted' ? 'ok' : pers ? 'pedir' : 'info', botao: 'Permitir guardar',
+        negado: ios && !instalado ? 'No iPhone, o mais seguro é instalar o app na tela de início (abaixo): assim o iPhone não apaga os dados.' : 'O aparelho decide sozinho. Mantenha o app instalado e com internet de vez em quando.',
+        info: 'Este navegador guarda sozinho.' },
+      { id: 'tela', ic: '📲', nome: 'App na tela de início', uso: 'Abre em tela cheia, como um app, e guarda melhor os dados',
+        st: instalado ? 'ok' : 'pedir', botao: ios ? '' : (window.__pwa && window.__pwa.podeInstalar() ? 'Instalar' : ''),
+        negado: ios ? 'No Safari, toque em <b>Compartilhar</b> (o quadrado com a seta) › <b>Adicionar à Tela de Início</b> › <b>Adicionar</b>. Depois abra pelo ícone da Matuta.' : 'No menu do navegador, toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.' },
+      { id: 'comp', ic: '↗', nome: 'Compartilhar (WhatsApp)', uso: 'Mandar PDF de pedidos e cotações', st: navigator.share ? 'ok' : 'info', info: 'Aqui o PDF é baixado e você envia pelo WhatsApp.' }
+    ];
+  }
+  VIEWS.permissoes = () => {
+    try { localStorage.setItem('permVista', '1'); } catch (e) { /* ok */ }
+    const html = '<header class="hdr"><h1><span class="sup">' + (ehIphone() ? 'iPhone' : 'Este aparelho') + '</span>Permissões</h1></header><div class="sec"><p class="dica" style="margin:0">Libere o que o app usa. O que o aparelho não permite está explicado com o jeito de contornar.</p><div id="perm-lista"><div class="card">Verificando…</div></div>' +
+      '<button class="btn sec2" data-a="permRever">Verificar de novo</button></div>';
+    const desenhar = async () => {
+      const box = $('#perm-lista'); if (!box) return;
+      const it = await itensPermissoes(); ui.permItens = it;
+      const selo = { ok: ['✓ Liberado', '#1E7A3E'], pedir: ['Falta liberar', '#B26A00'], negado: ['Bloqueado', '#B3261E'], nao: ['Não disponível aqui', '#6B6B6B'], info: ['Ok', '#6B6B6B'] };
+      box.innerHTML = it.map((x) => { const [t, c] = selo[x.st];
+        const extra = x.st === 'ok' ? (x.okTx || '') : x.st === 'nao' ? x.nao : x.st === 'negado' ? x.negado : x.st === 'info' ? (x.info || '') : (x.negado && !x.botao ? x.negado : '');
+        return '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:center;gap:10px"><span style="font-size:22px;width:28px;text-align:center" aria-hidden="true">' + x.ic + '</span><span style="flex:1"><b>' + esc(x.nome) + '</b><br><span class="dica" style="margin:0">' + esc(x.uso) + '</span></span><span style="font-size:13px;font-weight:600;color:' + c + ';white-space:nowrap">' + t + '</span></div>' +
+          (extra ? '<p class="dica" style="margin:0">' + extra + '</p>' : '') +
+          (x.st === 'pedir' && x.botao ? '<button class="btn peq" data-a="permPedir" data-v="' + x.id + '">' + esc(x.botao) + '</button>' : '') + '</div>'; }).join('');
+    };
+    setTimeout(desenhar, 0);
+    return { html, acoes: {
+      permRever: () => desenhar(),
+      permPedir: async (b) => {
+        const id = b.dataset.v;
+        try {
+          if (id === 'cam') { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); st.getTracks().forEach((t) => t.stop()); ui.camOk = true; toast('Câmera liberada.'); }
+          else if (id === 'arm') { const ok = await navigator.storage.persist(); toast(ok ? 'Pronto: os dados ficam guardados.' : 'O aparelho não deixou agora.'); }
+          else if (id === 'tela' && window.__pwa) await window.__pwa.instalar();
+        } catch (e) { toast(id === 'cam' ? 'A câmera foi bloqueada. Veja como liberar abaixo.' : 'Não deu: ' + (e.message || e)); if (id === 'cam') { ui.camNegada = true; } }
+        await desenhar();
+      }
+    } };
+  };
   VIEWS.ajustes = () => {
     if (S.perfil && !S.ehAdmin) return ajustesResponsavel();
     const cfg = S.config(), a = cfg.ajustes;
@@ -6759,7 +6820,7 @@
       (S.perfil ? '<h2 style="margin:14px 0 0;font-size:17px">Equipe e acessos</h2><a class="card linha" href="#/equipe" style="text-decoration:none;color:inherit"><span class="tx"><span class="t1">Cadastrar e gerenciar a equipe</span><span class="t2">' + plural(S.usuarios().filter((u) => u.ativo !== false).length, 'pessoa ativa', 'pessoas ativas') + ' · administradores e responsáveis</span></span>' + I.seta + '</a>' : ('<h2 style="margin:14px 0 0;font-size:17px">Responsáveis</h2><div class="chips">' +
       (a.responsaveis.length ? a.responsaveis.map((r, i) => '<button class="chip" data-a="tirarResp" data-i="' + i + '" aria-label="Remover ' + esc(r) + '">' + esc(r) + ' ✕</button>').join('') : '<span class="dica">Ninguém cadastrado. Os nomes usados nas etiquetas entram aqui sozinhos.</span>') +
       '</div><div style="display:flex;gap:8px"><input id="a-resp" class="inp" placeholder="Nome" maxlength="30" aria-label="Nome do responsável"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addResp">Adicionar</button></div>')) +
-      modeloImpHtml() + impressoraBtHtml() + impressoraPcHtml() +
+      permLinkHtml() + modeloImpHtml() + impressoraBtHtml() + impressoraPcHtml() +
       '<h2 style="margin:14px 0 0;font-size:17px">Impressão</h2>' +
       '<div class="campo"><span class="lbl">Tamanho padrão da etiqueta (mm)</span>' + tamanhosHtml('tamPad', a.tamanhoPadrao) + '</div>' +
       '<div class="campo"><span class="lbl">Outro tamanho (largura × altura, em mm)</span><div style="display:flex;gap:8px;align-items:center"><input id="tx-w" class="inp" inputmode="numeric" placeholder="Largura" aria-label="Largura em mm" style="flex:1;min-width:0"><span>×</span><input id="tx-h" class="inp" inputmode="numeric" placeholder="Altura" aria-label="Altura em mm" style="flex:1;min-width:0"><button class="btn sec2 peq" style="width:auto;padding:0 16px;flex:none" data-a="addTam">Adicionar</button></div>' +
