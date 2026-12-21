@@ -1243,6 +1243,82 @@
     return '';
   }
   const fmtLinha = (l) => String(l || '').replace(/^(\d{5})(\d{5})(\d{5})(\d{6})(\d{5})(\d{6})(\d)(\d{14})$/, '$1.$2 $3.$4 $5.$6 $7 $8');
+  // ===== Leitura dos produtos da DANFE escaneada (texto da foto) =====
+  const carregarScript = (src) => new Promise((ok, erro) => { if (document.querySelector('script[src="' + src + '"]')) return ok(); const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = () => erro(new Error('Sem internet para carregar o leitor de texto.')); document.head.appendChild(t); });
+  async function lerTextoDasPaginas(paginas, aviso) {
+    if (window.__ocrFake) return window.__ocrFake;
+    await carregarScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+    const w = await Tesseract.createWorker('por', 1, { logger: (m) => { if (aviso && m.status === 'recognizing text') aviso(Math.round((m.progress || 0) * 100)); } });
+    const linhas = [];
+    try { for (const c of paginas) { const { data } = await w.recognize(c); (data.lines || []).forEach((l) => linhas.push({ text: String(l.text || '').trim(), conf: l.confidence })); } }
+    finally { await w.terminate(); }
+    return linhas;
+  }
+  const numBr = (t) => { let x = String(t || '').replace(/[Oo]/g, '0').replace(/[^\d.,]/g, ''); if (!x) return NaN; if (x.includes(',')) x = x.replace(/\./g, '').replace(',', '.'); else if ((x.match(/\./g) || []).length > 1) x = x.replace(/\./g, ''); return Number(x); };
+  // tira os itens da tabela "Dados dos produtos" da DANFE
+  function itensDaDanfe(linhas) {
+    const RX = /^\s*(\S+)\s+(.+?)\s+(\d{8})\s+(?:[0-9OoA-Z]{2,4}\s+)?([1-7]\d{3})\s+([A-Za-zÇç]{1,6}\.?)\s+([\d.,Oo]+)\s+([\d.,Oo]+)\s+([\d.,Oo]+)/;
+    let dentro = !linhas.some((l) => /DADOS\s+DO[S]?\s+PRODUTO/i.test(l.text));
+    const itens = []; let ult = null;
+    for (const l of linhas) {
+      const t = l.text;
+      if (/DADOS\s+DO[S]?\s+PRODUTO/i.test(t)) { dentro = true; continue; }
+      if (!dentro) continue;
+      if (/DADOS\s+ADICIONAIS|C[ÁA]LCULO\s+DO\s+ISSQN|INFORMA[ÇC][ÕO]ES\s+COMPLEMENTARES/i.test(t)) { dentro = false; ult = null; continue; }
+      const m = RX.exec(t);
+      if (m) {
+        const qtd = numBr(m[6]), vUnit = numBr(m[7]), vTot = numBr(m[8]);
+        ult = { codigo: m[1], desc: m[2].replace(/\s+/g, ' ').trim(), ncm: m[3], un: m[5].replace('.', '').toUpperCase(), qtd, vUnit, vTot, conf: l.conf };
+        itens.push(ult); continue;
+      }
+      if (ult && t.length < 60 && !/\d{6,}/.test(t) && !/^(C[ÓO]D|DESCRI|NCM|CST|CFOP|UN|QU|VALOR|V\.)/i.test(t) && /[A-Za-z]{3}/.test(t)) { ult.desc += ' ' + t.replace(/\s+/g, ' ').trim(); ult.conf = Math.min(ult.conf, l.conf); ult = null; }
+    }
+    return itens.map((it) => {
+      const duv = [];
+      if (!(it.qtd > 0) || !(it.vUnit > 0)) duv.push('quantidade ou valor');
+      else if (it.vTot > 0 && Math.abs(it.qtd * it.vUnit - it.vTot) > Math.max(0.05, it.vTot * 0.02)) duv.push('a conta quantidade × valor não fecha');
+      if ((it.conf || 100) < 75) duv.push('texto pouco legível');
+      return Object.assign(it, { duvidas: duv, fonte: 'foto' });
+    });
+  }
+  // tela para conferir os produtos lidos da nota e acertar o que ficou em dúvida
+  function revisarItensNf(itens0, loja, cnpj, titulo, fim) {
+    const est = (S.estoqueRel(loja) || { itens: [] }).itens.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const itens = itens0.map((it) => Object.assign({ duvidas: [] }, it));
+    const motivos = (it) => { if (it.ignorar) return []; const m = (it.duvidas || []).slice(); if (!it.itemId) m.push('escolha o produto do sistema'); else if (it.certeza === 'parecido') m.push('confira se é este produto'); return m; };
+    const ordem = itens.map((it, i) => i).sort((a, b) => (motivos(itens[b]).length > 0) - (motivos(itens[a]).length > 0) || a - b);
+    const opts = (sel) => '<option value="">— escolha —</option>' + est.map((i) => '<option value="' + esc(i.id) + '"' + (i.id === sel ? ' selected' : '') + '>' + esc(i.nome) + ' (' + esc(String(i.unidade || '').toLowerCase()) + ')</option>').join('') + '<option value="-"' + (sel === '-' ? ' selected' : '') + '>Não entra no estoque</option>';
+    const corpo = () => {
+      const nDuv = itens.filter((it) => motivos(it).length).length;
+      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' para você conferir</b>' : ' · tudo ligado') + '. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : 'Lidos da nota escaneada.') + '</p>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' + ordem.map((i) => { const it = itens[i], mv = motivos(it);
+          return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : 'var(--green)') + '">' +
+            (it.novo ? '<input class="inp" data-ri="' + i + '" data-c="desc" value="' + esc(it.desc) + '" placeholder="Nome do produto na nota">' : '<b style="font-size:14px">' + esc(it.desc) + '</b>') +
+            (mv.length ? '<span style="font-size:13px;color:#B26A00">⚠ ' + esc(mv.join(' · ')) + '</span>' : '') +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><label style="font-size:12px;color:var(--quiet)">Quantidade (' + esc(String(it.un || '').toLowerCase() || 'un') + ')<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="qtd" value="' + (it.qtd > 0 ? String(it.qtd).replace('.', ',') : '') + '"></label>' +
+            '<label style="font-size:12px;color:var(--quiet)">Valor unitário<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="vUnit" value="' + (it.vUnit > 0 ? String(it.vUnit).replace('.', ',') : '') + '"></label></div>' +
+            '<label style="font-size:12px;color:var(--quiet)">Produto no sistema<select class="inp" data-ri="' + i + '" data-c="item">' + opts(it.ignorar ? '-' : it.itemId) + '</select></label></div>'; }).join('') + '</div>' +
+        '<button class="btn sec2 peq" data-m="riNovo">+ Produto que o app não leu</button>' +
+        '<button class="btn" data-m="ok">✓ Confirmar os produtos</button><button class="btn sec2" data-m="nao">Voltar</button>';
+    };
+    const desenhar = (m) => { const md = m.querySelector('.modal') || m, y = md.scrollTop; md.innerHTML = corpo(); md.scrollTop = y; };
+    modal(corpo(), {
+      nao: () => { fecharModal(); fim(null); },
+      riNovo: (b, m) => { itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual' }); ordem.unshift(itens.length - 1); desenhar(m); },
+      input: (el, m) => {
+        const i = el.dataset && el.dataset.ri; if (i == null) return; const it = itens[Number(i)], c = el.dataset.c;
+        if (c === 'qtd' || c === 'vUnit') { it[c] = numBr(el.value) || 0; it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); }
+        else if (c === 'desc') it.desc = el.value;
+        else if (c === 'item') { it.ignorar = el.value === '-'; it.itemId = el.value === '-' ? '' : el.value; it.certeza = it.itemId ? 'escolhido' : ''; it.duvidas = (it.duvidas || []).filter((d) => !/legível/.test(d)); desenhar(m); }
+      },
+      ok: () => {
+        const falta = itens.filter((it) => !it.ignorar && (!it.itemId || !(it.qtd > 0)));
+        if (falta.length) { toast('Acerte: ' + falta.map((it) => it.desc || 'produto novo').slice(0, 3).join(', ') + (falta.length > 3 ? '…' : '') + ' (escolha o produto e a quantidade, ou "Não entra no estoque").'); return; }
+        S.lembrarItensNf(cnpj, itens.filter((it) => it.fonte !== 'saipos'));
+        fecharModal(); fim(itens.map((it) => ({ desc: it.desc, codigo: it.codigo || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
+      }
+    });
+  }
   // ===== Nota fiscal na conferência da entrega: foto da DANFE (lê a chave pelo código de barras) e/ou número; concilia com a Saipos =====
   async function lerChaveDaFoto(dataUrl) {
     if (!('BarcodeDetector' in window)) return '';
@@ -1260,7 +1336,7 @@
       for (const c of await det.detect(cv)) { const m = String(c.rawValue || '').replace(/\s/g, '').match(/\d{44}/); if (m && S.lerChaveNfe(m[0]) && S.lerChaveNfe(m[0]).valida) return m[0]; } } catch (e) { /* digita */ }
     return '';
   }
-  const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null, boleto: null, semBoleto: false, mini: null });
+  const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null, boleto: null, semBoleto: false, mini: null, paginas: null, nfItens: null });
   const nfInfoHtml = (st) => { const i = st.info; return i ? (i.chave ? (i.valida ? '✓ Chave válida · ' : '⚠ Chave com dígito errado · ') : '') + 'NF nº <b>' + esc(i.numero) + '</b>' + (i.serie ? ' · série ' + esc(i.serie) : '') + (i.cnpj ? ' · CNPJ ' + esc(i.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) : '') : ''; };
   function nfBlocoHtml(st) {
     return '<div class="card" id="nf-bloco" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (st.semNota ? '#B3261E' : (st.foto || st.info) ? 'var(--green)' : 'var(--line)') + '">' +
@@ -1271,7 +1347,9 @@
         '<input type="file" id="nf-cam" accept="image/*" capture="environment" hidden><input type="file" id="nf-arq" accept="application/pdf,image/*" hidden>' +
         '<div class="campo" style="margin:0"><label class="lbl" for="nf-num">Número ou chave de acesso da NF</label><input id="nf-num" class="inp" inputmode="numeric" value="' + esc(st.chave || st.numero) + '" placeholder="Ex.: 103070 ou os 44 números da chave" autocomplete="off"></div>' +
         '<span class="dica" id="nf-info" style="margin:0">' + nfInfoHtml(st) + '</span>' +
-        (st.sug ? '<button class="btn peq" data-m="nfPreencher">Preencher com o que veio na nota (' + plural(st.sug.n, 'item', 'itens') + ')</button>' : '')) +
+        (st.nfItens ? '<span style="font-size:14px;color:var(--green)">✓ ' + plural(st.nfItens.filter((x) => !x.ignorar).length, 'produto da nota ligado', 'produtos da nota ligados') + ' ao sistema</span><button class="lnk" data-m="nfLer" style="align-self:flex-start">Revisar os produtos da nota</button>'
+          : (st.paginas || st.numero ? '<button class="btn peq" data-m="nfLer">' + I.busca + 'Ler os produtos da nota</button>' : '')) +
+        (!st.nfItens && st.sug ? '<button class="btn sec2 peq" data-m="nfPreencher">Preencher com o que veio na nota (' + plural(st.sug.n, 'item', 'itens') + ')</button>' : '')) +
       '<button class="lnk" data-m="nfSem" style="align-self:flex-start">' + (st.semNota ? 'Tem nota, sim' : 'Chegou sem nota') + '</button>' +
       '<div style="border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px"><b>Boleto</b> <span class="dica" style="margin:0;color:' + (st.semBoleto ? '#B3261E' : st.boleto ? 'var(--green)' : 'var(--quiet)') + '">' + (st.semBoleto ? 'sem boleto (pago na hora)' : st.boleto ? '✓ escaneado' + (st.boleto.valor ? ' · ' + valorPedTxt({ valor: st.boleto.valor }) : '') + (st.boleto.vencimento ? ' · vence ' + S.fmtData(S.deKey(st.boleto.vencimento), true).slice(0, 5) : '') : 'obrigatório') + '</span></span>' +
         (st.semBoleto ? '' : '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-m="bolEscanear">' + I.camera + (st.boleto ? 'Trocar' : 'Escanear') + '</button>') + '</div>' +
@@ -1286,7 +1364,7 @@
     toast(b ? 'Boleto lido: ' + valorPedTxt({ valor: b.valor }) + (b.vencimento ? ', vence ' + S.fmtData(S.deKey(b.vencimento), true).slice(0, 5) : '') + '.' : 'Boleto guardado. Não consegui ler o código de barras: dá para digitar a linha depois, no pedido.');
     return Object.assign({ arquivo: { nome: r.nome, tipo: r.tipo, dados: r.dados }, mini: miniDeCanvas(r.paginas) }, b || {});
   }
-  function nfAcoes(st, p, redesenhar, aoPreencher, reabrir) {
+  function nfAcoes(st, p, redesenhar, aoPreencher, reabrir, aoNf) {
     const buscar = async (m) => {
       st.sug = null; if (!st.numero || !(p.itens || []).length) return;
       const c = await S.conciliarNfPedido(Object.assign({}, p, { nf: { numero: st.numero } }));
@@ -1301,12 +1379,27 @@
     return {
       nfFoto: async () => {
         const r = await escanearDocumento('Escanear a nota fiscal', 'NF'); if (reabrir) reabrir(); const m = $('.modal-fundo'); if (!r) return;
-        st.foto = { nome: r.nome, tipo: r.tipo, dados: r.dados }; st.mini = miniDeCanvas(r.paginas); st.lendo = true; if (m) redesenhar(m);
+        st.foto = { nome: r.nome, tipo: r.tipo, dados: r.dados }; st.mini = miniDeCanvas(r.paginas); st.paginas = r.paginas; st.nfItens = null; st.lendo = true; if (m) redesenhar(m);
         const ch = r.paginas[0] ? await lerChaveDoCanvas(r.paginas[0]) : ''; st.lendo = false; const m2 = $('.modal-fundo');
         if (ch) { definir(ch, m2); toast('Chave da nota lida pelo código de barras.'); } else toast('Nota escaneada. Não consegui ler o código de barras: digite o número da nota.');
         if (m2) redesenhar(m2);
       },
       bolEscanear: async () => { const b = await escanearBoleto('boleto'); if (reabrir) reabrir(); if (b) { st.boleto = b; st.semBoleto = false; } const m = $('.modal-fundo'); if (m) redesenhar(m); },
+      nfLer: async () => {
+        const loja = p.loja || S.minhaLoja(), cnpj = (st.info && st.info.cnpj) || p.fornecedor || '';
+        let itens = st.nfItens ? st.nfItens.map((x) => Object.assign({}, x, { certeza: 'escolhido' })) : [];
+        if (!itens.length && st.numero) itens = await S.itensNfSaipos(loja, st.numero, p.dia);
+        if (!itens.length) {
+          if (!st.paginas) { toast('Escaneie a nota para o app ler os produtos.'); return; }
+          try { toast('Lendo os produtos da nota…'); const linhas = await lerTextoDasPaginas(st.paginas, (pc) => { const t = $('.toast'); if (t) t.textContent = 'Lendo os produtos da nota… ' + pc + '%'; }); itens = S.ligarItensNf(loja, cnpj, itensDaDanfe(linhas)); }
+          catch (e) { toast('Não consegui ler: ' + e.message); return; }
+          if (!itens.length) { toast('Não achei os produtos na foto. Escaneie de novo, bem reta e com luz, ou adicione os produtos à mão.'); }
+        }
+        revisarItensNf(itens, loja, cnpj, 'Produtos da nota' + (st.numero ? ' nº ' + st.numero : ''), (r) => {
+          if (r) { st.nfItens = r; if (aoNf) aoNf(r); }
+          if (reabrir) reabrir();
+        });
+      },
       bolSem: (b, m) => { st.semBoleto = !st.semBoleto; if (st.semBoleto) st.boleto = null; redesenhar(m); },
       nfArq: (b, m) => { const x = $('#nf-arq', m); if (x) x.click(); },
       nfSem: (b, m) => { st.semNota = !st.semNota; redesenhar(m); },
@@ -1328,6 +1421,7 @@
   }
   function gravarNfNoPedido(q, st) {
     gravarBoletoNoPedido(q, st.boleto, st.semBoleto);
+    if (st.nfItens) q.nfItens = st.nfItens;
     if (st.semNota) { q.nf = { semNota: true, em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' }; return; }
     const anexo = st.foto ? S.salvarAnexo(q.id, 'NF ' + (st.numero || '') + ' ' + st.foto.nome, st.foto.tipo, st.foto.dados) : (q.nf && q.nf.anexo) || null;
     const i = st.info || {};
@@ -1343,6 +1437,7 @@
     let quem = S.perfil ? S.perfil.nome : '', obs = '';
     const nfSt = nfVazia();
     if (p.nf) { if (p.nf.semNota) nfSt.semNota = true; else { nfSt.numero = p.nf.numero || ''; nfSt.chave = p.nf.chave || ''; nfSt.info = S.lerChaveNfe(p.nf.chave || p.nf.numero); } }
+    if (p.nfItens) nfSt.nfItens = p.nfItens;
     if (p.boleto) { if (p.boleto.semBoleto) nfSt.semBoleto = true; else nfSt.boleto = { codigo: p.boleto.codigo, linha: p.boleto.linha, valor: p.boleto.valor, vencimento: p.boleto.vencimento }; }
     const un = (i) => String(i.unidade || 'UN').toLowerCase(), passo = (i) => /kg|^l$|lt/i.test(i.unidade || '') ? 0.5 : 1;
     const corpo = () => {
@@ -1366,10 +1461,15 @@
     const nfH = nfAcoes(nfSt, p, (m) => { guardar(m); redesenhar(m); }, (c) => {
       c.itens.forEach((x, k) => { if (!x.nf || mk[k]) return; rc[k] = x.nf.qtd; const q = Number(itens[k].qtd) || 0; mk[k] = x.nf.qtd >= q ? 'ok' : x.nf.qtd > 0 ? 'parte' : 'x'; });
       toast('Quantidades preenchidas pela nota. Confira o que chegou de verdade.');
-    }, () => abrir());
+    }, () => abrir(), (nfIt) => {
+      const loja = p.loja || S.minhaLoja(), soma = {}; nfIt.forEach((x) => { if (x.itemId) soma[x.itemId] = (soma[x.itemId] || 0) + x.qtd; });
+      itens.forEach((i, k) => { const id = S.itemEstoqueDoPedido(loja, i); if (!id) return; const v = soma[id] || 0; rc[k] = Math.round(v * 1000) / 1000; const q2 = Number(i.qtd) || 0; mk[k] = v >= q2 ? 'ok' : v > 0 ? 'parte' : 'x'; });
+      toast('Conferência preenchida com os produtos da nota.');
+    });
     const h = Object.assign({}, nfH, {
       nfFoto: (b, m) => { guardar(m); nfH.nfFoto(b, m); },
       bolEscanear: (b, m) => { guardar(m); nfH.bolEscanear(b, m); },
+      nfLer: (b, m) => { guardar(m); nfH.nfLer(b, m); },
       nao: fecharModal,
       input: (el, m) => { if (nfH.nfInput(el, m)) return; if (el.id === 'rc-nome') quem = el.value; if (el.id === 'rc-obs') obs = el.value; },
       todos: (b, m) => { guardar(m); itens.forEach((i, k) => { if (mk[k] !== 'x') { mk[k] = 'ok'; rc[k] = Number(i.qtd) || 0; } }); redesenhar(m); },
@@ -1428,6 +1528,7 @@
     let quem = S.perfil ? S.perfil.nome : '', obs = '', stv = 'recebido';
     const nfSt = nfVazia();
     if (p.nf) { if (p.nf.semNota) nfSt.semNota = true; else { nfSt.numero = p.nf.numero || ''; nfSt.chave = p.nf.chave || ''; nfSt.info = S.lerChaveNfe(p.nf.chave || p.nf.numero); } }
+    if (p.nfItens) nfSt.nfItens = p.nfItens;
     if (p.boleto) { if (p.boleto.semBoleto) nfSt.semBoleto = true; else nfSt.boleto = { codigo: p.boleto.codigo, linha: p.boleto.linha, valor: p.boleto.valor, vencimento: p.boleto.vencimento }; }
     const corpo = () => '<h3>Conferir entrega</h3><p style="margin:0"><b>' + esc(p.fornecedor) + '</b> · ' + esc(p.loja) + (p.seq ? ' · pedido nº ' + S.numPedido(p) : '') + '</p>' +
       '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(quem) + '" autocomplete="name"></div>' +
@@ -1450,7 +1551,10 @@
         const q = S.pedido(p.id);
         Object.assign(q, { status: stv || 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: obs });
         gravarNfNoPedido(q, nfSt);
-        S.salvarPedido(q); fecharModal(); toast('Entrega de ' + q.fornecedor + ' conferida.'); if (depois) depois(); else atualizar();
+        S.salvarPedido(q); fecharModal();
+        const fim2 = () => { if (depois) depois(); else atualizar(); };
+        if ((q.nfItens || []).length) darEntradaPedido(q.id, (r) => { toast('Entrega de ' + q.fornecedor + ' conferida' + (r && r.n ? ' · entrada de ' + plural(r.n, 'item', 'itens') + ' no estoque.' : '.')); fim2(); });
+        else { toast('Entrega de ' + q.fornecedor + ' conferida.'); fim2(); }
       }
     });
     abrir();
