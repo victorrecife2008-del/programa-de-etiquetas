@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe26261207534303000133550010014851521148951982" versao="4.00">
+<ide><natOp>VENDA DE MERC ADQUIRIDA OU RECEBIDA DE TERCEIROS</natOp><cUF>26</cUF><nNF>1485152</nNF><serie>1</serie><dhEmi>2026-12-22T06:32:49-03:00</dhEmi></ide>
+<emit><CNPJ>07534303000133</CNPJ><xNome>COMAL COMERCIO ATACADISTA DE ALIMENTOS</xNome></emit>
+<dest><CNPJ>26135660000173</CNPJ><xNome>MATUTO REPRESENTACAO E COMERCIO DE ALIMENTOS LTDA</xNome></dest>
+<det nItem="1"><prod><cProd>2387</cProd><cEAN>SEM GTIN</cEAN><xProd>LOMBO CANADENSE DEFUMADO FRIELLA</xProd><NCM>16010000</NCM><CFOP>5102</CFOP><uCom>KG</uCom><qCom>32.1450</qCom><vUnCom>36.8100000000</vUnCom><vProd>1183.26</vProd></prod></det>
+<total><ICMSTot><vProd>1183.26</vProd><vNF>1183.26</vNF></ICMSTot></total>
+<cobr><fat><nFat>1</nFat><vLiq>1183.26</vLiq></fat><dup><nDup>001</nDup><dVenc>2027-01-05</dVenc><vDup>1183.26</vDup></dup></cobr>
+</infNFe></NFe><protNFe><infProt><chNFe>26261207534303000133550010014851521148951982</chNFe><cStat>100</cStat></infProt></protNFe></nfeProc>

@@ -1158,7 +1158,7 @@
           pedido: { id: p.id, numero: S.numPedido(p), fornecedor: p.fornecedor, loja: p.loja, lojaCnpj: loja.cnpj || '', valor: Number(p.valor) || 0, resumo: (p.itens || []).slice(0, 3).map((i) => i.nome).join(', ') + ((p.itens || []).length > 3 ? '…' : ''),
             recebidoPor: p.recebidoPor || '', recebidoEm: p.recebidoEm || '', entrada: e ? (e.movs || []).map((m) => '+' + S.fmtNum(m.qtd) + ' ' + String(m.unidade || '').toLowerCase() + ' ' + m.nome).join(', ').slice(0, 300) : '' },
           nf: p.nf ? { numero: p.nf.numero || '', chave: p.nf.chave || '', cnpj: p.nf.cnpj || '', semNota: !!p.nf.semNota, arquivo: await arq(p.nf.anexo, nomeArq('NF')) } : { semNota: false },
-          boleto: p.boleto ? { valor: p.boleto.valor || 0, vencimento: p.boleto.vencimento || '', linha: p.boleto.linha || '', semBoleto: !!p.boleto.semBoleto, arquivo: await arq(p.boleto.anexo, nomeArq('boleto')) } : {},
+          boleto: p.boleto ? { valor: p.boleto.valor || (p.nf && p.nf.valor) || 0, vencimento: p.boleto.vencimento || (p.nf && p.nf.dups && p.nf.dups[0] ? p.nf.dups[0].venc : ''), linha: p.boleto.linha || '', semBoleto: !!p.boleto.semBoleto, arquivo: await arq(p.boleto.anexo, nomeArq('boleto')) } : {},
           valorNota
         };
       }
@@ -1514,7 +1514,7 @@
     return best;
   }
   // (para testes e conferência) peças da leitura da nota
-  setTimeout(() => { window.__leitorNota = { Scan, itensDaDanfe, chaveDoTexto, linhaDoTexto, codigosDaPagina, numeroDoTexto, lerTextoDasPaginas }; }, 0);
+  setTimeout(() => { window.__leitorNota = { lerXmlNfe, Scan, itensDaDanfe, chaveDoTexto, linhaDoTexto, codigosDaPagina, numeroDoTexto, lerTextoDasPaginas }; }, 0);
   // número da nota escrito no papel ("Nº 1.485.152"), quando a chave não dá para ler
   function numeroDoTexto(linhas) {
     const cont = {};
@@ -1686,7 +1686,7 @@
     };
     const corpo = () => {
       const nDuv = itens.filter((it) => motivos(it).length).length, nConf = itens.filter((it) => it.ignorar || it.conferido).length;
-      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' com dúvida</b>' : '') + ' · <b>' + nConf + ' de ' + itens.length + ' conferidos</b>. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : 'Lidos da foto da nota.') + ' Confira quantidade e unidade de cada um e toque em <b>✓ Conferi</b>.</p>' +
+      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' com dúvida</b>' : '') + ' · <b>' + nConf + ' de ' + itens.length + ' conferidos</b>. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : itens[0] && itens[0].fonte === 'xml' ? 'Do XML da nota: quantidades e valores exatos.' : 'Lidos da foto da nota.') + ' Confira quantidade e unidade de cada um e toque em <b>✓ Conferi</b>.</p>' +
         '<div style="display:flex;flex-direction:column;gap:8px">' + ordem.map((i) => { const it = itens[i], mv = motivos(it), ue = unEst(it);
           const difUn = it.itemId && !it.ignorar && (it.un !== ue || it.fator !== 1);
           return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : it.conferido ? 'var(--green)' : '#1E4E80') + '">' +
@@ -1740,7 +1740,49 @@
     for (const t of await codigosDaPagina(cv, ['code128', 'itf'])) { const m = String(t).replace(/\D/g, '').match(/\d{44}/); if (m) { const i = S.lerChaveNfe(m[0]); if (i && i.valida) return m[0]; } }
     return '';
   }
-  const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null, boleto: null, semBoleto: false, mini: null, paginas: null, nfItens: null });
+  // ===== XML da NF-e: o arquivo oficial da nota (baixado no FSist ou no portal com a chave) =====
+  function lerXmlNfe(txt) {
+    const d = new DOMParser().parseFromString(String(txt || ''), 'application/xml');
+    if (d.querySelector('parsererror')) throw new Error('Este arquivo não é um XML válido.');
+    const tags = (el, t) => el ? [...el.getElementsByTagNameNS('*', t)] : [], g = (el, t) => { const x = tags(el, t)[0]; return x ? x.textContent.trim() : ''; };
+    const inf = tags(d, 'infNFe')[0]; if (!inf) throw new Error('Não achei uma NF-e neste XML.');
+    const emit = tags(d, 'emit')[0], dest = tags(d, 'dest')[0], ide = tags(inf, 'ide')[0], tot = tags(d, 'ICMSTot')[0], transp = tags(d, 'transp')[0];
+    const end = (el, t) => { const e = tags(el, t)[0]; return e ? [g(e, 'xLgr'), g(e, 'nro'), g(e, 'xBairro'), g(e, 'xMun'), g(e, 'UF')].filter(Boolean).join(', ') : ''; };
+    const itens = tags(d, 'det').map((det) => { const p = tags(det, 'prod')[0];
+      return { codigo: g(p, 'cProd'), desc: g(p, 'xProd'), ncm: g(p, 'NCM'), cfop: g(p, 'CFOP'), ean: /^\d{8,14}$/.test(g(p, 'cEAN')) ? g(p, 'cEAN') : '', un: g(p, 'uCom').toUpperCase(), qtd: Number(g(p, 'qCom')) || 0, vUnit: Number(g(p, 'vUnCom')) || 0, vTot: Number(g(p, 'vProd')) || 0, fonte: 'xml', duvidas: [], conf: 100 }; });
+    return {
+      chave: (inf.getAttribute('Id') || '').replace(/\D/g, '') || g(d, 'chNFe'), numero: g(ide, 'nNF'), serie: g(ide, 'serie'), emissao: (g(ide, 'dhEmi') || g(ide, 'dEmi')).slice(0, 10), natureza: g(ide, 'natOp'),
+      fornecedor: g(emit, 'xNome'), fantasia: g(emit, 'xFant'), cnpj: g(emit, 'CNPJ') || g(emit, 'CPF'), ie: g(emit, 'IE'), endEmit: end(emit, 'enderEmit'),
+      destNome: g(dest, 'xNome'), destCnpj: g(dest, 'CNPJ') || g(dest, 'CPF'), endDest: end(dest, 'enderDest'),
+      itens, valor: Number(g(tot, 'vNF')) || 0, vProd: Number(g(tot, 'vProd')) || 0, vDesc: Number(g(tot, 'vDesc')) || 0, vFrete: Number(g(tot, 'vFrete')) || 0, vICMS: Number(g(tot, 'vICMS')) || 0, vIPI: Number(g(tot, 'vIPI')) || 0,
+      dups: tags(d, 'dup').map((x) => ({ n: g(x, 'nDup'), venc: g(x, 'dVenc'), valor: Number(g(x, 'vDup')) || 0 })),
+      transp: g(transp, 'xNome'), placa: g(transp, 'placa'), pesoL: Number(g(transp, 'pesoL')) || 0, pesoB: Number(g(transp, 'pesoB')) || 0,
+      infAdic: g(d, 'infCpl'), protocolo: g(d, 'nProt'), autorizada: g(d, 'cStat') === '100'
+    };
+  }
+  const fmtCnpj = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  const dataBr = (k) => k ? k.slice(8, 10) + '/' + k.slice(5, 7) + '/' + k.slice(0, 4) : '';
+  // visualização da nota montada pelo XML (no formato da DANFE)
+  function verNotaXml(n, xmlTexto, depois) {
+    const brl = (v) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cx = (t, v) => '<div style="border:1px solid #bbb;padding:3px 6px;min-width:0"><div style="font-size:9px;color:#666;text-transform:uppercase">' + t + '</div><div style="font-size:12px;word-break:break-word">' + (v || '&nbsp;') + '</div></div>';
+    const html = '<h3>Nota fiscal (XML)</h3><div style="background:#fff;color:#111;border:1px solid #999;border-radius:6px;padding:8px;font-family:Arial,sans-serif;display:flex;flex-direction:column;gap:4px">' +
+      '<div style="display:grid;grid-template-columns:2fr 1fr;gap:4px">' + cx('Emitente', '<b>' + esc(n.fornecedor) + '</b><br>' + esc(n.endEmit)) + cx('DANFE · NF-e', 'Nº <b>' + esc(n.numero) + '</b> · Série ' + esc(n.serie)) + '</div>' +
+      cx('Chave de acesso', '<span style="font-family:monospace">' + esc(n.chave.replace(/(\d{4})/g, '$1 ')) + '</span>') +
+      '<div style="display:grid;grid-template-columns:2fr 1fr;gap:4px">' + cx('Natureza da operação', esc(n.natureza)) + cx('Protocolo', esc(n.protocolo) + (n.autorizada ? ' ✓' : '')) + '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px">' + cx('CNPJ emitente', fmtCnpj(n.cnpj)) + cx('IE', esc(n.ie)) + cx('Emissão', dataBr(n.emissao)) + '</div>' +
+      cx('Destinatário', '<b>' + esc(n.destNome) + '</b> · ' + fmtCnpj(n.destCnpj) + '<br>' + esc(n.endDest)) +
+      (n.dups.length ? cx('Fatura', n.dups.map((x) => esc(x.n) + ' · vence ' + dataBr(x.venc) + ' · ' + brl(x.valor)).join('<br>')) : '') +
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">' + cx('Valor dos produtos', brl(n.vProd)) + cx('ICMS', brl(n.vICMS)) + cx('<b>Valor da nota</b>', '<b>' + brl(n.valor) + '</b>') + '</div>' +
+      (n.transp || n.placa ? cx('Transportador', esc(n.transp) + (n.placa ? ' · placa ' + esc(n.placa) : '') + (n.pesoL ? ' · peso líq. ' + S.fmtNum(n.pesoL) : '')) : '') +
+      '<div style="font-size:9px;color:#666;text-transform:uppercase;margin-top:4px">Dados dos produtos / serviços</div>' +
+      '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:11px"><tr>' + ['Cód.', 'Descrição', 'NCM', 'CFOP', 'Un', 'Qtd', 'V. unit', 'V. total'].map((t) => '<th style="border:1px solid #bbb;padding:2px 4px;background:#f3f3f3;text-align:left">' + t + '</th>').join('') + '</tr>' +
+      n.itens.map((it) => '<tr>' + [esc(it.codigo), esc(it.desc), esc(it.ncm), esc(it.cfop), esc(it.un), S.fmtNum(it.qtd), brl(it.vUnit), brl(it.vTot)].map((v, k) => '<td style="border:1px solid #bbb;padding:2px 4px' + (k >= 5 ? ';text-align:right;white-space:nowrap' : '') + '">' + v + '</td>').join('') + '</tr>').join('') + '</table></div>' +
+      (n.infAdic ? cx('Informações complementares', esc(n.infAdic)) : '') + '</div>' +
+      (xmlTexto ? '<button class="btn sec2" data-m="baixarXml">Baixar o XML</button>' : '') + '<button class="btn" data-m="ok">Fechar</button>';
+    modal(html, { ok: () => { fecharModal(); if (depois) depois(); }, baixarXml: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([xmlTexto], { type: 'application/xml' })); a.download = 'NFe' + n.chave + '.xml'; a.click(); } });
+  }
+  const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null, boleto: null, semBoleto: false, mini: null, paginas: null, nfItens: null, xml: null });
   const nfInfoHtml = (st) => { const i = st.info; return i ? (i.chave ? (i.valida ? '✓ Chave válida · ' : '⚠ Chave com dígito errado · ') : '') + 'NF nº <b>' + esc(i.numero) + '</b>' + (i.serie ? ' · série ' + esc(i.serie) : '') + (i.cnpj ? ' · CNPJ ' + esc(i.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) : '') : ''; };
   function nfBlocoHtml(st) {
     return '<div class="card" id="nf-bloco" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (st.semNota ? '#B3261E' : (st.foto || st.info) ? 'var(--green)' : 'var(--line)') + '">' +
@@ -1751,6 +1793,10 @@
         '<input type="file" id="nf-cam" accept="image/*" capture="environment" hidden><input type="file" id="nf-arq" accept="application/pdf,image/*" hidden>' +
         '<div class="campo" style="margin:0"><label class="lbl" for="nf-num">Número ou chave de acesso da NF</label><input id="nf-num" class="inp" inputmode="numeric" value="' + esc(st.chave || st.numero) + '" placeholder="Ex.: 103070 ou os 44 números da chave" autocomplete="off"></div>' +
         '<span class="dica" id="nf-info" style="margin:0">' + nfInfoHtml(st) + '</span>' +
+        (st.xml && st.xmlAviso ? '<div class="aviso warn" style="margin:0;font-size:13px">' + esc(st.xmlAviso) + '</div>' : '') +
+        (st.xml ? '<span style="font-size:14px;color:var(--green)">✓ XML da nota anexado · ' + plural(st.xml.nota.itens.length, 'produto', 'produtos') + ' · ' + valorPedTxt({ valor: st.xml.nota.valor }) + '</span><button class="lnk" data-m="xmlVer" style="align-self:flex-start">Ver a nota (XML)</button>'
+          : '<div class="grid2"><button class="btn sec2 peq" data-m="xmlFsist">🔎 Baixar XML no FSist</button><button class="btn sec2 peq" data-m="xmlArq">📎 Anexar XML</button></div>') +
+        '<input type="file" id="nf-xml" accept=".xml,text/xml,application/xml" hidden>' +
         (st.nfItens ? '<span style="font-size:14px;color:var(--green)">✓ ' + plural(st.nfItens.filter((x) => !x.ignorar).length, 'produto da nota ligado', 'produtos da nota ligados') + ' ao sistema</span><button class="lnk" data-m="nfLer" style="align-self:flex-start">Revisar os produtos da nota</button>'
           : (st.paginas || st.numero ? '<button class="btn peq" data-m="nfLer">' + I.busca + 'Ler os produtos da nota</button>' : '')) +
         (!st.nfItens && st.sug ? '<button class="btn sec2 peq" data-m="nfPreencher">Preencher com o que veio na nota (' + plural(st.sug.n, 'item', 'itens') + ')</button>' : '')) +
@@ -1826,8 +1872,9 @@
       },
       bolEscanear: async () => { const b = await escanearBoleto('boleto'); if (reabrir) reabrir(); if (b) { st.boleto = b; st.semBoleto = false; } const m = $('.modal-fundo'); if (m) redesenhar(m); },
       nfLer: async () => {
-        const loja = p.loja || S.minhaLoja(), cnpj = (st.info && st.info.cnpj) || p.fornecedor || '';
+        const loja = p.loja || S.minhaLoja(), cnpj = (st.xml && st.xml.nota.cnpj) || (st.info && st.info.cnpj) || p.fornecedor || '';
         let itens = st.nfItens ? st.nfItens.map((x) => Object.assign({}, x, { certeza: 'escolhido' })) : [];
+        if (!itens.length && st.xml) itens = S.ligarItensNf(loja, cnpj, st.xml.nota.itens.map((x) => Object.assign({}, x)));
         if (!itens.length && st.numero) itens = await S.itensNfSaipos(loja, st.numero, p.dia);
         if (!itens.length) {
           if (!st.paginas) { toast('Escaneie a nota para o app ler os produtos.'); return; }
@@ -1848,6 +1895,14 @@
           if (reabrir) reabrir();
         });
       },
+      xmlFsist: async () => {
+        const ch = st.chave || '';
+        if (ch) { try { await navigator.clipboard.writeText(ch); toast('Chave copiada: cole no FSist, baixe o XML e volte para anexar.'); } catch (e) { toast('Chave: ' + ch); } }
+        else toast('Escaneie a nota ou digite a chave antes, para colar no FSist.');
+        window.open('https://www.fsist.com.br/', '_blank', 'noopener');
+      },
+      xmlArq: (b, m) => { const x = $('#nf-xml', m); if (x) { x.value = ''; x.click(); } },
+      xmlVer: () => { if (st.xml) verNotaXml(st.xml.nota, st.xml.texto, () => { if (reabrir) reabrir(); }); },
       bolSem: (b, m) => { st.semBoleto = !st.semBoleto; if (st.semBoleto) st.boleto = null; redesenhar(m); },
       nfArq: (b, m) => { const x = $('#nf-arq', m); if (x) x.click(); },
       nfSem: (b, m) => { st.semNota = !st.semNota; redesenhar(m); },
@@ -1855,6 +1910,25 @@
       nfInput: (el, m) => {
         if (el.id === 'nf-num') { clearTimeout(st._t); st._t = setTimeout(() => { const tinha = !!st.sug; definir(el.value, m); const d = $('#nf-info', m); if (d) d.innerHTML = nfInfoHtml(st); if (tinha) redesenhar(m); }, 500); return true; }
         if ((el.id === 'nf-cam' || el.id === 'nf-arq') && el.files && el.files[0]) { foto(el.files[0], m); return true; }
+        if (el.id === 'nf-xml' && el.files && el.files[0]) {
+          const f = el.files[0]; const fr = new FileReader();
+          fr.onload = () => {
+            let n; try { n = lerXmlNfe(String(fr.result)); } catch (e) { toast(e.message); return; }
+            const lojaCnpj = String((S.lojaPorNome && S.lojaPorNome(p.loja || S.minhaLoja()) || {}).cnpj || '').replace(/\D/g, '');
+            const avisos = [];
+            if (st.chave && n.chave && st.chave !== n.chave) avisos.push('a chave deste XML é de outra nota (a escaneada é ' + (st.numero || '?') + ')');
+            if (lojaCnpj && n.destCnpj && lojaCnpj !== n.destCnpj) avisos.push('o destinatário é o CNPJ ' + fmtCnpj(n.destCnpj) + ', não ' + (p.loja || 'esta loja'));
+            const aplicar = () => {
+              st.xml = { texto: String(fr.result), nota: n, nome: f.name }; st.nfItens = null; st.semNota = false;
+              definir(n.chave || n.numero, m); toast('XML lido: NF ' + n.numero + ' · ' + plural(n.itens.length, 'produto', 'produtos') + '.');
+              const mm = $('.modal-fundo'); if (mm) redesenhar(mm);
+              setTimeout(() => { if (modalAcoes.nfLer) modalAcoes.nfLer(); }, 50); // já abre os produtos para ligar ao estoque
+            };
+            st.xmlAviso = avisos.length ? 'Atenção: ' + avisos.join(' e ') + '. Confira se é a nota desta entrega.' : '';
+            aplicar();
+          };
+          fr.readAsText(f); return true;
+        }
         return false;
       }
     };
@@ -1873,9 +1947,13 @@
     if (st.semNota) { q.nf = { semNota: true, em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' }; return; }
     const anexo = st.foto ? S.salvarAnexo(q.id, 'NF ' + (st.numero || '') + ' ' + st.foto.nome, st.foto.tipo, st.foto.dados) : (q.nf && q.nf.anexo) || null;
     const i = st.info || {};
-    q.nf = { numero: st.numero || '', chave: st.chave || '', cnpj: i.cnpj || '', serie: i.serie || '', emissao: i.emissao || '', anexo, em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' };
+    let xml = (q.nf && q.nf.xml) || null;
+    if (st.xml) { if (xml) S.excluirAnexo(xml); xml = S.salvarAnexo(q.id, 'NFe ' + (st.xml.nota.chave || st.numero) + '.xml', 'application/xml', 'data:application/xml;base64,' + btoa(unescape(encodeURIComponent(st.xml.texto)))); }
+    const xn = st.xml ? st.xml.nota : null;
+    q.nf = { numero: st.numero || (xn && xn.numero) || '', chave: st.chave || (xn && xn.chave) || '', cnpj: i.cnpj || (xn && xn.cnpj) || '', serie: i.serie || (xn && xn.serie) || '', emissao: i.emissao || (xn && xn.emissao) || '', anexo, xml,
+      valor: xn ? xn.valor : ((q.nf && q.nf.valor) || 0), dups: xn ? xn.dups : ((q.nf && q.nf.dups) || []), fornecedorNome: xn ? xn.fornecedor : ((q.nf && q.nf.fornecedorNome) || ''), em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' };
   }
-  const nfFaltando = (st) => !st.semNota && !st.foto && !st.numero;
+  const nfFaltando = (st) => !st.semNota && !st.foto && !st.numero && !st.xml;
   const boletoFaltando = (st) => !st.semBoleto && !st.boleto;
   const MSG_BOLETO = 'Escaneie o boleto junto com a nota. Se foi pago na hora (Pix, dinheiro), toque em "Sem boleto".';
   // conferência item a item da entrega do fornecedor (✓ chegou, ✗ não chegou, tocar no nome = quanto chegou)
@@ -3083,6 +3161,7 @@
       (nf.chave ? '<span class="dica" style="margin:0;word-break:break-all">Chave ' + esc(nf.chave.replace(/(\d{4})(?=\d)/g, '$1 ')) + '</span>' : '') +
       '<span class="dica" style="margin:0">Anexada por ' + esc(nf.por || '—') + (nf.em ? ' em ' + S.fmtData(new Date(nf.em), true) : '') + '</span>' +
       (nf.anexo ? espelhoMini(nf.anexo, 'nfAbrir') : '') +
+      (nf.xml ? '<button class="btn sec2 peq" data-a="nfXml">📄 Ver a nota pelo XML' + (nf.valor ? ' · ' + valorPedTxt({ valor: nf.valor }) : '') + '</button>' : '') +
       '<div class="grid2">' + (nf.anexo ? '<button class="btn sec2 peq" data-a="nfAbrir">' + I.pdf + 'Ver a nota</button>' : '<span></span>') + '<button class="btn sec2 peq" data-a="nfAnexar">Trocar</button></div></div>';
     if (!nf.numero || !(p.itens || []).length) return h;
     ui.nfConc = ui.nfConc || {};
@@ -3197,6 +3276,7 @@
     return { html, semNav: true, acoes: {
       abrir: (b) => abrirAnexo(p.anexos[Number(b.dataset.i)]),
       nfAbrir: () => { if (p.nf && p.nf.anexo) verEspelho(p.nf.anexo, 'NF nº ' + (p.nf.numero || '')); },
+      nfXml: async () => { try { const u = await S.lerAnexo(p.nf.xml); const t = decodeURIComponent(escape(atob(String(u).split(',')[1] || ''))); verNotaXml(lerXmlNfe(t), t); } catch (e) { toast('Não foi possível abrir o XML: ' + ((e && e.message) || e)); } },
       nfAnexar: () => anexarNfDepois(p),
       bolAnexar: () => anexarBoletoPedido(p),
       finReenviar: async () => { toast('Enviando ao financeiro…'); const ok = await enviarFinanceiro(p.id, 'enviar'); toast(ok ? 'Conta enviada ao financeiro.' : 'Não foi: ' + ((S.pedido(p.id).financeiro || {}).erro || 'tente mais tarde')); atualizar(); },
