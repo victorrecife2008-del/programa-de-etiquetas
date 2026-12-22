@@ -1521,8 +1521,17 @@ const Store = (() => {
     return { fator: 0, certeza: '' };
   }
   const convLembrada = (cnpj, it) => { const c = (mem.config && mem.config.nfConv) || {}; return c[String(cnpj || '') + '|' + (it.itemId || '') + '|' + unNorm(it.un)] || null; };
+  // NCM de cada item do estoque: o que já veio ligado em notas conferidas e o NCM cadastrado no produto de mesmo nome
+  function ncmsDoEstoque(loja) {
+    const doc = estoqueRel(loja) || { itens: [] }, tem = new Set(doc.itens.map((i) => i.id)), por = {};
+    const add = (ncm, id, peso) => { ncm = String(ncm || '').replace(/\D/g, ''); if (ncm.length !== 8 || !tem.has(id)) return; por[ncm] = por[ncm] || {}; por[ncm][id] = (por[ncm][id] || 0) + peso; };
+    Object.entries((mem.config && mem.config.nfNcm) || {}).forEach(([ncm, m]) => Object.entries(m || {}).forEach(([id, n]) => add(ncm, id, 2 * n)));
+    mem.produtos.forEach((p) => { const f = p.fiscal || {}; if (f.ncm) add(f.ncm, idItemEst(p.nome), 1); });
+    return por;
+  }
   function ligarItensNf(loja, cnpj, itens) {
     const doc = estoqueRel(loja) || { itens: [], vinculos: {} }, tem = new Set(doc.itens.map((i) => i.id)), vinc = doc.vinculos || {};
+    const ncmIdx = ncmsDoEstoque(loja);
     const lem = (mem.config && mem.config.nfVinc) || {}, chave = (it) => [String(cnpj || '') + '|c:' + norm(it.codigo || ''), String(cnpj || '') + '|' + norm(it.desc || '')];
     return itens.map((it) => {
       let itemId = '', certeza = '';
@@ -1531,8 +1540,10 @@ const Store = (() => {
       if (!certeza) { const k = norm(it.desc || ''), c = [vinc[k], idItemEst(it.desc || '')].find((x) => x && tem.has(x)); if (c) { itemId = c; certeza = 'nome'; } }
       if (!certeza) {
         const A = palavrasNf(it.desc); let best = '', sc = 0;
-        doc.itens.forEach((i) => { const B = palavrasNf(i.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); const v = n / Math.max(1, Math.min(A.size, B.size)); if (v > sc) { sc = v; best = i.id; } });
+        const mesmoNcm = (ncmIdx[String(it.ncm || '').replace(/\D/g, '')]) || {};
+        doc.itens.forEach((i) => { const B = palavrasNf(i.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); const v = n / Math.max(1, Math.min(A.size, B.size)) + (mesmoNcm[i.id] ? 0.3 : 0); if (v > sc) { sc = v; best = i.id; } });
         if (sc >= 0.5) { itemId = best; certeza = 'parecido'; }
+        else { const ids = Object.keys(mesmoNcm); if (ids.length === 1) { itemId = ids[0]; certeza = 'ncm'; } } // só um item do estoque com esse NCM: sugere
       }
       return Object.assign({}, it, { itemId, certeza });
     });
@@ -1543,7 +1554,10 @@ const Store = (() => {
     mem.config.nfVinc = lem;
     const conv = Object.assign({}, (mem.config && mem.config.nfConv) || {});
     itens.forEach((it) => { if (it.ignorar || !it.itemId || !(Number(it.fator) > 0)) return; conv[String(cnpj || '') + '|' + it.itemId + '|' + unNorm(it.un)] = Number(it.fator); });
-    mem.config.nfConv = conv; salvarConfig();
+    mem.config.nfConv = conv;
+    const nn = Object.assign({}, (mem.config && mem.config.nfNcm) || {});
+    itens.forEach((it) => { const n = String(it.ncm || '').replace(/\D/g, ''); if (it.ignorar || !it.itemId || n.length !== 8) return; nn[n] = Object.assign({}, nn[n] || {}); nn[n][it.itemId] = (nn[n][it.itemId] || 0) + 1; });
+    mem.config.nfNcm = nn; salvarConfig();
   }
   // itens da NF que já entraram pela planilha da Saipos (exatos)
   async function itensNfSaipos(loja, numero, dia) {
@@ -2016,7 +2030,7 @@ const Store = (() => {
   return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, unNorm, fatorUn, convLembrada, financeiroLigado, financeiroDesde, financeiroVale, ligarFinanceiro, movimentarVarios, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, unNorm, fatorUn, convLembrada, ncmsDoEstoque, financeiroLigado, financeiroDesde, financeiroVale, ligarFinanceiro, movimentarVarios, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,

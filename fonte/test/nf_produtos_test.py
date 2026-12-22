@@ -105,6 +105,8 @@ async def main():
         # lembra: na próxima nota do mesmo fornecedor já vem ligado
         lig = await pg.evaluate("""(L) => Store.ligarItensNf(L, 'Frios Leitura', [{ desc: 'BACON CUBOS DEF.', codigo: '3040' }, { desc: 'GUARDANAPO FOLHA DUPLA PACOTE C/50', codigo: '4050' }]).map((x) => [x.certeza, x.itemId])""", L)
         check(lig[0][0] == 'lembrado' and lig[0][1] and lig[1][0] == 'lembrado' and lig[1][1] == '', f'lembra as escolhas por fornecedor: {lig}')
+        ln = await pg.evaluate("""(L) => Store.ligarItensNf(L, 'Outro Fornecedor', [{ desc: 'QUEIJO PRATO XYZ', ncm: '04069000' }]).map((x) => [x.certeza, x.itemId])""", L)
+        check(ln[0][0] == 'ncm' and ln[0][1] == 'mussarela-fatiada', f'produto desconhecido de outro fornecedor: sugere pelo NCM ({ln})')
         t = await pg.inner_text('main')
         check('Entrada no estoque' in t and 'BACON EM CUBOS' in t, 'pedido mostra a entrada feita pela nota')
         check(not erros, f'sem erros: {erros}')

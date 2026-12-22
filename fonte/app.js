@@ -1474,10 +1474,13 @@
         const fim = ini && daPag.find((l) => l.bbox && l.bbox.y0 > ini.bbox.y1 && /dados adiciona|issqn|fim dos produtos/i.test(S.norm(l.text).replace(/0/g, 'o')));
         if (ini && ini.bbox) {
           const top = Math.max(0, ini.bbox.y1 - dy), alt = Math.max(40, (fim && fim.bbox ? fim.bbox.y0 - dy : c.height) - top);
-          const cr = document.createElement('canvas'); cr.width = c.width; cr.height = alt; cr.getContext('2d').drawImage(c, 0, top, c.width, alt, 0, 0, c.width, alt);
-          await w.setParameters({ tessedit_pageseg_mode: '11' });
+          // letra da tabela é miúda: amplia a área para a letra ficar com uns 30 pixels de altura
+          const hs = daPag.flatMap((l) => l.words).filter((x) => x.bbox).map((x) => x.bbox.y1 - x.bbox.y0).sort((a, b) => a - b), hMed = hs[hs.length >> 1] || 12;
+          const K = Math.max(1, Math.min(3, 30 / hMed));
+          const cr = document.createElement('canvas'); cr.width = Math.round(c.width * K); cr.height = Math.round(alt * K); const cx2 = cr.getContext('2d'); cx2.imageSmoothingEnabled = true; cx2.imageSmoothingQuality = 'high'; cx2.drawImage(c, 0, top, c.width, alt, 0, 0, cr.width, cr.height);
+          await w.setParameters({ tessedit_pageseg_mode: '6' });
           const r2 = (await w.recognize(cr)).data; await w.setParameters({ tessedit_pageseg_mode: '3' });
-          const ws = (r2.words || []).filter((x) => x.bbox).map((x) => ({ text: String(x.text || ''), conf: x.confidence, bbox: { x0: x.bbox.x0, y0: x.bbox.y0 + top + dy, x1: x.bbox.x1, y1: x.bbox.y1 + top + dy } }));
+          const ws = (r2.words || []).filter((x) => x.bbox).map((x) => ({ text: String(x.text || ''), conf: x.confidence, bbox: { x0: x.bbox.x0 / K, y0: x.bbox.y0 / K + top + dy, x1: x.bbox.x1 / K, y1: x.bbox.y1 / K + top + dy } }));
           if (ws.length) linhas.push({ text: '', conf: 0, extra: true, bbox: { x0: 0, y0: top + dy, x1: c.width, y1: top + alt + dy }, words: ws });
         }
       } catch (e) { /* segue com a 1ª leitura */ } } }
@@ -1509,7 +1512,7 @@
     return best;
   }
   // (para testes e conferência) peças da leitura da nota
-  setTimeout(() => { window.__leitorNota = { Scan, itensDaDanfe, chaveDoTexto, linhaDoTexto, codigosDaPagina, numeroDoTexto }; }, 0);
+  setTimeout(() => { window.__leitorNota = { Scan, itensDaDanfe, chaveDoTexto, linhaDoTexto, codigosDaPagina, numeroDoTexto, lerTextoDasPaginas }; }, 0);
   // número da nota escrito no papel ("Nº 1.485.152"), quando a chave não dá para ler
   function numeroDoTexto(linhas) {
     const cont = {};
@@ -1530,20 +1533,38 @@
       ws.push(n); }));
     if (!ws.length) return [];
     const altura = ws.map((w) => w.hh).sort((a, b) => a - b)[ws.length >> 1] || 10;
+    // números: lidos como estão e, quando a vírgula some na leitura ("118326", "32 145"), as formas prováveis
     const NUM = /^\d{1,3}(?:\.\d{3})*,\d{2,4}$|^\d+,\d{2,4}$/;
-    const nums = ws.filter((w) => NUM.test(w.text.replace(/[^\d.,]/g, '')) && /\d/.test(w.text)).map((w) => Object.assign(w, { v: numBr(w.text) }));
+    const nums = [];
+    const soDig = (t) => String(t).replace(/[Oo]/g, '0').replace(/[^\d.,]/g, '');
+    // número logo depois de CFOP, CÓD, CST, NCM, VOL… é código, não quantidade nem valor
+    const ROT = /^(CFOP|COD|CÓD|CST|NCM|VOL|CCLASSTRIB|CLASSTRIB|CEST|EAN)\b/i;
+    ws.sort((a, b) => a.cy - b.cy || a.cx - b.cx).forEach((w, i, arr) => { const ant = arr.slice(0, i).reverse().find((o) => Math.abs(o.cy - w.cy) < w.hh * 0.6 && o.bbox.x1 <= w.bbox.x0 + 2); w.codigo = !!(ant && ROT.test(ant.text.replace(/[^A-Za-zÓó]/g, '')) && w.bbox.x0 - ant.bbox.x1 < w.hh * 2.5); });
+    ws.forEach((w) => { const t = soDig(w.text); if (w.codigo || !/\d/.test(t) || t.replace(/\D/g, '').length > 9 || t.replace(/\D/g, '').length === 8) return;
+      if (NUM.test(t)) nums.push(Object.assign({}, w, { v: numBr(t), certo: true }));
+      else if (/^\d{3,7}$/.test(t)) { nums.push(Object.assign({}, w, { v: Number(t) / 100, certo: false })); nums.push(Object.assign({}, w, { v: Number(t) / 1000, certo: false })); } });
+    // "32 145": dois pedaços de número colados (a vírgula virou espaço)
+    const sd = ws.filter((w) => !w.codigo && /^\d{1,4}$/.test(soDig(w.text))).sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+    for (let i = 0; i + 1 < sd.length; i++) { const a = sd[i], b = sd[i + 1]; if (Math.abs(a.cy - b.cy) < a.hh * 0.6 && b.bbox.x0 - a.bbox.x1 < a.hh * 0.9 && b.bbox.x0 > a.bbox.x1 - 2 && /^\d{2,3}$/.test(soDig(b.text)))
+      nums.push({ text: soDig(a.text) + ',' + soDig(b.text), conf: Math.min(a.conf, b.conf), bbox: { x0: a.bbox.x0, y0: Math.min(a.bbox.y0, b.bbox.y0), x1: b.bbox.x1, y1: Math.max(a.bbox.y1, b.bbox.y1) }, cx: (a.bbox.x0 + b.bbox.x1) / 2, cy: (a.cy + b.cy) / 2, hh: a.hh, v: Number(soDig(a.text) + '.' + soDig(b.text)), certo: false }); }
     const itens = [], usados = new Set();
     // agrupa números da mesma faixa (mesma altura na página)
     nums.sort((a, b) => a.cy - b.cy);
     for (let i = 0; i < nums.length; i++) {
+      if (usados.has(nums[i])) continue;
       const faixa = nums.filter((n) => Math.abs(n.cy - nums[i].cy) < altura * 1.2 && !usados.has(n)).sort((a, b) => a.cx - b.cx);
-      let achou = null;
-      for (let a = 0; a < faixa.length && !achou; a++) for (let b = a + 1; b < faixa.length && !achou; b++) for (let c = b + 1; c < faixa.length && !achou; c++) {
-        const q = faixa[a].v, u = faixa[b].v, t = faixa[c].v; if (!(q > 0 && u > 0 && t > 0)) continue;
-        if (Math.abs(q * u - t) <= Math.max(0.05, t * 0.01)) achou = [faixa[a], faixa[b], faixa[c]];
+      let achou = null, melhorN = -1;
+      const sobrepoe = (x, y) => x.bbox.x0 < y.bbox.x1 && y.bbox.x0 < x.bbox.x1;
+      for (let a = 0; a < faixa.length; a++) for (let b = 0; b < faixa.length; b++) for (let c = 0; c < faixa.length; c++) {
+        const A = faixa[a], B = faixa[b], C = faixa[c];
+        if (!(A.cx < B.cx && B.cx < C.cx) || sobrepoe(A, B) || sobrepoe(B, C) || sobrepoe(A, C)) continue;
+        const q = A.v, u = B.v, t = C.v; if (!(q > 0 && u > 0 && t > 0)) continue;
+        if (Math.abs(q * u - t) > Math.max(0.05, t * 0.005)) continue;
+        const n = (A.certo ? 1 : 0) + (B.certo ? 1 : 0) + (C.certo ? 1 : 0) - (C.cx - A.cx) / 1e5;
+        if (n > melhorN) { melhorN = n; achou = [A, B, C]; }
       }
       if (!achou) continue;
-      achou.forEach((n) => usados.add(n));
+      faixa.forEach((n) => { if (achou.some((x) => sobrepoe(x, n) && Math.abs(x.cy - n.cy) < altura)) usados.add(n); });
       const [nq, nu, nt] = achou, y = nq.cy;
       // descrição: palavras com letras à esquerda da quantidade, na mesma faixa (ou logo acima)
       const perto = ws.filter((w) => w.cx < nq.bbox.x0 - altura * 0.5 && w.cy > y - altura * 1.6 && w.cy < y + altura * 0.9).sort((a, b) => (Math.abs(a.cy - b.cy) < altura * 0.6 ? a.cx - b.cx : a.cy - b.cy));
@@ -1552,6 +1573,7 @@
       const un = (abaixo.find((w) => UNS_TXT.test(w.text) && Math.abs(w.cx - nq.cx) < (nq.bbox.x1 - nq.bbox.x0) * 2.5) || abaixo.find((w) => UNS_TXT.test(w.text)) || { text: 'UN' }).text.replace('.', '').toUpperCase();
       const txtFaixa = abaixo.map((w) => w.text).join(' '), cod = (txtFaixa.match(/C[OÓ]D\.?\s*:?\s*(\d{2,})/i) || [])[1] || '', ncm = (txtFaixa.match(/\b(\d{8})\b/) || [])[1] || '';
       const conf = Math.min(...achou.map((n) => Number(n.conf) || 0), ...(perto.length ? perto.map((w) => Number(w.conf) || 0) : [100]));
+      if (!desc && achou.some((n) => !n.certo)) { achou.forEach((n) => usados.delete(n)); continue; } // sem nome e com número adivinhado: não confia
       itens.push({ codigo: cod, desc: desc || 'Produto sem nome lido', ncm, un, qtd: nq.v, vUnit: nu.v, vTot: nt.v, conf, porPosicao: true });
     }
     return itens;
@@ -1600,21 +1622,22 @@
     const palavras = (t) => new Set(S.norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !/^\d+$/.test(w)));
     return new Promise((fim) => {
       let k = 0, busca = '';
+      const ncmIdx = S.ncmsDoEstoque(loja);
       const lista = (it) => {
-        const A = palavras(it.desc), q = S.norm(busca);
-        const sc = est.map((e) => { const B = palavras(e.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); return { e, n }; });
+        const A = palavras(it.desc), q = S.norm(busca), mesmo = ncmIdx[String(it.ncm || '').replace(/\D/g, '')] || {};
+        const sc = est.map((e) => { const B = palavras(e.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); return { e, n: n + (mesmo[e.id] ? 2 : 0), ncm: !!mesmo[e.id] }; });
         const L = q ? sc.filter((x) => S.norm(x.e.nome).includes(q)) : sc.filter((x) => x.n > 0);
         return L.sort((a, b) => b.n - a.n || a.e.nome.localeCompare(b.e.nome, 'pt-BR')).slice(0, 12);
       };
       const corpo = () => {
         const it = itens[faltam[k]];
         return '<h3>Qual é este produto?</h3><p class="dica" style="margin:0">' + (k + 1) + ' de ' + faltam.length + ' · o app não soube ligar este produto da nota com o estoque.</p>' +
-          '<div class="card" style="padding:10px 12px;background:var(--bg2,#f6f1e7)"><b>' + esc(it.desc || '—') + '</b><br><span class="dica" style="margin:0">' + (it.qtd > 0 ? S.fmtNum(it.qtd) + ' ' + esc(String(it.un || '').toLowerCase()) : '') + (it.vUnit > 0 ? ' · R$ ' + it.vUnit.toFixed(2).replace('.', ',') + ' cada' : '') + (it.codigo ? ' · cód. ' + esc(it.codigo) : '') + '</span></div>' +
+          '<div class="card" style="padding:10px 12px;background:var(--bg2,#f6f1e7)"><b>' + esc(it.desc || '—') + '</b><br><span class="dica" style="margin:0">' + (it.qtd > 0 ? S.fmtNum(it.qtd) + ' ' + esc(String(it.un || '').toLowerCase()) : '') + (it.vUnit > 0 ? ' · R$ ' + it.vUnit.toFixed(2).replace('.', ',') + ' cada' : '') + (it.codigo ? ' · cód. ' + esc(it.codigo) : '') + (it.ncm ? ' · NCM ' + esc(it.ncm) : '') + '</span></div>' +
           '<input class="inp" id="pp-busca" placeholder="Procurar no estoque…" value="' + esc(busca) + '" autocomplete="off">' +
           '<div id="pp-lista" style="display:flex;flex-direction:column;gap:6px">' + listaHtml(it) + '</div>' +
           '<button class="btn sec2 peq" data-m="ppNao">Não entra no estoque</button><button class="btn sec2 peq" data-m="ppPular">Decido depois</button>';
       };
-      const listaHtml = (it) => { const L = lista(it); return L.length ? L.map((x) => '<button class="btn sec2" style="justify-content:flex-start;text-align:left" data-m="ppEsc" data-id="' + esc(x.e.id) + '">' + esc(x.e.nome) + ' <span class="dica" style="margin:0 0 0 auto">' + esc(String(x.e.unidade || '').toLowerCase()) + '</span></button>').join('') : '<p class="dica" style="margin:0">Digite parte do nome para procurar.</p>'; };
+      const listaHtml = (it) => { const L = lista(it); return L.length ? L.map((x) => '<button class="btn sec2" style="justify-content:flex-start;text-align:left" data-m="ppEsc" data-id="' + esc(x.e.id) + '">' + esc(x.e.nome) + (x.ncm ? ' <span style="font-size:11px;background:#E1ECF7;color:#1E4E80;border-radius:6px;padding:1px 6px">mesmo NCM</span>' : '') + ' <span class="dica" style="margin:0 0 0 auto">' + esc(String(x.e.unidade || '').toLowerCase()) + '</span></button>').join('') : '<p class="dica" style="margin:0">Digite parte do nome para procurar.</p>'; };
       let acabou = false; const terminar = () => { if (!acabou) { acabou = true; fim(itens); } };
       const prox = () => { k++; busca = ''; modalAcoes._aoFechar = null; if (k >= faltam.length) { fecharModal(); terminar(); } else abrir(); };
       const abrir = () => { modal(corpo(), {
@@ -1642,7 +1665,7 @@
     const itens = itens0.map((it) => { const x = Object.assign({ duvidas: [], conferido: false }, it); if (x.unEst !== undefined && x.fator > 0) { x.un = S.unNorm(x.un); x.fCerteza = 'digitado'; x.conferido = true; } else acharFator(x); return x; });
     const motivos = (it) => {
       if (it.ignorar) return []; const m = (it.duvidas || []).slice();
-      if (!it.itemId) m.push('escolha o produto do sistema'); else if (it.certeza === 'parecido') m.push('confira se é este produto');
+      if (!it.itemId) m.push('escolha o produto do sistema'); else if (it.certeza === 'parecido') m.push('confira se é este produto'); else if (it.certeza === 'ncm') m.push('sugerido pelo NCM: confira se é este produto');
       if (it.itemId && !(it.fator > 0)) m.push('diga quanto vale 1 ' + it.un + ' em ' + unEst(it));
       else if (it.itemId && it.fCerteza === 'parecido') m.push('confira a conversão');
       return m;
@@ -1698,7 +1721,7 @@
         const semConf = itens.filter((it) => !it.ignorar && !it.conferido);
         if (semConf.length) { toast('Falta conferir ' + plural(semConf.length, 'item', 'itens') + ': ' + semConf.map((it) => it.desc).slice(0, 2).join(', ') + (semConf.length > 2 ? '…' : '') + '. Toque em ✓ Conferi.'); return; }
         S.lembrarItensNf(cnpj, itens.filter((it) => it.fonte !== 'saipos'));
-        fecharModal(); fim(itens.map((it) => ({ desc: it.desc, codigo: it.codigo || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, fator: Number(it.fator) || 1, unEst: unEst(it), itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
+        fecharModal(); fim(itens.map((it) => ({ desc: it.desc, codigo: it.codigo || '', ncm: it.ncm || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, fator: Number(it.fator) || 1, unEst: unEst(it), itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
       }
     });
   }
