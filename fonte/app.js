@@ -1554,7 +1554,7 @@
     nums.sort((a, b) => a.cy - b.cy);
     for (let i = 0; i < nums.length; i++) {
       if (usados.has(nums[i])) continue;
-      const faixa = nums.filter((n) => Math.abs(n.cy - nums[i].cy) < altura * 1.2 && !usados.has(n)).sort((a, b) => a.cx - b.cx);
+      const faixa = nums.filter((n) => Math.abs(n.cy - nums[i].cy) < altura * 2 && !usados.has(n)).sort((a, b) => a.cx - b.cx);
       let achou = null, melhorN = -1;
       const sobrepoe = (x, y) => x.bbox.x0 < y.bbox.x1 && y.bbox.x0 < x.bbox.x1;
       for (let a = 0; a < faixa.length; a++) for (let b = 0; b < faixa.length; b++) for (let c = 0; c < faixa.length; c++) {
