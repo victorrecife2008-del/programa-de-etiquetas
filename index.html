@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '6fe0060e99'; window.__VERSAO_EM = '2026-12-22T11:54:04Z';
+window.__VERSAO = '8b95adbe30'; window.__VERSAO_EM = '2026-12-22T13:49:13Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -2705,6 +2705,145 @@ const Pdf = (() => {
   return { gerar };
 })();
 
+// Leitor de código de barras em JavaScript puro (funciona no iPhone, que não tem BarcodeDetector).
+// Lê Code 128 (chave de acesso da DANFE, 44 números) e ITF / intercalado 2 de 5 (boleto, 44 números).
+const Barras = (() => {
+  const C128 = '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'.split(' ').map((s) => s.split('').map(Number));
+
+  // distância entre larguras medidas e um padrão: usa as somas barra+espaço vizinhos ("medidas e"), que não mudam com a tinta espalhada
+  function dist(runs, i, pad, mod) {
+    let tot = 0; for (let k = 0; k < pad.length; k++) tot += runs[i + k];
+    const u = tot / mod; let e = 0, cru = 0;
+    for (let k = 0; k + 1 < pad.length; k++) e += Math.abs((runs[i + k] + runs[i + k + 1]) / u - (pad[k] + pad[k + 1]));
+    for (let k = 0; k < pad.length; k++) cru += Math.abs(runs[i + k] / u - pad[k]);
+    return e * 0.7 + cru * 0.3;
+  }
+  function melhor(runs, i) {
+    let b = -1, be = 9;
+    for (let s = 0; s < 106; s++) { const e = dist(runs, i, C128[s], 11); if (e < be) { be = e; b = s; } }
+    return be < 1.5 ? b : -1;
+  }
+  // runs: larguras alternadas começando por barra (índices pares = barras)
+  function code128(runs) {
+    const out = [];
+    for (let i = 0; i + 6 <= runs.length; i += 2) {
+      const st = melhor(runs, i); if (st < 103 || st > 105) continue;
+      if (i > 0 && runs[i - 1] < (runs[i] + runs[i + 1] + runs[i + 2] + runs[i + 3] + runs[i + 4] + runs[i + 5]) / 11 * 4) continue; // precisa de margem branca antes
+      let set = st === 105 ? 'C' : st === 104 ? 'B' : 'A', soma = st, pos = 1, j = i + 6, txt = '', ok = false; const vals = [];
+      while (j + 6 <= runs.length) {
+        if (j + 7 <= runs.length && dist(runs, j, C128[106], 13) < 1.7) { ok = true; break; }
+        const v = melhor(runs, j); if (v < 0) break;
+        vals.push(v); j += 6;
+      }
+      if (!ok || vals.length < 2) continue;
+      const chk = vals.pop(); vals.forEach((v) => { soma += v * pos++; });
+      if (soma % 103 !== chk) continue;
+      for (const v of vals) {
+        if (set === 'C') { if (v < 100) txt += String(v).padStart(2, '0'); else if (v === 100) set = 'B'; else if (v === 101) set = 'A'; }
+        else { if (v === 99) set = 'C'; else if (v === 100) set = 'B'; else if (v === 101) set = 'A'; else if (v < 96) txt += String.fromCharCode(set === 'B' ? v + 32 : (v < 64 ? v + 32 : v - 64)); }
+      }
+      if (txt) out.push(txt);
+    }
+    return out;
+  }
+  const ITF = ['00110', '10001', '01001', '11000', '00101', '10100', '01100', '00011', '10010', '01010'];
+  function itf(runs) {
+    const out = [];
+    for (let i = 0; i + 14 <= runs.length; i += 2) {
+      const n = (runs[i] + runs[i + 1] + runs[i + 2] + runs[i + 3]) / 4;
+      if (Math.max(runs[i], runs[i + 1], runs[i + 2], runs[i + 3]) > n * 1.7 || Math.min(runs[i], runs[i + 1], runs[i + 2], runs[i + 3]) < n * 0.45) continue;
+      if (i > 0 && runs[i - 1] < n * 6) continue; // margem branca
+      let j = i + 4, txt = '';
+      while (j + 10 <= runs.length) {
+        const g = runs.slice(j, j + 10), lim = (Math.min(...g) + Math.max(...g)) / 2;
+        if (Math.max(...g) < Math.min(...g) * 1.6) break;
+        let a = '', b = '';
+        for (let k = 0; k < 5; k++) { a += g[2 * k] > lim ? '1' : '0'; b += g[2 * k + 1] > lim ? '1' : '0'; }
+        const da = ITF.indexOf(a), db = ITF.indexOf(b); if (da < 0 || db < 0) break;
+        txt += da + '' + db; j += 10;
+      }
+      // fim: barra larga, espaço estreito, barra estreita
+      if (txt.length >= 6 && j + 3 <= runs.length && runs[j] > n * 1.6 && runs[j + 1] < n * 1.7 && runs[j + 2] < n * 1.7) out.push(txt);
+    }
+    return out;
+  }
+  // linha de cinza → larguras: corta no meio entre o claro e o escuro de perto (com fração de pixel, aguenta foto borrada)
+  function larguras(linha, desl) {
+    const n = linha.length, r = Math.max(10, n >> 6);
+    let mn = 255, mx = 0; for (let i = 0; i < n; i++) { if (linha[i] < mn) mn = linha[i]; if (linha[i] > mx) mx = linha[i]; }
+    if (mx - mn < 40) return null;
+    const lo = new Float32Array(n), hi = new Float32Array(n);
+    // mínimo e máximo de perto (janela deslizante simples em blocos)
+    for (let i = 0; i < n; i += 4) {
+      let a = 255, b = 0; const x1 = Math.max(0, i - r), x2 = Math.min(n, i + r + 1);
+      for (let k = x1; k < x2; k++) { const v = linha[k]; if (v < a) a = v; if (v > b) b = v; }
+      for (let k = i; k < Math.min(n, i + 4); k++) { lo[k] = a; hi[k] = b; }
+    }
+    const lim = new Float32Array(n);
+    for (let i = 0; i < n; i++) lim[i] = hi[i] - lo[i] < (mx - mn) * 0.3 ? (mn + mx) / 2 : lo[i] + (hi[i] - lo[i]) * (0.5 + (desl || 0));
+    const bordas = []; let preto = linha[0] < lim[0];
+    for (let i = 1; i < n; i++) {
+      const p = linha[i] < lim[i];
+      if (p !== preto) { const a = linha[i - 1] - lim[i - 1], b = linha[i] - lim[i]; bordas.push(i - 1 + (a === b ? 0.5 : a / (a - b))); preto = p; }
+    }
+    if (bordas.length < 3) return null;
+    const comecaPreto = linha[0] < lim[0];
+    const runs = []; for (let k = 1; k < bordas.length; k++) runs.push(bordas[k] - bordas[k - 1]);
+    // índice 0 deve ser barra: a 1ª borda é branco→preto se a linha começou clara
+    const r0 = comecaPreto ? runs.slice(1) : runs;
+    return r0;
+  }
+  // outra forma, melhor para foto borrada: bordas nos picos da derivada (aguenta barras finas que não ficam bem pretas)
+  function bordasDerivada(linha) {
+    const n = linha.length; let mn = 255, mx = 0; for (let i = 0; i < n; i++) { if (linha[i] < mn) mn = linha[i]; if (linha[i] > mx) mx = linha[i]; }
+    if (mx - mn < 40) return null;
+    const d = new Float32Array(n); for (let i = 1; i < n - 1; i++) d[i] = (linha[i + 1] - linha[i - 1]) / 2;
+    const T = (mx - mn) * 0.06, ed = [];
+    for (let i = 2; i < n - 2; i++) {
+      const a = Math.abs(d[i]); if (a < T || a < Math.abs(d[i - 1]) || a <= Math.abs(d[i + 1])) continue;
+      const y0 = Math.abs(d[i - 1]), y2 = Math.abs(d[i + 1]), den = y0 - 2 * a + y2, off = den ? 0.5 * (y0 - y2) / den : 0;
+      const e = { x: i + off, s: d[i] < 0 ? -1 : 1, a };
+      if (ed.length && ed[ed.length - 1].s === e.s) { if (e.a > ed[ed.length - 1].a) ed[ed.length - 1] = e; } else ed.push(e);
+    }
+    let k = ed.findIndex((e) => e.s < 0); if (k < 0) return null;
+    const runs = []; for (let j = k + 1; j < ed.length; j++) runs.push(ed[j].x - ed[j - 1].x);
+    return runs;
+  }
+  // lê uma imagem em cinza (w, h, Uint8 cinza); tenta deitado e em pé
+  function lerCinza(w, h, g, quer) {
+    const achados = new Map();
+    const anota = (t, tipo) => { const k = tipo + ':' + t; achados.set(k, (achados.get(k) || 0) + 1); };
+    const passa = (len, nLinhas, pega) => {
+      const buf = new Uint8Array(len);
+      for (let k = 1; k < nLinhas; k++) {
+        pega(k, buf);
+        for (const desl of [0, 'd', 0.12, -0.12]) {
+          const runs = desl === 'd' ? bordasDerivada(buf) : larguras(buf, desl); if (!runs || runs.length < 30) continue;
+          let a = []; if (!quer || quer.includes('code128')) { a = code128(runs); a.forEach((t) => anota(t, 'code128')); }
+          let b = []; if (!quer || quer.includes('itf')) { b = itf(runs); b.forEach((t) => anota(t, 'itf')); }
+          if (a.length || b.length) break;
+        }
+      }
+    };
+    const NL = 90;
+    passa(w, NL, (k, buf) => { const y = Math.floor(h * k / NL), o = y * w; for (let x = 0; x < w; x++) buf[x] = g[o + x]; });
+    passa(w, NL, (k, buf) => { const y = Math.floor(h * k / NL), o = y * w; for (let x = 0; x < w; x++) buf[x] = g[o + w - 1 - x]; }); // de cabeça para baixo
+    passa(h, NL, (k, buf) => { const x = Math.floor(w * k / NL); for (let y = 0; y < h; y++) buf[y] = g[y * w + x]; });
+    passa(h, NL, (k, buf) => { const x = Math.floor(w * k / NL); for (let y = 0; y < h; y++) buf[y] = g[(h - 1 - y) * w + x]; });
+    return [...achados.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ tipo: k.slice(0, k.indexOf(':')), texto: k.slice(k.indexOf(':') + 1), vezes: n }));
+  }
+  function cinzaDoCanvas(cv, maxLado) {
+    const k = Math.min(1, (maxLado || 3400) / Math.max(cv.width, cv.height)), w = Math.round(cv.width * k), h = Math.round(cv.height * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(cv, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+    return { w, h, g };
+  }
+  const lerCanvas = (cv, quer) => { const { w, h, g } = cinzaDoCanvas(cv); return lerCinza(w, h, g, quer); };
+  return { lerCinza, lerCanvas, code128, itf, larguras, bordasDerivada };
+})();
+if (typeof module !== 'undefined') module.exports = Barras;
+
 // Cópias automáticas no próprio aparelho: uma por dia, guarda as últimas 14.
 // Protegem contra erros (apagar algo sem querer). Não protegem contra perder o celular.
 const AutoBackup = (() => {
@@ -4718,10 +4857,10 @@ const BtPrinter = (() => {
         for (let r = 0; r < 8; r++) { if (r === c) continue; const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; } }
       return b.map((v, i) => v / A[i][i]);
     }
-    function endireitar(c, q) {
+    function endireitar(c, q, max) {
       const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       let W = Math.max(d(q[0], q[1]), d(q[3], q[2])), H = Math.max(d(q[0], q[3]), d(q[1], q[2]));
-      const k = Math.min(1, 1700 / Math.max(W, H)); W = Math.max(10, Math.round(W * k)); H = Math.max(10, Math.round(H * k));
+      const k = Math.min(1, (max || 1700) / Math.max(W, H)); W = Math.max(10, Math.round(W * k)); H = Math.max(10, Math.round(H * k));
       const m = homografia(W, H, q), sd = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, sw = c.width, sh = c.height;
       const o = document.createElement('canvas'); o.width = W; o.height = H; const ox = o.getContext('2d'), od = ox.createImageData(W, H), dd = od.data;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -4753,18 +4892,35 @@ const BtPrinter = (() => {
       }
       ox.putImageData(im, 0, 0); return o;
     }
+    function reduzir(c, max) { const k = Math.min(1, max / Math.max(c.width, c.height)); if (k >= 1) return c; const o = document.createElement('canvas'); o.width = Math.round(c.width * k); o.height = Math.round(c.height * k); o.getContext('2d').drawImage(c, 0, 0, o.width, o.height); return o; }
+    // nota de quão legível ficou: separação entre tinta e papel (Otsu) e quantidade de tinta razoável
+    function legibilidade(c) {
+      const t = reduzir(c, 600), d = t.getContext('2d').getImageData(0, 0, t.width, t.height).data, n = t.width * t.height, h = new Array(256).fill(0);
+      for (let i = 0; i < n; i++) h[(d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8]++;
+      let soma = 0, s2 = 0; for (let i = 0; i < 256; i++) { soma += i * h[i]; s2 += i * i * h[i]; }
+      const media = soma / n, varT = s2 / n - media * media; let sB = 0, wB = 0, best = 0, lim = 128;
+      for (let i = 0; i < 256; i++) { wB += h[i]; if (!wB) continue; const wF = n - wB; if (!wF) break; sB += i * h[i]; const mB = sB / wB, mF = (soma - sB) / wF, v = wB * wF * (mB - mF) ** 2 / (n * n); if (v > best) { best = v; lim = i; } }
+      let tinta = 0; for (let i = 0; i <= lim; i++) tinta += h[i]; tinta /= n;
+      return (varT > 0 ? best / varT : 0) - (tinta < 0.02 || tinta > 0.35 ? 0.3 : 0);
+    }
+    const MODOS = ['realce', 'pb', 'cor'];
+    function melhorModo(c) { let m = 'realce', nota = -9; MODOS.forEach((x) => { const v = legibilidade(filtrar(reduzir(c, 900), x)) + (x === 'realce' ? 0.03 : 0); if (v > nota) { nota = v; m = x; } }); return m; }
+    // página pronta: guarda a versão grande (para ler código de barras e texto) e mostra no formato escolhido
+    function pagina(alta, modo) { const base = reduzir(alta, 1700), m = modo === 'auto' ? melhorModo(base) : modo, c = filtrar(base, m); c._alta = alta; c._modo = m; return c; }
+    function trocarModo(c, m) { if (!c._alta) return c; const o = filtrar(reduzir(c._alta, 1700), m); o._alta = c._alta; o._modo = m; return o; }
     function girar(c) { const o = document.createElement('canvas'); o.width = c.height; o.height = c.width; const x = o.getContext('2d'); x.translate(o.width, 0); x.rotate(Math.PI / 2); x.drawImage(c, 0, 0); return o; }
     function pdf(paginas) { return new Blob([Pdf.gerar(paginas, paginas.map((c, i) => ({ img: i, wMm: 210, hMm: Math.round(210 * c.height / c.width) })), 0.75)], { type: 'application/pdf' }); }
-    return { carregar, paraCanvas, cantos, endireitar, filtrar, girar, pdf };
+    return { carregar, paraCanvas, cantos, endireitar, filtrar, girar, pdf, reduzir, pagina, trocarModo, melhorModo, MODOS };
   })();
+  const NOME_MODO = { realce: 'Realçado', pb: 'Preto e branco', cor: 'Cor original' };
   const blobParaDataUrl = (b) => new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); });
   // abre o scanner: devolve { nome, tipo: 'application/pdf', dados (data URL), paginas: [canvas] } ou null se cancelar
   function escanearDocumento(titulo, nomeArq) {
     return new Promise((fim) => {
-      const pags = []; let foto = null, q = null, modo = 'realce', fundo = null, pronto = false;
+      const pags = []; let foto = null, q = null, modo = 'auto', fundo = null, pronto = false;
       const sair = (r) => { if (pronto) return; pronto = true; fecharModal(); fim(r); };
       const pedirFoto = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment');
-        i.onchange = async () => { const f = i.files && i.files[0]; if (!f) return; try { toast('Procurando as bordas do documento…'); foto = Scan.paraCanvas(await Scan.carregar(f), 2000); q = Scan.cantos(foto); tela(); } catch (e) { toast(e.message); } };
+        i.onchange = async () => { const f = i.files && i.files[0]; if (!f) return; try { toast('Procurando as bordas do documento…'); foto = Scan.paraCanvas(await Scan.carregar(f), 4096); q = Scan.cantos(foto); tela(); } catch (e) { toast(e.message); } };
         i.click(); };
       const corpo = () => {
         if (!foto) return '<h3>' + esc(titulo) + '</h3>' +
@@ -4774,7 +4930,7 @@ const BtPrinter = (() => {
         return '<h3>Ajuste os cantos</h3><p class="dica" style="margin:0">Arraste as 4 bolinhas até os cantos do documento.</p>' +
           '<div id="sc-area" style="position:relative;touch-action:none;user-select:none;width:100%"><canvas id="sc-cv" style="width:100%;display:block;border-radius:8px"></canvas>' +
           [0, 1, 2, 3].map((k) => '<div class="sc-h" data-k="' + k + '" style="position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:rgba(14,95,61,.35);border:3px solid var(--green,#0E5F3D);touch-action:none"></div>').join('') + '</div>' +
-          '<div class="chips" role="group" aria-label="Cor">' + [['realce', 'Realçado'], ['pb', 'Preto e branco'], ['cor', 'Cor original']].map(([v, t]) => '<button class="chip" data-m="scModo" data-v="' + v + '" aria-pressed="' + (modo === v) + '">' + t + '</button>').join('') + '</div>' +
+          '<div class="chips" role="group" aria-label="Cor">' + [['auto', '✨ Automático'], ['realce', 'Realçado'], ['pb', 'Preto e branco'], ['cor', 'Cor original']].map(([v, t]) => '<button class="chip" data-m="scModo" data-v="' + v + '" aria-pressed="' + (modo === v) + '">' + t + '</button>').join('') + '</div>' +
           '<div class="grid2"><button class="btn sec2 peq" data-m="scGirar">Girar</button><button class="btn sec2 peq" data-m="scDeNovo">Tirar de novo</button></div>' +
           '<button class="btn" data-m="scOk">✓ Usar esta página</button>';
       };
@@ -4800,7 +4956,7 @@ const BtPrinter = (() => {
         scModo: (b) => { modo = b.dataset.v; fundo.querySelectorAll('[data-m=scModo]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); },
         scGirar: () => { const o = foto; foto = Scan.girar(o); q = q.map((p) => [o.height - p[1], p[0]]); q = [q[3], q[0], q[1], q[2]]; tela(); },
         scDeNovo: () => { foto = null; q = null; tela(); pedirFoto(); },
-        scOk: (b) => { b.disabled = true; b.textContent = 'Ajustando…'; setTimeout(() => { try { pags.push(Scan.filtrar(Scan.endireitar(foto, q), modo)); } catch (e) { toast('Não consegui ajustar: ' + e.message); } foto = null; q = null; tela(); }, 30); },
+        scOk: (b) => { b.disabled = true; b.textContent = 'Ajustando…'; setTimeout(() => { try { const pg = Scan.pagina(Scan.endireitar(foto, q, 3400), modo); pags.push(pg); if (modo === 'auto') toast('Formato escolhido: ' + NOME_MODO[pg._modo] + '.'); } catch (e) { toast('Não consegui ajustar: ' + e.message); } foto = null; q = null; tela(); }, 30); },
         scPdf: async (b) => { b.disabled = true; b.textContent = 'Gerando o PDF…'; const blob = Scan.pdf(pags); if (blob.size > 5 * 1024 * 1024) { toast('O PDF ficou com mais de 5 MB. Use menos páginas.'); b.disabled = false; b.textContent = 'Pronto: salvar em PDF'; return; } sair({ nome: (nomeArq || 'documento') + '.pdf', tipo: 'application/pdf', dados: await blobParaDataUrl(blob), paginas: pags.slice() }); }
       };
       tela(); pedirFoto();
@@ -4865,17 +5021,45 @@ const BtPrinter = (() => {
     if (fator) { const base = fator >= 1000 && new Date() >= new Date(2025, 1, 22) && fator < 5000 ? new Date(2025, 1, 22) : new Date(1997, 9, 7); const dt = new Date(base); dt.setDate(dt.getDate() + (base.getFullYear() === 2025 ? fator - 1000 : fator)); venc = S.diaKey(dt); }
     return { codigo: cod, linha, valor, vencimento: venc, banco: cod.slice(0, 3) };
   }
+  // dígito verificador do código de barras do boleto (posição 5, módulo 11); contas de consumo (8…) usam módulo 10/11 no 4º
+  function boletoValido(cod) {
+    cod = String(cod || ''); if (!/^\d{44}$/.test(cod)) return false;
+    if (cod[0] === '8') { const b = cod.slice(0, 3) + cod.slice(4), ref = cod[2]; if (ref === '6' || ref === '7') { let t = 0, p = 2; for (let i = b.length - 1; i >= 0; i--) { let n = Number(b[i]) * p; if (n > 9) n = Math.floor(n / 10) + (n % 10); t += n; p = p === 2 ? 1 : 2; } return (10 - (t % 10)) % 10 === Number(cod[3]); } let t = 0, p = 2; for (let i = b.length - 1; i >= 0; i--) { t += Number(b[i]) * p; p = p === 9 ? 2 : p + 1; } const r = t % 11; return (r === 0 || r === 1 ? 0 : 11 - r) === Number(cod[3]); }
+    const b = cod.slice(0, 4) + cod.slice(5); let t = 0, p = 2; for (let i = b.length - 1; i >= 0; i--) { t += Number(b[i]) * p; p = p === 9 ? 2 : p + 1; }
+    const r = 11 - (t % 11); return (r === 0 || r === 10 || r === 11 ? 1 : r) === Number(cod[4]);
+  }
+  // códigos de barras de uma página escaneada: leitor do aparelho (se tiver) e o leitor do próprio app (funciona no iPhone)
+  async function codigosDaPagina(cv, quer) {
+    const img = (cv && cv._alta) || cv, out = [];
+    if (window.__barrasFake) return window.__barrasFake(quer);
+    if ('BarcodeDetector' in window) {
+      try { let det; try { const sup = await BarcodeDetector.getSupportedFormats(); det = new BarcodeDetector({ formats: ['code_128', 'itf', 'qr_code'].filter((f) => sup.includes(f)) }); } catch (e) { det = new BarcodeDetector(); }
+        for (const c of await det.detect(img)) out.push(String(c.rawValue || '').replace(/\s/g, '')); } catch (e) { /* segue com o leitor do app */ }
+    }
+    if (typeof Barras !== 'undefined') { await new Promise((r) => setTimeout(r, 0)); try { Barras.lerCanvas(img, quer).forEach((x) => out.push(x.texto)); } catch (e) { /* ok */ } }
+    return out;
+  }
   async function lerCodigoBoletoDaImagem(canvas) {
-    if (!('BarcodeDetector' in window)) return '';
-    try { let det; try { const sup = await BarcodeDetector.getSupportedFormats(); det = new BarcodeDetector({ formats: ['itf', 'code_128'].filter((f) => sup.includes(f)) }); } catch (e) { det = new BarcodeDetector(); }
-      for (const c of await det.detect(canvas)) { const m = String(c.rawValue || '').replace(/\D/g, ''); if (m.length === 44) return m; } } catch (e) { /* digita */ }
+    for (const t of await codigosDaPagina(canvas, ['itf', 'code128'])) { const m = String(t).replace(/\D/g, ''); if (m.length === 44 && boletoValido(m)) return m; }
+    return '';
+  }
+  // linha digitável lida do texto da foto (47 números do boleto ou 48 das contas de consumo), conferindo os dígitos
+  function linhaDoTexto(linhas) {
+    const ts = linhas.map((l) => String(l.text || '').replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/\D/g, ''));
+    const cands = []; ts.forEach((t, i) => { cands.push(t); if (i + 1 < ts.length) cands.push(t + ts[i + 1]); });
+    for (const t of cands) for (const n of [47, 48]) for (let k = 0; k + n <= t.length; k++) {
+      const pedaco = t.slice(k, k + n), b = lerBoleto(pedaco); if (!b || !boletoValido(b.codigo)) continue;
+      if (n === 47) { const mod10 = (x) => { let s = 0, p = 2; for (let i = x.length - 1; i >= 0; i--) { let v = Number(x[i]) * p; if (v > 9) v = Math.floor(v / 10) + (v % 10); s += v; p = p === 2 ? 1 : 2; } return (10 - (s % 10)) % 10; };
+        if (mod10(pedaco.slice(0, 9)) !== Number(pedaco[9]) || mod10(pedaco.slice(10, 20)) !== Number(pedaco[20]) || mod10(pedaco.slice(21, 31)) !== Number(pedaco[31])) continue; }
+      return pedaco;
+    }
     return '';
   }
   const fmtLinha = (l) => String(l || '').replace(/^(\d{5})(\d{5})(\d{5})(\d{6})(\d{5})(\d{6})(\d)(\d{14})$/, '$1.$2 $3.$4 $5.$6 $7 $8');
   // ===== Leitura dos produtos da DANFE escaneada (texto da foto) =====
   const carregarScript = (src) => new Promise((ok, erro) => { if (document.querySelector('script[src="' + src + '"]')) return ok(); const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = () => erro(new Error('Sem internet para carregar o leitor de texto.')); document.head.appendChild(t); });
-  async function lerTextoDasPaginas(paginas, aviso) {
-    if (window.__ocrFake) return window.__ocrFake;
+  async function lerTextoDasPaginas(paginas, aviso, modo) {
+    if (window.__ocrFake) return typeof window.__ocrFake === 'function' ? window.__ocrFake(modo) : window.__ocrFake;
     await carregarScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
     const w = await Tesseract.createWorker('por', 1, { logger: (m) => { if (aviso && m.status === 'recognizing text') aviso(Math.round((m.progress || 0) * 100)); } });
     const linhas = [];
@@ -4884,6 +5068,29 @@ const BtPrinter = (() => {
     return linhas;
   }
   const numBr = (t) => { let x = String(t || '').replace(/[Oo]/g, '0').replace(/[^\d.,]/g, ''); if (!x) return NaN; if (x.includes(',')) x = x.replace(/\./g, '').replace(',', '.'); else if ((x.match(/\./g) || []).length > 1) x = x.replace(/\./g, ''); return Number(x); };
+  // chave de acesso escrita na DANFE (44 números em grupos de 4), conferindo o dígito
+  function chaveDoTexto(linhas) {
+    const ts = linhas.map((l) => String(l.text || '').replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/\D/g, ''));
+    const cands = []; ts.forEach((t, i) => { if (t.length >= 20) { cands.push(t); if (i + 1 < ts.length) cands.push(t + ts[i + 1]); } });
+    for (const t of cands) for (let k = 0; k + 44 <= t.length; k++) { const c = t.slice(k, k + 44), i = S.lerChaveNfe(c); if (i && i.valida) return c; }
+    return '';
+  }
+  // lê o texto da nota tentando os formatos (realçado, preto e branco, cor) e fica com o que leu melhor
+  async function lerNotaMelhor(paginas, aviso, soChave) {
+    const prim = (paginas[0] && paginas[0]._modo) || 'realce', ordem = [prim].concat(Scan.MODOS.filter((m) => m !== prim));
+    const temAlta = paginas.some((c) => c._alta); let best = null;
+    for (let k = 0; k < ordem.length; k++) {
+      const m = ordem[k];
+      if (k) { if (!temAlta && !window.__ocrFake) break; const t = $('.toast'); if (t) t.textContent = 'Lendo de novo em ' + NOME_MODO[m] + '…'; }
+      const pgs = paginas.map((c) => c._alta ? Scan.filtrar(Scan.reduzir(c._alta, 2400), m) : c);
+      const linhas = await lerTextoDasPaginas(pgs, aviso, m);
+      const itens = itensDaDanfe(linhas), confs = linhas.map((l) => Number(l.conf) || 0), conf = confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : 0, chave = chaveDoTexto(linhas);
+      const nota = (soChave ? 0 : itens.length * 10 - itens.reduce((a, it) => a + it.duvidas.length, 0) * 2) + conf / 10 + (chave ? 15 : 0);
+      if (!best || nota > best.nota) best = { linhas, itens, conf, chave, modo: m, nota };
+      if ((soChave ? chave : itens.length && !itens.some((it) => it.duvidas.length)) && conf >= 70) break;
+    }
+    return best;
+  }
   // tira os itens da tabela "Dados dos produtos" da DANFE
   function itensDaDanfe(linhas) {
     const RX = /^\s*(\S+)\s+(.+?)\s+(\d{8})\s+(?:[0-9OoA-Z]{2,4}\s+)?([1-7]\d{3})\s+([A-Za-zÇç]{1,6}\.?)\s+([\d.,Oo]+)\s+([\d.,Oo]+)\s+([\d.,Oo]+)/;
@@ -4908,6 +5115,40 @@ const BtPrinter = (() => {
       else if (it.vTot > 0 && Math.abs(it.qtd * it.vUnit - it.vTot) > Math.max(0.05, it.vTot * 0.02)) duv.push('a conta quantidade × valor não fecha');
       if ((it.conf || 100) < 75) duv.push('texto pouco legível');
       return Object.assign(it, { duvidas: duv, fonte: 'foto' });
+    });
+  }
+  // produto da nota que o app não sabe qual é: pergunta um por um para quem está lançando
+  function perguntarProdutos(itens, loja) {
+    const est = (S.estoqueRel(loja) || { itens: [] }).itens, faltam = itens.map((it, i) => i).filter((i) => !itens[i].itemId && !itens[i].ignorar && itens[i].fonte !== 'saipos');
+    if (!faltam.length || !est.length) return Promise.resolve(itens);
+    const palavras = (t) => new Set(S.norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !/^\d+$/.test(w)));
+    return new Promise((fim) => {
+      let k = 0, busca = '';
+      const lista = (it) => {
+        const A = palavras(it.desc), q = S.norm(busca);
+        const sc = est.map((e) => { const B = palavras(e.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); return { e, n }; });
+        const L = q ? sc.filter((x) => S.norm(x.e.nome).includes(q)) : sc.filter((x) => x.n > 0);
+        return L.sort((a, b) => b.n - a.n || a.e.nome.localeCompare(b.e.nome, 'pt-BR')).slice(0, 12);
+      };
+      const corpo = () => {
+        const it = itens[faltam[k]];
+        return '<h3>Qual é este produto?</h3><p class="dica" style="margin:0">' + (k + 1) + ' de ' + faltam.length + ' · o app não soube ligar este produto da nota com o estoque.</p>' +
+          '<div class="card" style="padding:10px 12px;background:var(--bg2,#f6f1e7)"><b>' + esc(it.desc || '—') + '</b><br><span class="dica" style="margin:0">' + (it.qtd > 0 ? S.fmtNum(it.qtd) + ' ' + esc(String(it.un || '').toLowerCase()) : '') + (it.vUnit > 0 ? ' · R$ ' + it.vUnit.toFixed(2).replace('.', ',') + ' cada' : '') + (it.codigo ? ' · cód. ' + esc(it.codigo) : '') + '</span></div>' +
+          '<input class="inp" id="pp-busca" placeholder="Procurar no estoque…" value="' + esc(busca) + '" autocomplete="off">' +
+          '<div id="pp-lista" style="display:flex;flex-direction:column;gap:6px">' + listaHtml(it) + '</div>' +
+          '<button class="btn sec2 peq" data-m="ppNao">Não entra no estoque</button><button class="btn sec2 peq" data-m="ppPular">Decido depois</button>';
+      };
+      const listaHtml = (it) => { const L = lista(it); return L.length ? L.map((x) => '<button class="btn sec2" style="justify-content:flex-start;text-align:left" data-m="ppEsc" data-id="' + esc(x.e.id) + '">' + esc(x.e.nome) + ' <span class="dica" style="margin:0 0 0 auto">' + esc(String(x.e.unidade || '').toLowerCase()) + '</span></button>').join('') : '<p class="dica" style="margin:0">Digite parte do nome para procurar.</p>'; };
+      let acabou = false; const terminar = () => { if (!acabou) { acabou = true; fim(itens); } };
+      const prox = () => { k++; busca = ''; modalAcoes._aoFechar = null; if (k >= faltam.length) { fecharModal(); terminar(); } else abrir(); };
+      const abrir = () => { modal(corpo(), {
+        ppEsc: (b) => { Object.assign(itens[faltam[k]], { itemId: b.dataset.id, certeza: 'escolhido', ignorar: false }); prox(); },
+        ppNao: () => { Object.assign(itens[faltam[k]], { itemId: '', ignorar: true }); prox(); },
+        ppPular: () => prox(),
+        input: (el, m) => { if (el.id !== 'pp-busca') return; busca = el.value; const d = m.querySelector('#pp-lista'); if (d) d.innerHTML = listaHtml(itens[faltam[k]]); },
+        _aoFechar: terminar
+      }); };
+      abrir();
     });
   }
   // tela para conferir os produtos lidos da nota e acertar o que ficou em dúvida
@@ -4987,19 +5228,13 @@ const BtPrinter = (() => {
   }
   // ===== Nota fiscal na conferência da entrega: foto da DANFE (lê a chave pelo código de barras) e/ou número; concilia com a Saipos =====
   async function lerChaveDaFoto(dataUrl) {
-    if (!('BarcodeDetector' in window)) return '';
     try {
-      let det; try { const sup = await BarcodeDetector.getSupportedFormats(); det = new BarcodeDetector({ formats: ['code_128', 'qr_code', 'itf', 'code_39'].filter((f) => sup.includes(f)) }); } catch (e) { det = new BarcodeDetector(); }
-      const bmp = await createImageBitmap(await (await fetch(dataUrl)).blob());
-      const r = await det.detect(bmp);
-      for (const c of r) { const m = String(c.rawValue || '').replace(/\s/g, '').match(/\d{44}/); if (m) return m[0]; }
-    } catch (e) { /* sem leitor: digita */ }
-    return '';
+      const im = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = dataUrl; });
+      return await lerChaveDoCanvas(Scan.paraCanvas(im, 4096));
+    } catch (e) { return ''; }
   }
   async function lerChaveDoCanvas(cv) {
-    if (!('BarcodeDetector' in window)) return '';
-    try { let det; try { const sup = await BarcodeDetector.getSupportedFormats(); det = new BarcodeDetector({ formats: ['code_128', 'qr_code', 'itf'].filter((f) => sup.includes(f)) }); } catch (e) { det = new BarcodeDetector(); }
-      for (const c of await det.detect(cv)) { const m = String(c.rawValue || '').replace(/\s/g, '').match(/\d{44}/); if (m && S.lerChaveNfe(m[0]) && S.lerChaveNfe(m[0]).valida) return m[0]; } } catch (e) { /* digita */ }
+    for (const t of await codigosDaPagina(cv, ['code128', 'itf'])) { const m = String(t).replace(/\D/g, '').match(/\d{44}/); if (m) { const i = S.lerChaveNfe(m[0]); if (i && i.valida) return m[0]; } }
     return '';
   }
   const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null, boleto: null, semBoleto: false, mini: null, paginas: null, nfItens: null });
@@ -5024,9 +5259,29 @@ const BtPrinter = (() => {
   }
   // ações do bloco da nota dentro de um modal (st = estado; redesenhar(m) = desenha o modal de novo; p = pedido)
   // escaneia um boleto e lê o código de barras (valor e vencimento)
+  // troca o formato (realçado / P&B / cor) das páginas e refaz o PDF
+  async function refazerNoModo(paginas, modo) {
+    const pgs = paginas.map((c) => Scan.trocarModo(c, modo));
+    return { paginas: pgs, dados: await blobParaDataUrl(Scan.pdf(pgs)) };
+  }
   async function escanearBoleto(nome) {
     const r = await escanearDocumento('Escanear o boleto', nome || 'boleto'); if (!r) return null;
-    const cod = r.paginas[0] ? await lerCodigoBoletoDaImagem(r.paginas[0]) : '', b = cod ? lerBoleto(cod) : null;
+    toast('Lendo o código de barras do boleto…');
+    let cod = r.paginas[0] ? await lerCodigoBoletoDaImagem(r.paginas[0]) : '';
+    if (!cod && r.paginas[0]) {
+      // não leu as barras: lê a linha digitável escrita no boleto, tentando os formatos
+      try {
+        toast('Lendo os números do boleto…');
+        const prim = r.paginas[0]._modo || 'realce', ordem = [prim].concat(Scan.MODOS.filter((m) => m !== prim));
+        for (const m of ordem) {
+          const pg = r.paginas[0]._alta ? Scan.filtrar(Scan.reduzir(r.paginas[0]._alta, 2400), m) : r.paginas[0];
+          const l = linhaDoTexto(await lerTextoDasPaginas([pg], null, m));
+          if (l) { cod = lerBoleto(l).codigo; if (m !== prim && r.paginas[0]._alta) { const nv = await refazerNoModo(r.paginas, m); r.paginas = nv.paginas; r.dados = nv.dados; } break; }
+          if (!r.paginas[0]._alta && !window.__ocrFake) break;
+        }
+      } catch (e) { /* sem internet para o leitor de texto: digita */ }
+    }
+    const b = cod ? lerBoleto(cod) : null;
     toast(b ? 'Boleto lido: ' + valorPedTxt({ valor: b.valor }) + (b.vencimento ? ', vence ' + S.fmtData(S.deKey(b.vencimento), true).slice(0, 5) : '') + '.' : 'Boleto guardado. Não consegui ler o código de barras: dá para digitar a linha depois, no pedido.');
     return Object.assign({ arquivo: { nome: r.nome, tipo: r.tipo, dados: r.dados }, mini: miniDeCanvas(r.paginas) }, b || {});
   }
@@ -5046,8 +5301,21 @@ const BtPrinter = (() => {
       nfFoto: async () => {
         const r = await escanearDocumento('Escanear a nota fiscal', 'NF'); if (reabrir) reabrir(); const m = $('.modal-fundo'); if (!r) return;
         st.foto = { nome: r.nome, tipo: r.tipo, dados: r.dados }; st.mini = miniDeCanvas(r.paginas); st.paginas = r.paginas; st.nfItens = null; st.lendo = true; if (m) redesenhar(m);
-        const ch = r.paginas[0] ? await lerChaveDoCanvas(r.paginas[0]) : ''; st.lendo = false; const m2 = $('.modal-fundo');
-        if (ch) { definir(ch, m2); toast('Chave da nota lida pelo código de barras.'); } else toast('Nota escaneada. Não consegui ler o código de barras: digite o número da nota.');
+        toast('Lendo o código de barras da nota…');
+        let ch = r.paginas[0] ? await lerChaveDoCanvas(r.paginas[0]) : '', comoLeu = 'pelo código de barras', trocou = '';
+        if (!ch) {
+          // não leu as barras: lê o texto da nota (chave e produtos) no formato que ficar melhor
+          try {
+            toast('Lendo a nota…');
+            const best = await lerNotaMelhor(r.paginas, (pc) => { const t = $('.toast'); if (t) t.textContent = 'Lendo a nota… ' + pc + '%'; });
+            if (best) {
+              st.ocr = best; ch = best.chave; comoLeu = 'pelo texto da nota';
+              if (best.modo !== r.paginas[0]._modo && r.paginas[0]._alta) { const nv = await refazerNoModo(r.paginas, best.modo); st.paginas = nv.paginas; st.foto = Object.assign({}, st.foto, { dados: nv.dados }); st.mini = miniDeCanvas(nv.paginas); trocou = ' Formato que leu melhor: ' + NOME_MODO[best.modo] + '.'; }
+            }
+          } catch (e) { /* sem internet para o leitor de texto */ }
+        }
+        st.lendo = false; const m2 = $('.modal-fundo');
+        if (ch) { definir(ch, m2); toast('Chave da nota lida ' + comoLeu + '.' + trocou); } else toast('Nota escaneada. Não consegui ler a chave: digite o número da nota.' + trocou);
         if (m2) redesenhar(m2);
       },
       bolEscanear: async () => { const b = await escanearBoleto('boleto'); if (reabrir) reabrir(); if (b) { st.boleto = b; st.semBoleto = false; } const m = $('.modal-fundo'); if (m) redesenhar(m); },
@@ -5057,10 +5325,17 @@ const BtPrinter = (() => {
         if (!itens.length && st.numero) itens = await S.itensNfSaipos(loja, st.numero, p.dia);
         if (!itens.length) {
           if (!st.paginas) { toast('Escaneie a nota para o app ler os produtos.'); return; }
-          try { toast('Lendo os produtos da nota…'); const linhas = await lerTextoDasPaginas(st.paginas, (pc) => { const t = $('.toast'); if (t) t.textContent = 'Lendo os produtos da nota… ' + pc + '%'; }); itens = S.ligarItensNf(loja, cnpj, itensDaDanfe(linhas)); }
-          catch (e) { toast('Não consegui ler: ' + e.message); return; }
+          try {
+            toast('Lendo os produtos da nota…');
+            const best = st.ocr || await lerNotaMelhor(st.paginas, (pc) => { const t = $('.toast'); if (t) t.textContent = 'Lendo os produtos da nota… ' + pc + '%'; });
+            st.ocr = best;
+            if (best && best.modo !== (st.paginas[0] && st.paginas[0]._modo) && st.paginas[0] && st.paginas[0]._alta) { const nv = await refazerNoModo(st.paginas, best.modo); st.paginas = nv.paginas; st.foto = Object.assign({}, st.foto, { dados: nv.dados }); st.mini = miniDeCanvas(nv.paginas); }
+            itens = S.ligarItensNf(loja, cnpj, best ? best.itens.map((x) => Object.assign({}, x)) : []);
+            if (!st.info && best && best.chave) definir(best.chave, $('.modal-fundo'));
+          } catch (e) { toast('Não consegui ler: ' + e.message); return; }
           if (!itens.length) { toast('Não achei os produtos na foto. Escaneie de novo, bem reta e com luz, ou adicione os produtos à mão.'); }
         }
+        itens = await perguntarProdutos(itens, loja);
         revisarItensNf(itens, loja, cnpj, 'Produtos da nota' + (st.numero ? ' nº ' + st.numero : ''), (r) => {
           if (r) { st.nfItens = r; if (aoNf) aoNf(r); }
           if (reabrir) reabrir();

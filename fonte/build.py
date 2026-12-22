@@ -1,7 +1,7 @@
 import pathlib
 src = pathlib.Path('src')
 css = (src/'app.css').read_text(encoding='utf-8')
-js = '\n'.join((src/f).read_text(encoding='utf-8') for f in ['emblema.js','qr.js','store.js','label.js','pdf.js','autobackup.js','app.js'])
+js = '\n'.join((src/f).read_text(encoding='utf-8') for f in ['emblema.js','qr.js','store.js','label.js','pdf.js','barras.js','autobackup.js','app.js'])
 js = js.replace("if (typeof module !== 'undefined') module.exports = QR;", '').replace("if (typeof module !== 'undefined') module.exports = Store;", '')
 html = f'''<!DOCTYPE html>
 <html lang="pt-BR">
