@@ -1,7 +1,7 @@
 {
  "app": "etiquetas-producao",
  "versao": 2,
- "exportadoEm": "2026-12-03T17:19:19.045Z",
+ "exportadoEm": "2026-12-20T16:40:45.535Z",
  "dados": {
   "config": {
    "ajustes": {
@@ -11,6 +11,7 @@
      "Ana Melo"
     ],
     "tamanhoPadrao": "60x40",
+    "tamanhosExtra": [],
     "impressora": "",
     "lembreteBackup": "semanal",
     "temp": {
@@ -26,11 +27,17 @@
     "Sobremesas"
    ],
    "exemplo": true,
-   "ultimoBackup": "2026-12-03T17:19:19.045Z",
+   "ultimoBackup": "2026-12-20T16:40:45.535Z",
    "relatorioEmail": {
     "ativo": true,
     "destinatarios": [],
     "hora": 22,
+    "pedidoEnvio": null
+   },
+   "avisoPedidos": {
+    "ativo": true,
+    "dia": 5,
+    "hora": 16,
     "pedidoEnvio": null
    },
    "unidades": [
@@ -70,11 +77,27 @@
    "saipos": {
     "lojas": {},
     "fator": 1
-   }
+   },
+   "nfe": {
+    "ambiente": "homologacao",
+    "natureza": "Transferência de mercadoria",
+    "cfopProducao": "5151",
+    "cfopInsumo": "5152",
+    "regime": "1",
+    "icmsCst": "400",
+    "icmsOrigem": "0",
+    "pisCst": "49",
+    "cofinsCst": "49",
+    "ibsCst": "410",
+    "ibsClass": "410002",
+    "infoCompl": "",
+    "serie": ""
+   },
+   "matrizNome": "Boa Viagem"
   },
   "produtos": [
    {
-    "id": "mx7tk9amu0m6t5",
+    "id": "mxw2o64fula75v",
     "nome": "Frango desfiado",
     "categoria": "Carnes",
     "dias": {
@@ -87,7 +110,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7tk9amqe8evn",
+    "id": "mxw2o64fll1b0h",
     "nome": "Feijão cozido",
     "categoria": "Guarnições",
     "dias": {
@@ -100,7 +123,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7tk9am5vxakh",
+    "id": "mxw2o64f35wa9e",
     "nome": "Molho de tomate",
     "categoria": "Molhos",
     "dias": {
@@ -113,7 +136,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7tk9amyyn4n6",
+    "id": "mxw2o64fh3d4av",
     "nome": "Farofa pronta",
     "categoria": "Guarnições",
     "dias": {
@@ -128,7 +151,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7tk9ampre0h5",
+    "id": "mxw2o64fii3zpg",
     "nome": "Arroz branco",
     "categoria": "Guarnições",
     "dias": {
@@ -141,7 +164,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7tk9amzxgqdr",
+    "id": "mxw2o64f2kbhhf",
     "nome": "Molho branco",
     "categoria": "Molhos",
     "dias": {
@@ -157,7 +180,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7tk9amuv5mmh",
+    "id": "mxw2o64f89f3pu",
     "nome": "Carne moída refogada",
     "categoria": "Carnes",
     "dias": {
@@ -170,7 +193,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7tk9am61dj08",
+    "id": "mxw2o64fymy46w",
     "nome": "Pudim",
     "categoria": "Sobremesas",
     "dias": {
@@ -186,7 +209,7 @@
     "arquivado": false
    },
    {
-    "id": "mx7tkat9e61k6c",
+    "id": "mxw2o7jlxmpv36",
     "nome": "Lasanha bolonhesa",
     "categoria": "Carnes",
     "dias": {
@@ -207,24 +230,24 @@
    {
     "reimpressoes": [
      {
-      "em": "2026-12-03T17:19:18.529Z",
+      "em": "2026-12-20T16:40:45.084Z",
       "n": 1
      }
     ],
     "alergenicos": [],
     "status": "ok",
-    "id": "mx7tkbdmwt9n3q",
-    "criadoEm": "2026-12-03T17:19:09.696Z",
-    "produtoId": "mx7tk9amu0m6t5",
+    "id": "mxw2o808drlsva",
+    "criadoEm": "2026-12-20T16:40:37.502Z",
+    "produtoId": "mxw2o64fula75v",
     "produtoNome": "Frango desfiado",
     "cons": "r",
     "dias": 3,
     "padrao": true,
-    "manipulacao": "2026-12-03T17:19:06.530Z",
-    "validade": "2026-12-06T17:19:06.530Z",
-    "dia": "2026-12-03",
-    "validadeDia": "2026-12-06",
-    "lote": "L031226-01",
+    "manipulacao": "2026-12-20T16:40:33.736Z",
+    "validade": "2026-12-23T16:40:33.736Z",
+    "dia": "2026-12-20",
+    "validadeDia": "2026-12-23",
+    "lote": "L201226-01",
     "responsavel": "Ana Melo",
     "qtdProd": 1.5,
     "unidade": "kg",
@@ -232,24 +255,25 @@
     "porcoesPorEtq": 1,
     "etiquetas": 4,
     "tamanho": "60x40",
-    "registradoPor": ""
+    "registradoPor": "",
+    "loja": "Boa Viagem"
    },
    {
     "reimpressoes": [],
     "alergenicos": [],
     "status": "cancelado",
-    "id": "mx7tkdgm1sfwf2",
-    "criadoEm": "2026-12-03T17:19:13.096Z",
-    "produtoId": "mx7tk9amqe8evn",
+    "id": "mxw2oaqvpmzkjn",
+    "criadoEm": "2026-12-20T16:40:39.625Z",
+    "produtoId": "mxw2o64fll1b0h",
     "produtoNome": "Feijão cozido",
     "cons": "c",
     "dias": 30,
     "padrao": true,
-    "manipulacao": "2026-12-03T17:19:09.746Z",
-    "validade": "2027-01-02T17:19:09.746Z",
-    "dia": "2026-12-03",
-    "validadeDia": "2027-01-02",
-    "lote": "L031226-02",
+    "manipulacao": "2026-12-20T16:40:37.620Z",
+    "validade": "2027-01-19T16:40:37.620Z",
+    "dia": "2026-12-20",
+    "validadeDia": "2027-01-19",
+    "lote": "L201226-02",
     "responsavel": "Ana Melo",
     "qtdProd": 2.5,
     "unidade": "kg",
@@ -258,8 +282,9 @@
     "etiquetas": 1,
     "tamanho": "60x40",
     "registradoPor": "",
+    "loja": "Boa Viagem",
     "motivo": "quantidade digitada errada",
-    "canceladoEm": "2026-12-03T17:19:16.545Z",
+    "canceladoEm": "2026-12-20T16:40:43.052Z",
     "canceladoPor": "Ana Melo"
    }
   ]

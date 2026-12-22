@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'dc96c4aff6'; window.__VERSAO_EM = '2026-12-22T14:07:37Z';
+window.__VERSAO = '592ee93315'; window.__VERSAO_EM = '2026-12-22T14:16:40Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4834,20 +4834,33 @@ const BtPrinter = (() => {
     const carregar = (f) => new Promise((ok, erro) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error('Não consegui abrir a foto.')); im.src = u; });
     function paraCanvas(im, max) { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c; }
     // acha o papel (mais claro que o fundo): limiar de Otsu numa versão pequena e os 4 pontos extremos
+    // acha o papel: o que é claro E sem cor (mesa de madeira e piso ficam de fora), pega a maior mancha e os 4 cantos dela
     function cantos(c) {
       const k = 260 / Math.max(c.width, c.height), w = Math.max(2, Math.round(c.width * k)), h = Math.max(2, Math.round(c.height * k));
       const t = document.createElement('canvas'); t.width = w; t.height = h; const cx = t.getContext('2d'); cx.drawImage(c, 0, 0, w, h);
       const d = cx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h), hist = new Array(256).fill(0);
-      for (let i = 0; i < w * h; i++) { const v = (d[i * 4] * 299 + d[i * 4 + 1] * 587 + d[i * 4 + 2] * 114) / 1000 | 0; g[i] = v; hist[v]++; }
+      for (let i = 0; i < w * h; i++) { const r = d[i * 4], gg = d[i * 4 + 1], bb = d[i * 4 + 2], mn = Math.min(r, gg, bb), mx = Math.max(r, gg, bb); const v = Math.max(0, Math.min(255, Math.round(mn - (mx - mn) * 0.8))); g[i] = v; hist[v]++; }
       let soma = 0; for (let i = 0; i < 256; i++) soma += i * hist[i];
       let sB = 0, wB = 0, melhor = 0, lim = 128; for (let i = 0; i < 256; i++) { wB += hist[i]; if (!wB) continue; const wF = w * h - wB; if (!wF) break; sB += i * hist[i]; const mB = sB / wB, mF = (soma - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > melhor) { melhor = v; lim = i; } }
+      // manchas claras: fica com a maior (prefere a que está mais no meio)
+      const rot = new Int32Array(w * h).fill(-1), manchas = []; const fila = new Int32Array(w * h);
+      for (let i0 = 0; i0 < w * h; i0++) {
+        if (g[i0] <= lim || rot[i0] >= 0) continue;
+        const id = manchas.length; let ini = 0, fim = 0, n = 0, sx = 0, sy = 0; fila[fim++] = i0; rot[i0] = id;
+        while (ini < fim) { const i = fila[ini++], x = i % w, y = (i / w) | 0; n++; sx += x; sy += y;
+          const viz = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+          for (const j of viz) if (j >= 0 && rot[j] < 0 && g[j] > lim) { rot[j] = id; fila[fim++] = j; } }
+        manchas.push({ n, cx: sx / n, cy: sy / n });
+      }
+      let alvo = -1, nota = 0;
+      manchas.forEach((m, id) => { const dc = Math.hypot(m.cx / w - 0.5, m.cy / h - 0.5); const v = m.n * (1 - Math.min(0.6, dc)); if (v > nota) { nota = v; alvo = id; } });
       let tl = null, tr = null, br = null, bl = null, n = 0;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (g[y * w + x] <= lim) continue; n++;
+      if (alvo >= 0) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (rot[y * w + x] !== alvo) continue; n++;
         if (!tl || x + y < tl[0] + tl[1]) tl = [x, y]; if (!br || x + y > br[0] + br[1]) br = [x, y];
         if (!tr || x - y > tr[0] - tr[1]) tr = [x, y]; if (!bl || y - x > bl[1] - bl[0]) bl = [x, y]; }
       const fr = n / (w * h);
-      if (!tl || fr < 0.15 || fr > 0.97) { const m = 0.04; return [[c.width * m, c.height * m], [c.width * (1 - m), c.height * m], [c.width * (1 - m), c.height * (1 - m)], [c.width * m, c.height * (1 - m)]]; }
-      return [tl, tr, br, bl].map((p) => [p[0] / k, p[1] / k]);
+      if (!tl || fr < 0.12 || fr > 0.97) { const m = 0.04; return [[c.width * m, c.height * m], [c.width * (1 - m), c.height * m], [c.width * (1 - m), c.height * (1 - m)], [c.width * m, c.height * (1 - m)]]; }
+      return [tl, tr, br, bl].map((p) => [(p[0] + 0.5) / k, (p[1] + 0.5) / k]);
     }
     // homografia: leva o retângulo de saída (0..W, 0..H) para o quadrilátero da foto
     function homografia(W, H, q) {
@@ -5063,7 +5076,24 @@ const BtPrinter = (() => {
     await carregarScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
     const w = await Tesseract.createWorker('por', 1, { logger: (m) => { if (aviso && m.status === 'recognizing text') aviso(Math.round((m.progress || 0) * 100)); } });
     const linhas = [];
-    try { for (const c of paginas) { const { data } = await w.recognize(c); (data.lines || []).forEach((l) => linhas.push({ text: String(l.text || '').trim(), conf: l.confidence })); } }
+    // guarda também a posição de cada palavra: serve para ler tabelas em que as colunas não saem na mesma linha
+    try { let pg = 0; for (const c of paginas) { const { data } = await w.recognize(c); const dy = pg++ * 100000;
+      const caixa = (b) => b ? { x0: b.x0, y0: b.y0 + dy, x1: b.x1, y1: b.y1 + dy } : null;
+      const daPag = (data.lines || []).map((l) => ({ text: String(l.text || '').trim(), conf: l.confidence, bbox: caixa(l.bbox), words: (l.words || []).map((x) => ({ text: String(x.text || ''), conf: x.confidence, bbox: caixa(x.bbox) })) }));
+      daPag.forEach((l) => linhas.push(l));
+      // 2ª passada só na tabela de produtos, procurando palavras soltas (pega números de coluna que a 1ª leitura pula)
+      try {
+        const ini = daPag.find((l) => /dados d[oa]s? produto|produtos? ?\/? ?servi/i.test(S.norm(l.text).replace(/0/g, 'o')));
+        const fim = ini && daPag.find((l) => l.bbox && l.bbox.y0 > ini.bbox.y1 && /dados adiciona|issqn|fim dos produtos/i.test(S.norm(l.text).replace(/0/g, 'o')));
+        if (ini && ini.bbox) {
+          const top = Math.max(0, ini.bbox.y1 - dy), alt = Math.max(40, (fim && fim.bbox ? fim.bbox.y0 - dy : c.height) - top);
+          const cr = document.createElement('canvas'); cr.width = c.width; cr.height = alt; cr.getContext('2d').drawImage(c, 0, top, c.width, alt, 0, 0, c.width, alt);
+          await w.setParameters({ tessedit_pageseg_mode: '11' });
+          const r2 = (await w.recognize(cr)).data; await w.setParameters({ tessedit_pageseg_mode: '3' });
+          const ws = (r2.words || []).filter((x) => x.bbox).map((x) => ({ text: String(x.text || ''), conf: x.confidence, bbox: { x0: x.bbox.x0, y0: x.bbox.y0 + top + dy, x1: x.bbox.x1, y1: x.bbox.y1 + top + dy } }));
+          if (ws.length) linhas.push({ text: '', conf: 0, extra: true, bbox: { x0: 0, y0: top + dy, x1: c.width, y1: top + alt + dy }, words: ws });
+        }
+      } catch (e) { /* segue com a 1ª leitura */ } } }
     finally { await w.terminate(); }
     return linhas;
   }
@@ -5091,6 +5121,54 @@ const BtPrinter = (() => {
     }
     return best;
   }
+  // (para testes e conferência) peças da leitura da nota
+  setTimeout(() => { window.__leitorNota = { Scan, itensDaDanfe, chaveDoTexto, linhaDoTexto, codigosDaPagina, numeroDoTexto }; }, 0);
+  // número da nota escrito no papel ("Nº 1.485.152"), quando a chave não dá para ler
+  function numeroDoTexto(linhas) {
+    const cont = {};
+    linhas.forEach((l) => { const t = String(l.text || ''); const r = /N[º°o0]\s*[.,:]?\s*(\d{1,3}(?:\.?\d{3}){1,2})\b/gi; let m; while ((m = r.exec(t))) { const n = m[1].replace(/\./g, ''); if (n.length >= 4 && n.length <= 9) cont[n] = (cont[n] || 0) + 1 + (/NF|S[ÉE]RIE|DANF/i.test(t) ? 1 : 0); } });
+    const L = Object.entries(cont).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length); return L.length ? L[0][0] : '';
+  }
+  // produtos pela posição das palavras: acha na mesma faixa da tabela quantidade × valor unitário = valor total
+  const UNS_TXT = /^(UN|UND|UNID|KG|KGS|G|GR|L|LT|ML|CX|CXA|PCT|PC|FD|BD|DZ|GL|SC|BDJ|PT)\.?$/i;
+  function itensPorPosicao(linhas0, ehInicio, ehFim) {
+    const linhas = linhas0.filter((l) => l.bbox && l.words && l.words.length);
+    if (!linhas.length) return [];
+    let ini = linhas.findIndex((l, i) => l.text && ehInicio(l.text, (linhas[i + 1] || {}).text)); if (ini < 0) return [];
+    const topo = linhas[ini].bbox.y1; let base = Infinity;
+    for (let i = ini + 1; i < linhas.length; i++) if (linhas[i].text && linhas[i].bbox.y0 > topo && ehFim(linhas[i].text) && !/^fim dos produtos/.test(S.norm(linhas[i].text))) { base = linhas[i].bbox.y0; break; }
+    const ws = []; linhas.forEach((l) => l.words.forEach((w) => { if (!w.bbox || !(w.bbox.y0 > topo && w.bbox.y1 < base) || !w.text.trim()) return;
+      const n = Object.assign({}, w, { text: w.text.trim(), cx: (w.bbox.x0 + w.bbox.x1) / 2, cy: (w.bbox.y0 + w.bbox.y1) / 2, hh: w.bbox.y1 - w.bbox.y0 });
+      if (ws.some((o) => o.text === n.text && Math.abs(o.cx - n.cx) < n.hh && Math.abs(o.cy - n.cy) < n.hh)) return; // a mesma palavra lida nas duas passadas
+      ws.push(n); }));
+    if (!ws.length) return [];
+    const altura = ws.map((w) => w.hh).sort((a, b) => a - b)[ws.length >> 1] || 10;
+    const NUM = /^\d{1,3}(?:\.\d{3})*,\d{2,4}$|^\d+,\d{2,4}$/;
+    const nums = ws.filter((w) => NUM.test(w.text.replace(/[^\d.,]/g, '')) && /\d/.test(w.text)).map((w) => Object.assign(w, { v: numBr(w.text) }));
+    const itens = [], usados = new Set();
+    // agrupa números da mesma faixa (mesma altura na página)
+    nums.sort((a, b) => a.cy - b.cy);
+    for (let i = 0; i < nums.length; i++) {
+      const faixa = nums.filter((n) => Math.abs(n.cy - nums[i].cy) < altura * 1.2 && !usados.has(n)).sort((a, b) => a.cx - b.cx);
+      let achou = null;
+      for (let a = 0; a < faixa.length && !achou; a++) for (let b = a + 1; b < faixa.length && !achou; b++) for (let c = b + 1; c < faixa.length && !achou; c++) {
+        const q = faixa[a].v, u = faixa[b].v, t = faixa[c].v; if (!(q > 0 && u > 0 && t > 0)) continue;
+        if (Math.abs(q * u - t) <= Math.max(0.05, t * 0.01)) achou = [faixa[a], faixa[b], faixa[c]];
+      }
+      if (!achou) continue;
+      achou.forEach((n) => usados.add(n));
+      const [nq, nu, nt] = achou, y = nq.cy;
+      // descrição: palavras com letras à esquerda da quantidade, na mesma faixa (ou logo acima)
+      const perto = ws.filter((w) => w.cx < nq.bbox.x0 - altura * 0.5 && w.cy > y - altura * 1.6 && w.cy < y + altura * 0.9).sort((a, b) => (Math.abs(a.cy - b.cy) < altura * 0.6 ? a.cx - b.cx : a.cy - b.cy));
+      const desc = perto.filter((w) => /[A-Za-zÀ-ú]{2,}/.test(w.text) && !/^(CST|CFOP|COD|NCM|CLASS|CCLASSTRIB|VOL)\b/i.test(w.text.replace(/[^A-Za-z]/g, '')) && !UNS_TXT.test(w.text)).map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
+      const abaixo = ws.filter((w) => w.cy > y - altura && w.cy < y + altura * 2.6);
+      const un = (abaixo.find((w) => UNS_TXT.test(w.text) && Math.abs(w.cx - nq.cx) < (nq.bbox.x1 - nq.bbox.x0) * 2.5) || abaixo.find((w) => UNS_TXT.test(w.text)) || { text: 'UN' }).text.replace('.', '').toUpperCase();
+      const txtFaixa = abaixo.map((w) => w.text).join(' '), cod = (txtFaixa.match(/C[OÓ]D\.?\s*:?\s*(\d{2,})/i) || [])[1] || '', ncm = (txtFaixa.match(/\b(\d{8})\b/) || [])[1] || '';
+      const conf = Math.min(...achou.map((n) => Number(n.conf) || 0), ...(perto.length ? perto.map((w) => Number(w.conf) || 0) : [100]));
+      itens.push({ codigo: cod, desc: desc || 'Produto sem nome lido', ncm, un, qtd: nq.v, vUnit: nu.v, vTot: nt.v, conf, porPosicao: true });
+    }
+    return itens;
+  }
   // tira os itens da tabela "Dados dos produtos" da DANFE
   function itensDaDanfe(linhas0) {
     const RX = /^\s*(\S+)\s+(.+?)\s+(\d{8})\s+(?:[0-9OoA-Z]{2,4}\s+)?([1-7]\d{3})\s+([A-Za-zÇç]{1,6}\.?)\s+([\d.,Oo]+)\s+([\d.,Oo]+)\s+([\d.,Oo]+)/;
@@ -5099,7 +5177,7 @@ const BtPrinter = (() => {
     const simples = (t) => S.norm(t).replace(/0/g, 'o').replace(/[^a-z/ ]/g, ' ').replace(/\s+/g, ' ');
     // os produtos começam depois de "DADOS DOS PRODUTOS / SERVIÇOS" (às vezes o título quebra em duas linhas)
     const ehInicio = (t, prox) => { const a = simples(t), b = simples(t + ' ' + (prox || '')); return /dados d[oa]s? produto|produtos? ?\/? ?servi[cç]/.test(a) || (/^dados d[oa]s?$/.test(a.trim()) && /produto/.test(b)); };
-    const ehFim = (t) => /dados adiciona|calculo do issqn|informa[cç][oõ]es complementares|reservado ao fisco|issqn/.test(simples(t));
+    const ehFim = (t) => /dados adiciona|calculo do issqn|informa[cç][oõ]es complementares|reservado ao fisco|issqn|^fim dos produtos/.test(simples(t).trim());
     const linhas = linhas0.map((l) => ({ text: limpa(l.text), conf: l.conf }));
     let dentro = !linhas.some((l, i) => ehInicio(l.text, (linhas[i + 1] || {}).text));
     const itens = []; let ult = null;
@@ -5116,6 +5194,10 @@ const BtPrinter = (() => {
       }
       if (ult && t.length < 60 && !/\d{6,}/.test(t) && !/^(C[ÓO]D|DESCRI|NCM|CST|CFOP|UN|QU|VALOR|V\.)/i.test(t) && /[A-Za-z]{3}/.test(t)) { ult.desc += ' ' + t.replace(/\s+/g, ' ').trim(); ult.conf = Math.min(ult.conf, l.conf); ult = null; }
     }
+    // a mesma tabela lida pela posição das palavras: fica com o jeito que achou mais produtos com a conta fechando
+    const fecha = (L) => L.filter((it) => it.qtd > 0 && it.vUnit > 0 && (!(it.vTot > 0) || Math.abs(it.qtd * it.vUnit - it.vTot) <= Math.max(0.05, it.vTot * 0.02))).length;
+    const pos = itensPorPosicao(linhas0, ehInicio, ehFim);
+    if (fecha(pos) > fecha(itens)) { itens.length = 0; pos.forEach((x) => itens.push(x)); }
     return itens.map((it) => {
       const duv = [];
       if (!(it.qtd > 0) || !(it.vUnit > 0)) duv.push('quantidade ou valor');
@@ -5322,7 +5404,10 @@ const BtPrinter = (() => {
           } catch (e) { /* sem internet para o leitor de texto */ }
         }
         st.lendo = false; const m2 = $('.modal-fundo');
-        if (ch) { definir(ch, m2); toast('Chave da nota lida ' + comoLeu + '.' + trocou); } else toast('Nota escaneada. Não consegui ler a chave: digite o número da nota.' + trocou);
+        const numTxt = !ch && st.ocr ? numeroDoTexto(st.ocr.linhas) : '';
+        if (ch) { definir(ch, m2); toast('Chave da nota lida ' + comoLeu + '.' + trocou); }
+        else if (numTxt) { definir(numTxt, m2); toast('Não deu para ler a chave, mas li o número da nota: ' + numTxt + '. Confira.' + trocou); }
+        else toast('Nota escaneada. Não consegui ler a chave: digite o número da nota.' + trocou);
         if (m2) redesenhar(m2);
       },
       bolEscanear: async () => { const b = await escanearBoleto('boleto'); if (reabrir) reabrir(); if (b) { st.boleto = b; st.semBoleto = false; } const m = $('.modal-fundo'); if (m) redesenhar(m); },
@@ -5339,6 +5424,7 @@ const BtPrinter = (() => {
             if (best && best.modo !== (st.paginas[0] && st.paginas[0]._modo) && st.paginas[0] && st.paginas[0]._alta) { const nv = await refazerNoModo(st.paginas, best.modo); st.paginas = nv.paginas; st.foto = Object.assign({}, st.foto, { dados: nv.dados }); st.mini = miniDeCanvas(nv.paginas); }
             itens = S.ligarItensNf(loja, cnpj, best ? best.itens.map((x) => Object.assign({}, x)) : []);
             if (!st.info && best && best.chave) definir(best.chave, $('.modal-fundo'));
+            else if (!st.numero && best) { const n = numeroDoTexto(best.linhas); if (n) definir(n, $('.modal-fundo')); }
           } catch (e) { toast('Não consegui ler: ' + e.message); return; }
           if (!itens.length) { toast('Não achei os produtos na foto. Escaneie de novo, bem reta e com luz, ou adicione os produtos à mão.'); }
         }
