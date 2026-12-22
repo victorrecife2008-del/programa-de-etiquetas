@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '469520cc93'; window.__VERSAO_EM = '2026-12-22T15:03:35Z';
+window.__VERSAO = 'ee04f445ad'; window.__VERSAO_EM = '2026-12-22T15:57:44Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4783,16 +4783,25 @@ const BtPrinter = (() => {
         corpo = {
           acao: 'enviar',
           pedido: { id: p.id, numero: S.numPedido(p), fornecedor: p.fornecedor, loja: p.loja, lojaCnpj: loja.cnpj || '', valor: Number(p.valor) || 0, resumo: (p.itens || []).slice(0, 3).map((i) => i.nome).join(', ') + ((p.itens || []).length > 3 ? '…' : ''),
-            recebidoPor: p.recebidoPor || '', recebidoEm: p.recebidoEm || '', entrada: e ? (e.movs || []).map((m) => '+' + S.fmtNum(m.qtd) + ' ' + String(m.unidade || '').toLowerCase() + ' ' + m.nome).join(', ').slice(0, 300) : '' },
+            recebidoPor: p.recebidoPor || '', recebidoEm: p.recebidoEm || '', parcelas: 1 + (p.boletosExtra || []).length, entrada: e ? (e.movs || []).map((m) => '+' + S.fmtNum(m.qtd) + ' ' + String(m.unidade || '').toLowerCase() + ' ' + m.nome).join(', ').slice(0, 300) : '' },
           nf: p.nf ? { numero: p.nf.numero || '', chave: p.nf.chave || '', cnpj: p.nf.cnpj || '', semNota: !!p.nf.semNota, arquivo: await arq(p.nf.anexo, nomeArq('NF')) } : { semNota: false },
           boleto: p.boleto ? { valor: p.boleto.valor || (p.nf && p.nf.valor) || 0, vencimento: p.boleto.vencimento || (p.nf && p.nf.dups && p.nf.dups[0] ? p.nf.dups[0].venc : ''), linha: p.boleto.linha || '', semBoleto: !!p.boleto.semBoleto, arquivo: await arq(p.boleto.anexo, nomeArq('boleto')) } : {},
           valorNota
         };
       }
-      const r = await fetch(FIN_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-firebase-token': tok }, body: JSON.stringify(corpo) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.ok) throw new Error(j.error || ('erro ' + r.status));
-      marcar({ status: acao === 'desfazer' ? 'desfeito' : 'enviado', erro: '', id: j.id || '' });
+      const post = async (c) => { const r = await fetch(FIN_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-firebase-token': tok }, body: JSON.stringify(c) }); const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || ('erro ' + r.status)); return j; };
+      if (acao !== 'desfazer' && (p.boletosExtra || []).length) { corpo.pedido.resumo += ' · boleto 1 de ' + (1 + p.boletosExtra.length); if (p.boleto && p.boleto.valor) corpo.valorNota = p.boleto.valor; }
+      const j = await post(corpo);
+      // mais de um boleto (parcelas): cada um vira uma conta a pagar própria no financeiro
+      const extras = acao === 'desfazer' ? [] : (p.boletosExtra || []), antes = (p.financeiro && p.financeiro.extras) || 0, total = 1 + extras.length;
+      for (let k = 0; k < extras.length; k++) {
+        const x = extras[k], arqB = x.anexo ? await (async () => { try { const u = await S.lerAnexo(x.anexo); return { nome: 'boleto-' + (k + 2) + (/pdf/.test(x.anexo.tipo) ? '.pdf' : '.jpg'), tipo: x.anexo.tipo, base64: b64DeDataUrl(u) }; } catch (e) { return null; } })() : null;
+        await post(Object.assign({}, corpo, { pedido: Object.assign({}, corpo.pedido, { id: p.id + '-p' + (k + 2), resumo: (corpo.pedido.resumo || '') + ' · boleto ' + (k + 2) + ' de ' + total }), nf: Object.assign({}, corpo.nf, { arquivo: null }),
+          boleto: { valor: x.valor || 0, vencimento: x.vencimento || '', linha: x.linha || '', semBoleto: false, arquivo: arqB }, valorNota: x.valor || 0 }));
+      }
+      // boletos que saíram (ou conferência desfeita): avisa o financeiro de cada um
+      for (let k = acao === 'desfazer' ? 0 : extras.length; k < antes; k++) { try { await post({ acao: 'desfazer', pedido: { id: p.id + '-p' + (k + 2) }, por: S.perfil ? S.perfil.nome : '' }); } catch (e) { /* tenta de novo depois */ } }
+      marcar({ status: acao === 'desfazer' ? 'desfeito' : 'enviado', erro: '', id: j.id || '', extras: acao === 'desfazer' ? 0 : extras.length });
       return true;
     } catch (e) {
       marcar({ status: acao === 'desfazer' ? 'desfazerPendente' : 'pendente', erro: String((e && e.message) || e).slice(0, 160), tentativas: ((S.pedido(id) || {}).financeiro || {}).tentativas + 1 || 1 });
@@ -5431,6 +5440,9 @@ const BtPrinter = (() => {
       '<div style="border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px"><b>Boleto</b> <span class="dica" style="margin:0;color:' + (st.semBoleto ? '#B3261E' : st.boleto ? 'var(--green)' : 'var(--quiet)') + '">' + (st.semBoleto ? 'sem boleto (pago na hora)' : st.boleto ? '✓ escaneado' + (st.boleto.valor ? ' · ' + valorPedTxt({ valor: st.boleto.valor }) : '') + (st.boleto.vencimento ? ' · vence ' + S.fmtData(S.deKey(st.boleto.vencimento), true).slice(0, 5) : '') : 'obrigatório') + '</span></span>' +
         (st.semBoleto ? '' : '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-m="bolEscanear">' + I.camera + (st.boleto ? 'Trocar' : 'Escanear') + '</button>') + '</div>' +
         (st.boleto ? miniHtml(st.boleto.mini) : '') +
+        (!st.semBoleto ? (st.boletosMais || []).map((b, k) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px dashed var(--line);padding-top:6px"><span style="font-size:14px"><b>Boleto ' + (k + 2) + '</b> <span class="dica" style="margin:0;color:var(--green)">✓' + (b.valor ? ' ' + valorPedTxt({ valor: b.valor }) : '') + (b.vencimento ? ' · vence ' + S.fmtData(S.deKey(b.vencimento), true).slice(0, 5) : '') + '</span></span><button class="lnk" data-m="bolTirar" data-i="' + k + '">Tirar</button></div>' + miniHtml(b.mini)).join('') : '') +
+        (st.boleto && !st.semBoleto ? '<button class="btn sec2 peq" data-m="bolMais">' + I.camera + '+ Outro boleto (parcela)</button>' : '') +
+        (!st.semBoleto && st.xml && st.xml.nota.dups.length > 1 ? '<span class="dica" style="margin:0">A nota tem <b>' + st.xml.nota.dups.length + ' parcelas</b> (' + st.xml.nota.dups.map((d) => dataBr(d.venc).slice(0, 5)).join(', ') + ')' + ((st.boleto ? 1 : 0) + (st.boletosMais || []).length >= st.xml.nota.dups.length ? ': todos os boletos escaneados.' : ': escaneie um boleto para cada.') + '</span>' : '') +
         '<button class="lnk" data-m="bolSem" style="align-self:flex-start">' + (st.semBoleto ? 'Tem boleto, sim' : 'Sem boleto (pago na hora: Pix, dinheiro…)') + '</button></div></div>';
   }
   // ações do bloco da nota dentro de um modal (st = estado; redesenhar(m) = desenha o modal de novo; p = pedido)
@@ -5462,6 +5474,8 @@ const BtPrinter = (() => {
     return Object.assign({ arquivo: { nome: r.nome, tipo: r.tipo, dados: r.dados }, mini: miniDeCanvas(r.paginas) }, b || {});
   }
   function nfAcoes(st, p, redesenhar, aoPreencher, reabrir, aoNf) {
+    // boleto sem valor ou vencimento lido: usa a parcela da nota (XML) na mesma ordem
+    const completarPeloXml = (b, k) => { const d = st.xml && st.xml.nota.dups[k]; if (d) { if (!b.valor) b.valor = d.valor; if (!b.vencimento) b.vencimento = d.venc; } return b; };
     const buscar = async (m) => {
       st.sug = null; if (!st.numero || !(p.itens || []).length) return;
       const c = await S.conciliarNfPedido(Object.assign({}, p, { nf: { numero: st.numero } }));
@@ -5497,7 +5511,9 @@ const BtPrinter = (() => {
         else toast('Nota escaneada. Não consegui ler a chave: digite o número da nota.' + trocou);
         if (m2) redesenhar(m2);
       },
-      bolEscanear: async () => { const b = await escanearBoleto('boleto'); if (reabrir) reabrir(); if (b) { st.boleto = b; st.semBoleto = false; } const m = $('.modal-fundo'); if (m) redesenhar(m); },
+      bolEscanear: async () => { const b = await escanearBoleto('boleto'); if (reabrir) reabrir(); if (b) { st.boleto = completarPeloXml(b, 0); st.semBoleto = false; } const m = $('.modal-fundo'); if (m) redesenhar(m); },
+      bolMais: async () => { const b = await escanearBoleto('boleto-' + ((st.boletosMais || []).length + 2)); if (reabrir) reabrir(); if (b) { st.boletosMais = (st.boletosMais || []).concat([completarPeloXml(b, (st.boletosMais || []).length + 1)]); } const m = $('.modal-fundo'); if (m) redesenhar(m); },
+      bolTirar: (b, m) => { st.boletosMais.splice(Number(b.dataset.i), 1); redesenhar(m); },
       nfLer: async () => {
         const loja = p.loja || S.minhaLoja(), cnpj = (st.xml && st.xml.nota.cnpj) || (st.info && st.info.cnpj) || p.fornecedor || '';
         let itens = st.nfItens ? st.nfItens.map((x) => Object.assign({}, x, { certeza: 'escolhido' })) : [];
@@ -5570,6 +5586,8 @@ const BtPrinter = (() => {
   }
   function gravarNfNoPedido(q, st) {
     gravarBoletoNoPedido(q, st.boleto, st.semBoleto);
+    if (st.semBoleto) { (q.boletosExtra || []).forEach((b) => { if (b.anexo) S.excluirAnexo(b.anexo); }); delete q.boletosExtra; }
+    else if (st.boletosMais) q.boletosExtra = st.boletosMais.map((b) => ({ anexo: b.anexo || (b.arquivo ? S.salvarAnexo(q.id, b.arquivo.nome, b.arquivo.tipo, b.arquivo.dados) : null), codigo: b.codigo || '', linha: b.linha || '', valor: b.valor || 0, vencimento: b.vencimento || '', em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' }));
     if (st.nfItens) q.nfItens = st.nfItens;
     if (st.semNota) { q.nf = { semNota: true, em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' }; return; }
     const anexo = st.foto ? S.salvarAnexo(q.id, 'NF ' + (st.numero || '') + ' ' + st.foto.nome, st.foto.tipo, st.foto.dados) : (q.nf && q.nf.anexo) || null;
@@ -6851,7 +6869,12 @@ const BtPrinter = (() => {
       '<span class="dica" style="margin:0">Guardado por ' + esc(b.por || '—') + (b.em ? ' em ' + S.fmtData(new Date(b.em), true) : '') + '</span>' +
       (b.anexo ? espelhoMini(b.anexo, 'bolAbrir') : '') +
       '<div class="grid2">' + (b.anexo ? '<button class="btn sec2 peq" data-a="bolAbrir">' + I.pdf + 'Ver o boleto</button>' : '<span></span>') + (b.linha ? '<button class="btn sec2 peq" data-a="bolCopiar">Copiar a linha</button>' : '<span></span>') + '</div>' +
-      '<button class="lnk" data-a="bolAnexar" style="align-self:flex-start">Trocar o boleto</button></div>';
+      '<button class="lnk" data-a="bolAnexar" style="align-self:flex-start">Trocar o boleto</button></div>' +
+      (p.boletosExtra || []).map((x, k) => { const v = x.vencimento ? S.deKey(x.vencimento) : null, at = v && v < hoje;
+        return '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (at ? '#B3261E' : 'var(--green)') + '"><span><b>Boleto ' + (k + 2) + '</b>' + (x.valor ? ' · <b>' + valorPedTxt({ valor: x.valor }) + '</b>' : '') + (v ? ' · vence <b style="color:' + (at ? '#B3261E' : 'inherit') + '">' + S.fmtData(v, true) + '</b>' : '') + '</span>' +
+          (x.linha ? '<span class="dica" style="margin:0;word-break:break-all">' + esc(fmtLinha(x.linha)) + '</span>' : '') + (x.anexo ? espelhoMini(x.anexo, 'bolAbrirX" data-i="' + k) : '') +
+          '<div class="grid2">' + (x.anexo ? '<button class="btn sec2 peq" data-a="bolAbrirX" data-i="' + k + '">' + I.pdf + 'Ver</button>' : '<span></span>') + '<button class="btn sec2 peq" data-a="bolTirarX" data-i="' + k + '">Tirar</button></div></div>'; }).join('') +
+      '<button class="btn sec2 peq" data-a="bolMaisP">' + I.camera + '+ Outro boleto (parcela)</button>';
   }
   function anexarBoletoPedido(p) {
     let b = p.boleto && !p.boleto.semBoleto ? Object.assign({}, p.boleto) : null, arq = null;
@@ -6908,6 +6931,12 @@ const BtPrinter = (() => {
       bolAnexar: () => anexarBoletoPedido(p),
       finReenviar: async () => { toast('Enviando ao financeiro…'); const ok = await enviarFinanceiro(p.id, 'enviar'); toast(ok ? 'Conta enviada ao financeiro.' : 'Não foi: ' + ((S.pedido(p.id).financeiro || {}).erro || 'tente mais tarde')); atualizar(); },
       bolAbrir: () => { if (p.boleto && p.boleto.anexo) verEspelho(p.boleto.anexo, 'Boleto · ' + p.fornecedor); },
+      bolAbrirX: (b) => { const x = (p.boletosExtra || [])[Number(b.dataset.i)]; if (x && x.anexo) verEspelho(x.anexo, 'Boleto ' + (Number(b.dataset.i) + 2) + ' · ' + p.fornecedor); },
+      bolTirarX: (b) => { const q = S.pedido(p.id), k = Number(b.dataset.i), x = (q.boletosExtra || [])[k]; if (!x) return; if (x.anexo) S.excluirAnexo(x.anexo); q.boletosExtra.splice(k, 1); S.salvarPedido(q); if (q.financeiro && q.financeiro.status === 'enviado') enviarFinanceiro(q.id, 'enviar'); toast('Boleto tirado.'); atualizar(); },
+      bolMaisP: async () => { const b = await escanearBoleto('boleto-' + ((p.boletosExtra || []).length + 2)); if (!b) { atualizar(); return; } const q = S.pedido(p.id), k = (q.boletosExtra || []).length + 1, d = q.nf && q.nf.dups && q.nf.dups[k];
+        if (d) { if (!b.valor) b.valor = d.valor; if (!b.vencimento) b.vencimento = d.venc; }
+        q.boletosExtra = (q.boletosExtra || []).concat([{ anexo: b.arquivo ? S.salvarAnexo(q.id, b.arquivo.nome, b.arquivo.tipo, b.arquivo.dados) : null, codigo: b.codigo || '', linha: b.linha || '', valor: b.valor || 0, vencimento: b.vencimento || '', em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' }]);
+        S.salvarPedido(q); if (q.financeiro && /enviado|pendente/.test(q.financeiro.status || '')) enviarFinanceiro(q.id, 'enviar'); toast('Boleto ' + (k + 1) + ' guardado.'); atualizar(); },
       bolCopiar: async () => { try { await navigator.clipboard.writeText(p.boleto.linha); toast('Linha digitável copiada.'); } catch (e) { toast(fmtLinha(p.boleto.linha)); } },
       nfRefazer: () => { delete (ui.nfConc || {})[p.id]; atualizar(); },
       receber: () => receberPedido(p),
