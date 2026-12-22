@@ -1437,40 +1437,77 @@
     });
   }
   // tela para conferir os produtos lidos da nota e acertar o que ficou em dúvida
+  const UNS_NF = ['UN', 'CX', 'KG', 'G', 'L', 'ML', 'PCT', 'FD', 'BD', 'DZ', 'GL', 'SC', 'BDJ'];
   function revisarItensNf(itens0, loja, cnpj, titulo, fim) {
     const est = (S.estoqueRel(loja) || { itens: [] }).itens.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-    const itens = itens0.map((it) => Object.assign({ duvidas: [] }, it));
-    const motivos = (it) => { if (it.ignorar) return []; const m = (it.duvidas || []).slice(); if (!it.itemId) m.push('escolha o produto do sistema'); else if (it.certeza === 'parecido') m.push('confira se é este produto'); return m; };
+    const porId = new Map(est.map((i) => [i.id, i])), unEst = (it) => { const e = porId.get(it.itemId); return e ? S.unNorm(e.unidade) : ''; };
+    // conversão: lembrada para este fornecedor/produto/unidade, ou automática (KG→G, "C/12"…)
+    const acharFator = (it) => {
+      it.un = S.unNorm(it.un); if (!it.itemId) { it.fator = 0; it.fCerteza = ''; return; }
+      const lem = S.convLembrada(cnpj, it);
+      if (lem) { it.fator = lem; it.fCerteza = 'lembrado'; return; }
+      const f = S.fatorUn(it.un, unEst(it), it.desc); it.fator = f.fator; it.fCerteza = f.certeza;
+    };
+    const itens = itens0.map((it) => { const x = Object.assign({ duvidas: [], conferido: false }, it); if (x.unEst !== undefined && x.fator > 0) { x.un = S.unNorm(x.un); x.fCerteza = 'digitado'; x.conferido = true; } else acharFator(x); return x; });
+    const motivos = (it) => {
+      if (it.ignorar) return []; const m = (it.duvidas || []).slice();
+      if (!it.itemId) m.push('escolha o produto do sistema'); else if (it.certeza === 'parecido') m.push('confira se é este produto');
+      if (it.itemId && !(it.fator > 0)) m.push('diga quanto vale 1 ' + it.un + ' em ' + unEst(it));
+      else if (it.itemId && it.fCerteza === 'parecido') m.push('confira a conversão');
+      return m;
+    };
     const ordem = itens.map((it, i) => i).sort((a, b) => (motivos(itens[b]).length > 0) - (motivos(itens[a]).length > 0) || a - b);
     const opts = (sel) => '<option value="">— escolha —</option>' + est.map((i) => '<option value="' + esc(i.id) + '"' + (i.id === sel ? ' selected' : '') + '>' + esc(i.nome) + ' (' + esc(String(i.unidade || '').toLowerCase()) + ')</option>').join('') + '<option value="-"' + (sel === '-' ? ' selected' : '') + '>Não entra no estoque</option>';
+    const brl = (n) => 'R$ ' + (Math.round(n * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const resTxt = (it) => {
+      if (it.ignorar) return 'Não entra no estoque';
+      if (!it.itemId || !(it.qtd > 0)) return '';
+      if (!(it.fator > 0)) return 'Entra no estoque: falta a conversão';
+      const u = unEst(it).toLowerCase(), q = it.qtd * it.fator;
+      return 'Entra no estoque: <b>' + S.fmtNum(q) + ' ' + esc(u) + '</b>' + (it.vUnit > 0 ? ' · ' + brl(it.vUnit / it.fator) + '/' + esc(u) : '');
+    };
     const corpo = () => {
-      const nDuv = itens.filter((it) => motivos(it).length).length;
-      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' para você conferir</b>' : ' · tudo ligado') + '. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : 'Lidos da nota escaneada.') + '</p>' +
-        '<div style="display:flex;flex-direction:column;gap:8px">' + ordem.map((i) => { const it = itens[i], mv = motivos(it);
-          return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : 'var(--green)') + '">' +
+      const nDuv = itens.filter((it) => motivos(it).length).length, nConf = itens.filter((it) => it.ignorar || it.conferido).length;
+      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' com dúvida</b>' : '') + ' · <b>' + nConf + ' de ' + itens.length + ' conferidos</b>. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : 'Lidos da foto da nota.') + ' Confira quantidade e unidade de cada um e toque em <b>✓ Conferi</b>.</p>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' + ordem.map((i) => { const it = itens[i], mv = motivos(it), ue = unEst(it);
+          const difUn = it.itemId && !it.ignorar && (it.un !== ue || it.fator !== 1);
+          return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : it.conferido ? 'var(--green)' : '#1E4E80') + '">' +
             (it.novo ? '<input class="inp" data-ri="' + i + '" data-c="desc" value="' + esc(it.desc) + '" placeholder="Nome do produto na nota">' : '<b style="font-size:14px">' + esc(it.desc) + '</b>') +
             (mv.length ? '<span style="font-size:13px;color:#B26A00">⚠ ' + esc(mv.join(' · ')) + '</span>' : '') +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><label style="font-size:12px;color:var(--quiet)">Quantidade (' + esc(String(it.un || '').toLowerCase() || 'un') + ')<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="qtd" value="' + (it.qtd > 0 ? String(it.qtd).replace('.', ',') : '') + '"></label>' +
-            '<label style="font-size:12px;color:var(--quiet)">Valor unitário<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="vUnit" value="' + (it.vUnit > 0 ? String(it.vUnit).replace('.', ',') : '') + '"></label></div>' +
-            '<label style="font-size:12px;color:var(--quiet)">Produto no sistema<select class="inp" data-ri="' + i + '" data-c="item">' + opts(it.ignorar ? '-' : it.itemId) + '</select></label></div>'; }).join('') + '</div>' +
+            '<div style="display:grid;grid-template-columns:1fr 0.8fr 1fr;gap:6px">' +
+            '<label style="font-size:12px;color:var(--quiet)">Quantidade<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="qtd" value="' + (it.qtd > 0 ? String(it.qtd).replace('.', ',') : '') + '"></label>' +
+            '<label style="font-size:12px;color:var(--quiet)">Unidade<select class="inp" data-ri="' + i + '" data-c="un">' + UNS_NF.concat(UNS_NF.includes(it.un) ? [] : [it.un]).map((u) => '<option' + (u === it.un ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select></label>' +
+            '<label style="font-size:12px;color:var(--quiet)">Valor por ' + esc(it.un.toLowerCase()) + '<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="vUnit" value="' + (it.vUnit > 0 ? String(it.vUnit).replace('.', ',') : '') + '"></label></div>' +
+            '<label style="font-size:12px;color:var(--quiet)">Produto no sistema<select class="inp" data-ri="' + i + '" data-c="item">' + opts(it.ignorar ? '-' : it.itemId) + '</select></label>' +
+            (difUn ? '<div style="display:flex;align-items:center;gap:6px;font-size:14px;flex-wrap:wrap;background:var(--bg2,#f6f1e7);border-radius:8px;padding:6px 8px"><span>Conversão: 1 <b>' + esc(it.un) + '</b> =</span><input class="inp" style="width:80px;min-height:36px" inputmode="decimal" data-ri="' + i + '" data-c="fator" value="' + (it.fator > 0 ? String(it.fator).replace('.', ',') : '') + '" placeholder="?" aria-label="Quanto vale 1 ' + esc(it.un) + '"><b>' + esc(ue.toLowerCase()) + '</b>' + (it.fCerteza === 'lembrado' ? '<span class="dica" style="margin:0">(lembrado)</span>' : '') + '</div>' : '') +
+            '<div style="display:flex;align-items:center;gap:8px"><span data-res="' + i + '" style="flex:1;font-size:13px">' + resTxt(it) + '</span>' +
+            (it.ignorar ? '' : '<button class="btn ' + (it.conferido ? '' : 'sec2 ') + 'peq" style="width:auto;padding:0 12px" data-m="riConf" data-i="' + i + '" aria-pressed="' + !!it.conferido + '">' + (it.conferido ? '✓ Conferido' : '✓ Conferi') + '</button>') + '</div></div>'; }).join('') + '</div>' +
         '<button class="btn sec2 peq" data-m="riNovo">+ Produto que o app não leu</button>' +
+        '<button class="btn sec2 peq" data-m="riTodos">Conferi todos que estão sem dúvida</button>' +
         '<button class="btn" data-m="ok">✓ Confirmar os produtos</button><button class="btn sec2" data-m="nao">Voltar</button>';
     };
     const desenhar = (m) => { const md = m.querySelector('.modal') || m, y = md.scrollTop; md.innerHTML = corpo(); md.scrollTop = y; };
     modal(corpo(), {
       nao: () => { fecharModal(); fim(null); },
-      riNovo: (b, m) => { itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual' }); ordem.unshift(itens.length - 1); desenhar(m); },
+      riNovo: (b, m) => { itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual', fator: 0 }); ordem.unshift(itens.length - 1); desenhar(m); },
+      riConf: (b, m) => { const it = itens[Number(b.dataset.i)]; if (!it.conferido && motivos(it).length) { toast('Acerte antes: ' + motivos(it).join(', ') + '.'); return; } it.conferido = !it.conferido; desenhar(m); },
+      riTodos: (b, m) => { let n = 0; itens.forEach((it) => { if (!it.ignorar && !it.conferido && !motivos(it).length && it.qtd > 0) { it.conferido = true; n++; } }); desenhar(m); toast(n ? plural(n, 'item marcado', 'itens marcados') + ' como conferido.' : 'Nenhum item sem dúvida para marcar.'); },
       input: (el, m) => {
         const i = el.dataset && el.dataset.ri; if (i == null) return; const it = itens[Number(i)], c = el.dataset.c;
-        if (c === 'qtd' || c === 'vUnit') { it[c] = numBr(el.value) || 0; it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); }
-        else if (c === 'desc') it.desc = el.value;
-        else if (c === 'item') { it.ignorar = el.value === '-'; it.itemId = el.value === '-' ? '' : el.value; it.certeza = it.itemId ? 'escolhido' : ''; it.duvidas = (it.duvidas || []).filter((d) => !/legível/.test(d)); desenhar(m); }
+        if (c === 'qtd' || c === 'vUnit' || c === 'fator') {
+          it[c] = numBr(el.value) || 0; if (c !== 'fator') it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); if (c === 'fator') it.fCerteza = 'digitado';
+          const r = m.querySelector('[data-res="' + i + '"]'); if (r) r.innerHTML = resTxt(it);
+        } else if (c === 'desc') it.desc = el.value;
+        else if (c === 'un') { it.un = el.value; it.conferido = false; acharFator(it); desenhar(m); }
+        else if (c === 'item') { it.ignorar = el.value === '-'; it.itemId = el.value === '-' ? '' : el.value; it.certeza = it.itemId ? 'escolhido' : ''; it.conferido = false; it.duvidas = (it.duvidas || []).filter((d) => !/legível/.test(d)); acharFator(it); desenhar(m); }
       },
-      ok: () => {
-        const falta = itens.filter((it) => !it.ignorar && (!it.itemId || !(it.qtd > 0)));
-        if (falta.length) { toast('Acerte: ' + falta.map((it) => it.desc || 'produto novo').slice(0, 3).join(', ') + (falta.length > 3 ? '…' : '') + ' (escolha o produto e a quantidade, ou "Não entra no estoque").'); return; }
+      ok: (b, m) => {
+        const falta = itens.filter((it) => !it.ignorar && (!it.itemId || !(it.qtd > 0) || !(it.fator > 0)));
+        if (falta.length) { toast('Acerte: ' + falta.map((it) => it.desc || 'produto novo').slice(0, 3).join(', ') + (falta.length > 3 ? '…' : '') + ' (produto, quantidade e conversão, ou "Não entra no estoque").'); return; }
+        const semConf = itens.filter((it) => !it.ignorar && !it.conferido);
+        if (semConf.length) { toast('Falta conferir ' + plural(semConf.length, 'item', 'itens') + ': ' + semConf.map((it) => it.desc).slice(0, 2).join(', ') + (semConf.length > 2 ? '…' : '') + '. Toque em ✓ Conferi.'); return; }
         S.lembrarItensNf(cnpj, itens.filter((it) => it.fonte !== 'saipos'));
-        fecharModal(); fim(itens.map((it) => ({ desc: it.desc, codigo: it.codigo || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
+        fecharModal(); fim(itens.map((it) => ({ desc: it.desc, codigo: it.codigo || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, fator: Number(it.fator) || 1, unEst: unEst(it), itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
       }
     });
   }

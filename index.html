@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '75c48b5786'; window.__VERSAO_EM = '2026-12-21T22:13:29Z';
+window.__VERSAO = '6fe0060e99'; window.__VERSAO_EM = '2026-12-22T11:54:04Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1959,6 +1959,22 @@ const Store = (() => {
   function ligarFinanceiro(v, extra) { mem.config.financeiro = Object.assign({ desde: finCfg().desde || '' }, { ativo: !!v, ligaEm: '', em: new Date().toISOString(), por: perfil ? perfil.nome : '' }, extra || {}); return salvarConfig(); }
   // ===== Produtos da nota → produtos do estoque (lembra por fornecedor/CNPJ) =====
   const palavrasNf = (t) => new Set(norm(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !/^\d+$/.test(w)));
+  // ===== Unidades da nota × unidade do estoque (ex.: 1 CX = 12 UN) =====
+  const UN_SIN = { UND: 'UN', UNID: 'UN', UNIDADE: 'UN', U: 'UN', UNI: 'UN', PC: 'UN', PEC: 'UN', PECA: 'UN', KGS: 'KG', QUILO: 'KG', GR: 'G', GRS: 'G', LT: 'L', LTS: 'L', LITRO: 'L', CXA: 'CX', CAIXA: 'CX', CXS: 'CX', PACOTE: 'PCT', PCTE: 'PCT', PT: 'PCT', FARDO: 'FD', FDO: 'FD', BALDE: 'BD', BL: 'BD', DUZIA: 'DZ', GL: 'GL', GALAO: 'GL', SC: 'SC', SACO: 'SC', BAN: 'BD', BDJ: 'BDJ', BANDEJA: 'BDJ' };
+  const unNorm = (u) => { const x = norm(u).toUpperCase().replace(/[^A-Z]/g, ''); return UN_SIN[x] || x || 'UN'; };
+  function fatorUn(unNf, unEst, desc) {
+    const a = unNorm(unNf), b = unNorm(unEst);
+    if (a === b) return { fator: 1, certeza: 'igual' };
+    const fixo = { 'KG>G': 1000, 'G>KG': 0.001, 'L>ML': 1000, 'ML>L': 0.001, 'DZ>UN': 12 }[a + '>' + b];
+    if (fixo) return { fator: fixo, certeza: 'igual' };
+    // tenta tirar da descrição: "C/12", "CX 12X1L", "12 UN", "FD 6X2L"
+    const d = norm(desc || '').toUpperCase(); let m = d.match(/\bC\s*\/\s*(\d{1,3})\b/) || d.match(/\b(\d{1,3})\s*X\s*\d/) || d.match(/\b(\d{1,3})\s*(?:UN|UND|UNID)\b/);
+    if (m && Number(m[1]) > 1 && b === 'UN') return { fator: Number(m[1]), certeza: 'parecido' };
+    // "CX 5KG" com estoque em KG
+    m = b === 'KG' && d.match(/\b(\d+(?:[.,]\d+)?)\s*KG\b/); if (m) return { fator: Number(m[1].replace(',', '.')), certeza: 'parecido' };
+    return { fator: 0, certeza: '' };
+  }
+  const convLembrada = (cnpj, it) => { const c = (mem.config && mem.config.nfConv) || {}; return c[String(cnpj || '') + '|' + (it.itemId || '') + '|' + unNorm(it.un)] || null; };
   function ligarItensNf(loja, cnpj, itens) {
     const doc = estoqueRel(loja) || { itens: [], vinculos: {} }, tem = new Set(doc.itens.map((i) => i.id)), vinc = doc.vinculos || {};
     const lem = (mem.config && mem.config.nfVinc) || {}, chave = (it) => [String(cnpj || '') + '|c:' + norm(it.codigo || ''), String(cnpj || '') + '|' + norm(it.desc || '')];
@@ -1978,7 +1994,10 @@ const Store = (() => {
   function lembrarItensNf(cnpj, itens) {
     const lem = Object.assign({}, (mem.config && mem.config.nfVinc) || {});
     itens.forEach((it) => { if (it.ignorar === undefined && !it.itemId) return; const v = it.ignorar ? '' : it.itemId; lem[String(cnpj || '') + '|' + norm(it.desc || '')] = v; if (it.codigo) lem[String(cnpj || '') + '|c:' + norm(it.codigo)] = v; });
-    mem.config.nfVinc = lem; salvarConfig();
+    mem.config.nfVinc = lem;
+    const conv = Object.assign({}, (mem.config && mem.config.nfConv) || {});
+    itens.forEach((it) => { if (it.ignorar || !it.itemId || !(Number(it.fator) > 0)) return; conv[String(cnpj || '') + '|' + it.itemId + '|' + unNorm(it.un)] = Number(it.fator); });
+    mem.config.nfConv = conv; salvarConfig();
   }
   // itens da NF que já entraram pela planilha da Saipos (exatos)
   async function itensNfSaipos(loja, numero, dia) {
@@ -2021,8 +2040,9 @@ const Store = (() => {
         if (it.ignorar || !(Number(it.qtd) > 0)) { if (!it.ignorar) pulados.push(it.desc); return; }
         if (!it.itemId) { pulados.push(it.desc); return; }
         if (it.fonte === 'saipos' || (nf && Object.keys(lidas).some((x) => x.startsWith(nf + '|' + it.itemId + '|')))) { jaSaipos.push(it.desc); return; }
-        const r = movimentarEstoque(loja, { itemId: it.itemId, tipo: 'entrada', qtd: Number(it.qtd), motivo: 'Entrada por NF', obs, custo: Number(it.vUnit) > 0 ? Number(it.vUnit) : undefined });
-        if (r.ok) movs.push({ mov: r.mov, itemId: it.itemId, nome: r.item.nome, qtd: Number(it.qtd), unidade: r.item.unidade });
+        const f = Number(it.fator) > 0 ? Number(it.fator) : 1, qE = Math.round(Number(it.qtd) * f * 1000) / 1000;
+        const r = movimentarEstoque(loja, { itemId: it.itemId, tipo: 'entrada', qtd: qE, motivo: 'Entrada por NF', obs: obs + (f !== 1 ? ' · ' + fmtNum(Number(it.qtd)) + ' ' + unNorm(it.un) + ' × ' + fmtNum(f) : ''), custo: Number(it.vUnit) > 0 ? Math.round(Number(it.vUnit) / f * 10000) / 10000 : undefined });
+        if (r.ok) movs.push({ mov: r.mov, itemId: it.itemId, nome: r.item.nome, qtd: qE, unidade: r.item.unidade });
       });
       q.entradaEstoque = { em: new Date().toISOString(), por: perfil ? perfil.nome : '', loja, movs, pulados, jaSaipos, pelaNota: true };
       salvarPedido(q); return { n: movs.length, pulados, jaSaipos };
@@ -2450,7 +2470,7 @@ const Store = (() => {
   return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
-    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, financeiroLigado, financeiroDesde, financeiroVale, ligarFinanceiro, movimentarVarios, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
+    estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, unNorm, fatorUn, convLembrada, financeiroLigado, financeiroDesde, financeiroVale, ligarFinanceiro, movimentarVarios, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
     pedidos, pedido, salvarPedido, novoPedido, excluirPedido, salvarAnexo, excluirAnexo, lerAnexo, fornecedores,
     fazEtiqueta, produtosEtiqueta,
     produtoPorCodigo, buscarLanc, interpretarCodigo, transferencias, transferencia, salvarTransf, novaTransf, excluirTransf,
@@ -4891,40 +4911,77 @@ const BtPrinter = (() => {
     });
   }
   // tela para conferir os produtos lidos da nota e acertar o que ficou em dúvida
+  const UNS_NF = ['UN', 'CX', 'KG', 'G', 'L', 'ML', 'PCT', 'FD', 'BD', 'DZ', 'GL', 'SC', 'BDJ'];
   function revisarItensNf(itens0, loja, cnpj, titulo, fim) {
     const est = (S.estoqueRel(loja) || { itens: [] }).itens.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-    const itens = itens0.map((it) => Object.assign({ duvidas: [] }, it));
-    const motivos = (it) => { if (it.ignorar) return []; const m = (it.duvidas || []).slice(); if (!it.itemId) m.push('escolha o produto do sistema'); else if (it.certeza === 'parecido') m.push('confira se é este produto'); return m; };
+    const porId = new Map(est.map((i) => [i.id, i])), unEst = (it) => { const e = porId.get(it.itemId); return e ? S.unNorm(e.unidade) : ''; };
+    // conversão: lembrada para este fornecedor/produto/unidade, ou automática (KG→G, "C/12"…)
+    const acharFator = (it) => {
+      it.un = S.unNorm(it.un); if (!it.itemId) { it.fator = 0; it.fCerteza = ''; return; }
+      const lem = S.convLembrada(cnpj, it);
+      if (lem) { it.fator = lem; it.fCerteza = 'lembrado'; return; }
+      const f = S.fatorUn(it.un, unEst(it), it.desc); it.fator = f.fator; it.fCerteza = f.certeza;
+    };
+    const itens = itens0.map((it) => { const x = Object.assign({ duvidas: [], conferido: false }, it); if (x.unEst !== undefined && x.fator > 0) { x.un = S.unNorm(x.un); x.fCerteza = 'digitado'; x.conferido = true; } else acharFator(x); return x; });
+    const motivos = (it) => {
+      if (it.ignorar) return []; const m = (it.duvidas || []).slice();
+      if (!it.itemId) m.push('escolha o produto do sistema'); else if (it.certeza === 'parecido') m.push('confira se é este produto');
+      if (it.itemId && !(it.fator > 0)) m.push('diga quanto vale 1 ' + it.un + ' em ' + unEst(it));
+      else if (it.itemId && it.fCerteza === 'parecido') m.push('confira a conversão');
+      return m;
+    };
     const ordem = itens.map((it, i) => i).sort((a, b) => (motivos(itens[b]).length > 0) - (motivos(itens[a]).length > 0) || a - b);
     const opts = (sel) => '<option value="">— escolha —</option>' + est.map((i) => '<option value="' + esc(i.id) + '"' + (i.id === sel ? ' selected' : '') + '>' + esc(i.nome) + ' (' + esc(String(i.unidade || '').toLowerCase()) + ')</option>').join('') + '<option value="-"' + (sel === '-' ? ' selected' : '') + '>Não entra no estoque</option>';
+    const brl = (n) => 'R$ ' + (Math.round(n * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const resTxt = (it) => {
+      if (it.ignorar) return 'Não entra no estoque';
+      if (!it.itemId || !(it.qtd > 0)) return '';
+      if (!(it.fator > 0)) return 'Entra no estoque: falta a conversão';
+      const u = unEst(it).toLowerCase(), q = it.qtd * it.fator;
+      return 'Entra no estoque: <b>' + S.fmtNum(q) + ' ' + esc(u) + '</b>' + (it.vUnit > 0 ? ' · ' + brl(it.vUnit / it.fator) + '/' + esc(u) : '');
+    };
     const corpo = () => {
-      const nDuv = itens.filter((it) => motivos(it).length).length;
-      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' para você conferir</b>' : ' · tudo ligado') + '. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : 'Lidos da nota escaneada.') + '</p>' +
-        '<div style="display:flex;flex-direction:column;gap:8px">' + ordem.map((i) => { const it = itens[i], mv = motivos(it);
-          return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : 'var(--green)') + '">' +
+      const nDuv = itens.filter((it) => motivos(it).length).length, nConf = itens.filter((it) => it.ignorar || it.conferido).length;
+      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' com dúvida</b>' : '') + ' · <b>' + nConf + ' de ' + itens.length + ' conferidos</b>. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : 'Lidos da foto da nota.') + ' Confira quantidade e unidade de cada um e toque em <b>✓ Conferi</b>.</p>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' + ordem.map((i) => { const it = itens[i], mv = motivos(it), ue = unEst(it);
+          const difUn = it.itemId && !it.ignorar && (it.un !== ue || it.fator !== 1);
+          return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : it.conferido ? 'var(--green)' : '#1E4E80') + '">' +
             (it.novo ? '<input class="inp" data-ri="' + i + '" data-c="desc" value="' + esc(it.desc) + '" placeholder="Nome do produto na nota">' : '<b style="font-size:14px">' + esc(it.desc) + '</b>') +
             (mv.length ? '<span style="font-size:13px;color:#B26A00">⚠ ' + esc(mv.join(' · ')) + '</span>' : '') +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><label style="font-size:12px;color:var(--quiet)">Quantidade (' + esc(String(it.un || '').toLowerCase() || 'un') + ')<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="qtd" value="' + (it.qtd > 0 ? String(it.qtd).replace('.', ',') : '') + '"></label>' +
-            '<label style="font-size:12px;color:var(--quiet)">Valor unitário<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="vUnit" value="' + (it.vUnit > 0 ? String(it.vUnit).replace('.', ',') : '') + '"></label></div>' +
-            '<label style="font-size:12px;color:var(--quiet)">Produto no sistema<select class="inp" data-ri="' + i + '" data-c="item">' + opts(it.ignorar ? '-' : it.itemId) + '</select></label></div>'; }).join('') + '</div>' +
+            '<div style="display:grid;grid-template-columns:1fr 0.8fr 1fr;gap:6px">' +
+            '<label style="font-size:12px;color:var(--quiet)">Quantidade<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="qtd" value="' + (it.qtd > 0 ? String(it.qtd).replace('.', ',') : '') + '"></label>' +
+            '<label style="font-size:12px;color:var(--quiet)">Unidade<select class="inp" data-ri="' + i + '" data-c="un">' + UNS_NF.concat(UNS_NF.includes(it.un) ? [] : [it.un]).map((u) => '<option' + (u === it.un ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select></label>' +
+            '<label style="font-size:12px;color:var(--quiet)">Valor por ' + esc(it.un.toLowerCase()) + '<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="vUnit" value="' + (it.vUnit > 0 ? String(it.vUnit).replace('.', ',') : '') + '"></label></div>' +
+            '<label style="font-size:12px;color:var(--quiet)">Produto no sistema<select class="inp" data-ri="' + i + '" data-c="item">' + opts(it.ignorar ? '-' : it.itemId) + '</select></label>' +
+            (difUn ? '<div style="display:flex;align-items:center;gap:6px;font-size:14px;flex-wrap:wrap;background:var(--bg2,#f6f1e7);border-radius:8px;padding:6px 8px"><span>Conversão: 1 <b>' + esc(it.un) + '</b> =</span><input class="inp" style="width:80px;min-height:36px" inputmode="decimal" data-ri="' + i + '" data-c="fator" value="' + (it.fator > 0 ? String(it.fator).replace('.', ',') : '') + '" placeholder="?" aria-label="Quanto vale 1 ' + esc(it.un) + '"><b>' + esc(ue.toLowerCase()) + '</b>' + (it.fCerteza === 'lembrado' ? '<span class="dica" style="margin:0">(lembrado)</span>' : '') + '</div>' : '') +
+            '<div style="display:flex;align-items:center;gap:8px"><span data-res="' + i + '" style="flex:1;font-size:13px">' + resTxt(it) + '</span>' +
+            (it.ignorar ? '' : '<button class="btn ' + (it.conferido ? '' : 'sec2 ') + 'peq" style="width:auto;padding:0 12px" data-m="riConf" data-i="' + i + '" aria-pressed="' + !!it.conferido + '">' + (it.conferido ? '✓ Conferido' : '✓ Conferi') + '</button>') + '</div></div>'; }).join('') + '</div>' +
         '<button class="btn sec2 peq" data-m="riNovo">+ Produto que o app não leu</button>' +
+        '<button class="btn sec2 peq" data-m="riTodos">Conferi todos que estão sem dúvida</button>' +
         '<button class="btn" data-m="ok">✓ Confirmar os produtos</button><button class="btn sec2" data-m="nao">Voltar</button>';
     };
     const desenhar = (m) => { const md = m.querySelector('.modal') || m, y = md.scrollTop; md.innerHTML = corpo(); md.scrollTop = y; };
     modal(corpo(), {
       nao: () => { fecharModal(); fim(null); },
-      riNovo: (b, m) => { itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual' }); ordem.unshift(itens.length - 1); desenhar(m); },
+      riNovo: (b, m) => { itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual', fator: 0 }); ordem.unshift(itens.length - 1); desenhar(m); },
+      riConf: (b, m) => { const it = itens[Number(b.dataset.i)]; if (!it.conferido && motivos(it).length) { toast('Acerte antes: ' + motivos(it).join(', ') + '.'); return; } it.conferido = !it.conferido; desenhar(m); },
+      riTodos: (b, m) => { let n = 0; itens.forEach((it) => { if (!it.ignorar && !it.conferido && !motivos(it).length && it.qtd > 0) { it.conferido = true; n++; } }); desenhar(m); toast(n ? plural(n, 'item marcado', 'itens marcados') + ' como conferido.' : 'Nenhum item sem dúvida para marcar.'); },
       input: (el, m) => {
         const i = el.dataset && el.dataset.ri; if (i == null) return; const it = itens[Number(i)], c = el.dataset.c;
-        if (c === 'qtd' || c === 'vUnit') { it[c] = numBr(el.value) || 0; it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); }
-        else if (c === 'desc') it.desc = el.value;
-        else if (c === 'item') { it.ignorar = el.value === '-'; it.itemId = el.value === '-' ? '' : el.value; it.certeza = it.itemId ? 'escolhido' : ''; it.duvidas = (it.duvidas || []).filter((d) => !/legível/.test(d)); desenhar(m); }
+        if (c === 'qtd' || c === 'vUnit' || c === 'fator') {
+          it[c] = numBr(el.value) || 0; if (c !== 'fator') it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); if (c === 'fator') it.fCerteza = 'digitado';
+          const r = m.querySelector('[data-res="' + i + '"]'); if (r) r.innerHTML = resTxt(it);
+        } else if (c === 'desc') it.desc = el.value;
+        else if (c === 'un') { it.un = el.value; it.conferido = false; acharFator(it); desenhar(m); }
+        else if (c === 'item') { it.ignorar = el.value === '-'; it.itemId = el.value === '-' ? '' : el.value; it.certeza = it.itemId ? 'escolhido' : ''; it.conferido = false; it.duvidas = (it.duvidas || []).filter((d) => !/legível/.test(d)); acharFator(it); desenhar(m); }
       },
-      ok: () => {
-        const falta = itens.filter((it) => !it.ignorar && (!it.itemId || !(it.qtd > 0)));
-        if (falta.length) { toast('Acerte: ' + falta.map((it) => it.desc || 'produto novo').slice(0, 3).join(', ') + (falta.length > 3 ? '…' : '') + ' (escolha o produto e a quantidade, ou "Não entra no estoque").'); return; }
+      ok: (b, m) => {
+        const falta = itens.filter((it) => !it.ignorar && (!it.itemId || !(it.qtd > 0) || !(it.fator > 0)));
+        if (falta.length) { toast('Acerte: ' + falta.map((it) => it.desc || 'produto novo').slice(0, 3).join(', ') + (falta.length > 3 ? '…' : '') + ' (produto, quantidade e conversão, ou "Não entra no estoque").'); return; }
+        const semConf = itens.filter((it) => !it.ignorar && !it.conferido);
+        if (semConf.length) { toast('Falta conferir ' + plural(semConf.length, 'item', 'itens') + ': ' + semConf.map((it) => it.desc).slice(0, 2).join(', ') + (semConf.length > 2 ? '…' : '') + '. Toque em ✓ Conferi.'); return; }
         S.lembrarItensNf(cnpj, itens.filter((it) => it.fonte !== 'saipos'));
-        fecharModal(); fim(itens.map((it) => ({ desc: it.desc, codigo: it.codigo || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
+        fecharModal(); fim(itens.map((it) => ({ desc: it.desc, codigo: it.codigo || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, fator: Number(it.fator) || 1, unEst: unEst(it), itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
       }
     });
   }
