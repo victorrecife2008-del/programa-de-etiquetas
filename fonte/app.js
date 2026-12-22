@@ -1492,7 +1492,9 @@
   function chaveDoTexto(linhas) {
     const ts = linhas.map((l) => String(l.text || '').replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/\D/g, ''));
     const cands = []; ts.forEach((t, i) => { if (t.length >= 20) { cands.push(t); if (i + 1 < ts.length) cands.push(t + ts[i + 1]); } });
-    for (const t of cands) for (let k = 0; k + 44 <= t.length; k++) { const c = t.slice(k, k + 44), i = S.lerChaveNfe(c); if (i && i.valida) return c; }
+    const UF = new Set([11, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 35, 41, 42, 43, 50, 51, 52, 53]);
+    const forma = (c) => UF.has(Number(c.slice(0, 2))) && Number(c.slice(2, 4)) >= 6 && Number(c.slice(4, 6)) >= 1 && Number(c.slice(4, 6)) <= 12 && /^(55|65|57|67)$/.test(c.slice(20, 22));
+    for (const t of cands) for (let k = 0; k + 44 <= t.length; k++) { const c = t.slice(k, k + 44); if (!forma(c)) continue; const i = S.lerChaveNfe(c); if (i && i.valida) return c; }
     return '';
   }
   // lê o texto da nota tentando os formatos (realçado, preto e branco, cor) e fica com o que leu melhor
@@ -1558,8 +1560,9 @@
       for (let a = 0; a < faixa.length; a++) for (let b = 0; b < faixa.length; b++) for (let c = 0; c < faixa.length; c++) {
         const A = faixa[a], B = faixa[b], C = faixa[c];
         if (!(A.cx < B.cx && B.cx < C.cx) || sobrepoe(A, B) || sobrepoe(B, C) || sobrepoe(A, C)) continue;
-        const q = A.v, u = B.v, t = C.v; if (!(q > 0 && u > 0 && t > 0)) continue;
-        if (Math.abs(q * u - t) > Math.max(0.05, t * 0.005)) continue;
+        const q = A.v, u = B.v, t = C.v; if (!(q >= 0.01 && u >= 0.05 && t >= 0.5)) continue;
+        if (!B.certo && !C.certo) continue; // pelo menos um dos valores tem que ter sido lido com a vírgula
+        if (Math.abs(q * u - t) > Math.max(0.02, t * 0.005)) continue;
         const n = (A.certo ? 1 : 0) + (B.certo ? 1 : 0) + (C.certo ? 1 : 0) - (C.cx - A.cx) / 1e5;
         if (n > melhorN) { melhorN = n; achou = [A, B, C]; }
       }
