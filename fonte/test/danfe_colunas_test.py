@@ -21,6 +21,10 @@ async def main():
         check(len(it)>1 and it[1][:5]==['MUSSARELA BARRA TIROLEZ',12.5,'KG',29.9,373.75], 'segundo produto certo')
         check(r['chave']=='26261207534303000133550010014851521148951982', 'chave pelo texto, com dígito conferido')
         check(r['num']=='1485152', 'número da nota pelo texto')
+        # palavras reais da nota da Comal escaneada pelo celular (2ª passada): "32" "145" (vírgula sumiu) e "118320"
+        R=json.load(open('test/danfe_comal_real.json'))
+        rr=await pg.evaluate("(L) => window.__leitorNota.itensDaDanfe(L).map((x) => [x.desc, x.qtd, x.un, x.vUnit, x.vTot, x.codigo, x.ncm])", R)
+        check(len(rr)==1 and rr[0][0].startswith('LOMBO CANADENSE DEFUMADO FRIELLA') and rr[0][1]==32.145 and rr[0][3]==36.81 and rr[0][2]=='KG' and rr[0][6]=='16010000', f'nota real da Comal: {rr}')
         sem = [x for x in L if x.get('extra')]
         L2 = [x for x in L if not x.get('extra')]
         r2=await pg.evaluate("(L) => window.__leitorNota.itensDaDanfe(L).length", L2)

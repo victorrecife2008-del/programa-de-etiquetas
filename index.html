@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '3ebb5137e9'; window.__VERSAO_EM = '2026-12-22T14:34:16Z';
+window.__VERSAO = '34a22dec49'; window.__VERSAO_EM = '2026-12-22T14:36:49Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -5174,7 +5174,8 @@ const BtPrinter = (() => {
       else if (/^\d{3,7}$/.test(t)) { nums.push(Object.assign({}, w, { v: Number(t) / 100, certo: false })); nums.push(Object.assign({}, w, { v: Number(t) / 1000, certo: false })); } });
     // "32 145": dois pedaços de número colados (a vírgula virou espaço)
     const sd = ws.filter((w) => !w.codigo && /^\d{1,4}$/.test(soDig(w.text))).sort((a, b) => a.cy - b.cy || a.cx - b.cx);
-    for (let i = 0; i + 1 < sd.length; i++) { const a = sd[i], b = sd[i + 1]; if (Math.abs(a.cy - b.cy) < a.hh * 0.6 && b.bbox.x0 - a.bbox.x1 < a.hh * 0.9 && b.bbox.x0 > a.bbox.x1 - 2 && /^\d{2,3}$/.test(soDig(b.text)))
+    for (const a of sd) { const b = sd.filter((o) => o !== a && Math.abs(o.cy - a.cy) < a.hh * 0.6 && o.bbox.x0 > a.bbox.x1 - 2).sort((x, y) => x.bbox.x0 - y.bbox.x0)[0];
+      if (!b || b.bbox.x0 - a.bbox.x1 >= a.hh * 2 || !/^\d{2,3}$/.test(soDig(b.text))) continue;
       nums.push({ text: soDig(a.text) + ',' + soDig(b.text), conf: Math.min(a.conf, b.conf), bbox: { x0: a.bbox.x0, y0: Math.min(a.bbox.y0, b.bbox.y0), x1: b.bbox.x1, y1: Math.max(a.bbox.y1, b.bbox.y1) }, cx: (a.bbox.x0 + b.bbox.x1) / 2, cy: (a.cy + b.cy) / 2, hh: a.hh, v: Number(soDig(a.text) + '.' + soDig(b.text)), certo: false }); }
     const itens = [], usados = new Set();
     // agrupa números da mesma faixa (mesma altura na página)
@@ -5199,12 +5200,12 @@ const BtPrinter = (() => {
       // descrição: palavras com letras à esquerda da quantidade, na mesma faixa (ou logo acima)
       const perto = ws.filter((w) => w.cx < nq.bbox.x0 - altura * 0.5 && w.cy > y - altura * 1.6 && w.cy < y + altura * 0.9).sort((a, b) => (Math.abs(a.cy - b.cy) < altura * 0.6 ? a.cx - b.cx : a.cy - b.cy));
       const desc = perto.filter((w) => /[A-Za-zÀ-ú]{2,}/.test(w.text) && !/^(CST|CFOP|COD|NCM|CLASS|CCLASSTRIB|VOL)\b/i.test(w.text.replace(/[^A-Za-z]/g, '')) && !UNS_TXT.test(w.text)).map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
-      const abaixo = ws.filter((w) => w.cy > y - altura && w.cy < y + altura * 2.6);
+      const abaixo = ws.filter((w) => w.cy > y - altura * 1.2 && w.cy < y + altura * 3.5).sort((a, b) => (Math.abs(a.cy - b.cy) < altura * 0.6 ? a.cx - b.cx : a.cy - b.cy));
       const un = (abaixo.find((w) => UNS_TXT.test(w.text) && Math.abs(w.cx - nq.cx) < (nq.bbox.x1 - nq.bbox.x0) * 2.5) || abaixo.find((w) => UNS_TXT.test(w.text)) || { text: 'UN' }).text.replace('.', '').toUpperCase();
       const txtFaixa = abaixo.map((w) => w.text).join(' '), cod = (txtFaixa.match(/C[OÓ]D\.?\s*:?\s*(\d{2,})/i) || [])[1] || '', ncm = (txtFaixa.match(/\b(\d{8})\b/) || [])[1] || '';
       const conf = Math.min(...achou.map((n) => Number(n.conf) || 0), ...(perto.length ? perto.map((w) => Number(w.conf) || 0) : [100]));
       if (!desc && achou.some((n) => !n.certo)) { achou.forEach((n) => usados.delete(n)); continue; } // sem nome e com número adivinhado: não confia
-      itens.push({ codigo: cod, desc: desc || 'Produto sem nome lido', ncm, un, qtd: nq.v, vUnit: nu.v, vTot: nt.v, conf, porPosicao: true });
+      itens.push({ codigo: cod, desc: desc || 'Produto sem nome lido', ncm, un, qtd: nq.v, vUnit: nu.v, vTot: nt.certo ? nt.v : Math.round(nq.v * nu.v * 100) / 100, conf, porPosicao: true });
     }
     return itens;
   }
