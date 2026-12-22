@@ -1596,7 +1596,11 @@ const Store = (() => {
     const movs = [], pulados = [], jaSaipos = [];
     if (Array.isArray(q.nfItens) && q.nfItens.length) {
       const lidas = (estoqueRel(loja) || {}).nfsLidas || {};
-      q.nfItens.forEach((it) => {
+      // o que quem conferiu pesou/contou e o valor que pôs valem mais que a leitura da foto (o XML é exato e fica como está)
+      const doConf = {}; (q.conferencia || []).forEach((c, k) => { const pi = Object.assign({}, (q.itens || [])[k] || {}, { nome: c.nome, produtoId: c.produtoId }); const id = itemEstoqueDoPedido(loja, pi); if (id && !doConf[id]) doConf[id] = { qtd: Number(c.recebida) || 0, preco: Number(c.preco) || 0, usado: false }; });
+      q.nfItens.forEach((it0) => {
+        let it = it0; const cf = it0.fonte !== 'xml' && it0.itemId && doConf[it0.itemId];
+        if (cf) { if (cf.usado) return; cf.usado = true; it = Object.assign({}, it0, { qtd: cf.qtd, vUnit: cf.preco > 0 ? cf.preco : (Number(it0.vUnit) || 0) / (Number(it0.fator) > 0 ? Number(it0.fator) : 1), fator: 1 }); }
         if (it.ignorar || !(Number(it.qtd) > 0)) { if (!it.ignorar) pulados.push(it.desc); return; }
         if (!it.itemId) { pulados.push(it.desc); return; }
         if (it.fonte === 'saipos' || (nf && Object.keys(lidas).some((x) => x.startsWith(nf + '|' + it.itemId + '|')))) { jaSaipos.push(it.desc); return; }
@@ -1615,7 +1619,8 @@ const Store = (() => {
       if (!itemId) { pulados.push(c.nome); return; }
       const lidas = (estoqueRel(loja) || {}).nfsLidas || {};
       if (nf && Object.keys(lidas).some((x) => x.startsWith(nf + '|' + itemId + '|'))) { jaSaipos.push(c.nome); return; } // essa NF já entrou pela importação da Saipos
-      const r = movimentarEstoque(loja, { itemId, tipo: 'entrada', qtd: c.recebida, motivo: 'Entrada por NF', obs, custo: Number(pi.preco) > 0 ? Number(pi.preco) : undefined });
+      const pr = Number(c.preco) > 0 ? Number(c.preco) : Number(pi.preco);
+      const r = movimentarEstoque(loja, { itemId, tipo: 'entrada', qtd: c.recebida, motivo: 'Entrada por NF', obs, custo: pr > 0 ? pr : undefined });
       if (r.ok) movs.push({ mov: r.mov, itemId, nome: r.item.nome, qtd: c.recebida, unidade: r.item.unidade });
     });
     if (mudouLig) { mem.config.pedidoVinc = lig; salvarConfig(); }
