@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '34a22dec49'; window.__VERSAO_EM = '2026-12-22T14:36:49Z';
+window.__VERSAO = 'a5a44b42f8'; window.__VERSAO_EM = '2026-12-22T14:39:38Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -1995,7 +1995,7 @@ const Store = (() => {
       if (!certeza) {
         const A = palavrasNf(it.desc); let best = '', sc = 0;
         const mesmoNcm = (ncmIdx[String(it.ncm || '').replace(/\D/g, '')]) || {};
-        doc.itens.forEach((i) => { const B = palavrasNf(i.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); const v = n / Math.max(1, Math.min(A.size, B.size)) + (mesmoNcm[i.id] ? 0.3 : 0); if (v > sc) { sc = v; best = i.id; } });
+        doc.itens.forEach((i) => { const B = palavrasNf(i.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; else if (w.length >= 4 && [...B].some((x) => x.length >= 4 && (x.startsWith(w.slice(0, 4)) && w.startsWith(x.slice(0, 4))))) n += 0.5; }); const v = n / Math.max(1, Math.min(A.size, B.size)) + (mesmoNcm[i.id] ? 0.3 : 0); if (v > sc) { sc = v; best = i.id; } });
         if (sc >= 0.5) { itemId = best; certeza = 'parecido'; }
         else { const ids = Object.keys(mesmoNcm); if (ids.length === 1) { itemId = ids[0]; certeza = 'ncm'; } } // só um item do estoque com esse NCM: sugere
       }
@@ -5256,7 +5256,7 @@ const BtPrinter = (() => {
       const ncmIdx = S.ncmsDoEstoque(loja);
       const lista = (it) => {
         const A = palavras(it.desc), q = S.norm(busca), mesmo = ncmIdx[String(it.ncm || '').replace(/\D/g, '')] || {};
-        const sc = est.map((e) => { const B = palavras(e.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); return { e, n: n + (mesmo[e.id] ? 2 : 0), ncm: !!mesmo[e.id] }; });
+        const sc = est.map((e) => { const B = palavras(e.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; else if (w.length >= 4 && [...B].some((x) => x.length >= 4 && x.slice(0, 4) === w.slice(0, 4))) n += 0.5; }); return { e, n: n + (mesmo[e.id] ? 2 : 0), ncm: !!mesmo[e.id] }; });
         const L = q ? sc.filter((x) => S.norm(x.e.nome).includes(q)) : sc.filter((x) => x.n > 0);
         return L.sort((a, b) => b.n - a.n || a.e.nome.localeCompare(b.e.nome, 'pt-BR')).slice(0, 12);
       };

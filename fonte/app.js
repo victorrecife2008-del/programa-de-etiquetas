@@ -1629,7 +1629,7 @@
       const ncmIdx = S.ncmsDoEstoque(loja);
       const lista = (it) => {
         const A = palavras(it.desc), q = S.norm(busca), mesmo = ncmIdx[String(it.ncm || '').replace(/\D/g, '')] || {};
-        const sc = est.map((e) => { const B = palavras(e.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); return { e, n: n + (mesmo[e.id] ? 2 : 0), ncm: !!mesmo[e.id] }; });
+        const sc = est.map((e) => { const B = palavras(e.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; else if (w.length >= 4 && [...B].some((x) => x.length >= 4 && x.slice(0, 4) === w.slice(0, 4))) n += 0.5; }); return { e, n: n + (mesmo[e.id] ? 2 : 0), ncm: !!mesmo[e.id] }; });
         const L = q ? sc.filter((x) => S.norm(x.e.nome).includes(q)) : sc.filter((x) => x.n > 0);
         return L.sort((a, b) => b.n - a.n || a.e.nome.localeCompare(b.e.nome, 'pt-BR')).slice(0, 12);
       };

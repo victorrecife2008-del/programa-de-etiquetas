@@ -1541,7 +1541,7 @@ const Store = (() => {
       if (!certeza) {
         const A = palavrasNf(it.desc); let best = '', sc = 0;
         const mesmoNcm = (ncmIdx[String(it.ncm || '').replace(/\D/g, '')]) || {};
-        doc.itens.forEach((i) => { const B = palavrasNf(i.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); const v = n / Math.max(1, Math.min(A.size, B.size)) + (mesmoNcm[i.id] ? 0.3 : 0); if (v > sc) { sc = v; best = i.id; } });
+        doc.itens.forEach((i) => { const B = palavrasNf(i.nome); let n = 0; A.forEach((w) => { if (B.has(w)) n++; else if (w.length >= 4 && [...B].some((x) => x.length >= 4 && (x.startsWith(w.slice(0, 4)) && w.startsWith(x.slice(0, 4))))) n += 0.5; }); const v = n / Math.max(1, Math.min(A.size, B.size)) + (mesmoNcm[i.id] ? 0.3 : 0); if (v > sc) { sc = v; best = i.id; } });
         if (sc >= 0.5) { itemId = best; certeza = 'parecido'; }
         else { const ids = Object.keys(mesmoNcm); if (ids.length === 1) { itemId = ids[0]; certeza = 'ncm'; } } // só um item do estoque com esse NCM: sugere
       }
