@@ -1201,6 +1201,24 @@
       '<br><span class="dica" style="margin:0">' + (f.em ? S.fmtData(new Date(f.em), true) : '') + (!ok && !des && f.erro ? ' · ' + esc(f.erro) : '') + '</span></span>' +
       (!ok && !des && S.financeiroLigado() ? '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-a="finReenviar">Tentar de novo</button>' : '') + '</div>';
   }
+  // entrega com nota fiscal que não tem pedido: cria o pedido na hora e abre a conferência pela nota
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a="semPedido"]'); if (!b) return;
+    const lojas = S.lojasPermitidas ? S.lojasPermitidas() : S.lojas().map((l) => l.nome), minha = S.minhaLoja();
+    modal('<h3>Entrega com nota sem pedido</h3><p class="dica" style="margin:0">Para mercadoria que chegou com nota fiscal e não está em Pedidos. Os produtos entram pela nota.</p>' +
+      '<div class="campo"><label class="lbl" for="sp-forn">Fornecedor</label><input id="sp-forn" class="inp" list="sp-forns" placeholder="Pode deixar em branco: pego da nota" autocomplete="off"><datalist id="sp-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
+      '<div class="campo"><label class="lbl" for="sp-loja">Loja que recebeu</label><select id="sp-loja" class="inp">' + lojas.map((l) => { const n = typeof l === 'string' ? l : l.nome; return '<option' + (S.norm(n) === S.norm(minha) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div>' +
+      '<button class="btn" data-m="ok">Continuar: nota e produtos</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
+      nao: fecharModal,
+      ok: async (bb, m) => {
+        const forn = ($('#sp-forn', m).value || '').trim(), loja = $('#sp-loja', m).value || minha;
+        const p = S.novoPedido({ fornecedor: forn, loja, dia: S.diaKey(new Date()), itens: [], valor: 0, semPedido: true });
+        try { p.seq = await S.proximoNumeroPedido(); } catch (e2) { /* numera depois */ }
+        S.salvarPedido(p); fecharModal();
+        receberPedidoItens(p, () => { location.hash = '#/pedidos/' + p.id; atualizar(); });
+      }
+    });
+  });
   // chave do administrador: liga/pausa o envio das contas a pagar ao app Financeiro
   const fmtDiaCurto = (k) => k ? k.slice(8, 10) + '/' + k.slice(5, 7) + '/' + k.slice(0, 4) : '';
   function finChaveHtml() {
@@ -1988,6 +2006,12 @@
     const totalTxt = (k) => rc[k] > 0 && vr[k] > 0 ? '= <b>' + valorPedTxt({ valor: Math.round(rc[k] * vr[k] * 100) / 100 }) + '</b>' : '';
     const corpo = () => {
       const feitos = Object.keys(mk).length;
+      if (!itens.length) return '<h3>Entrega sem pedido' + (p.fornecedor ? ' · ' + esc(p.fornecedor) : '') + '</h3><p class="dica" style="margin:0">Os produtos entram pela <b>nota fiscal</b>: anexe o <b>XML</b> (exato) ou escaneie a nota e toque em <b>Ler os produtos da nota</b>. Depois confira peso e valor na lista de produtos.</p>' +
+        (nfSt.nfItens && nfSt.nfItens.length ? '<div class="card" style="padding:10px 12px;border-left:4px solid var(--green)"><b>' + plural(nfSt.nfItens.filter((x) => !x.ignorar).length, 'produto vai', 'produtos vão') + ' entrar no estoque</b>' + nfSt.nfItens.filter((x) => !x.ignorar).map((x) => '<div style="font-size:13px;display:flex;justify-content:space-between;gap:8px"><span>' + esc(x.desc) + '</span><b>' + S.fmtNum(x.qtd * (x.fator || 1)) + ' ' + esc(String(x.unEst || x.un || '').toLowerCase()) + '</b></div>').join('') + '</div>' : '') +
+        nfBlocoHtml(nfSt) +
+        '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(quem) + '" autocomplete="name"></div>' +
+        '<div class="campo"><label class="lbl" for="rc-obs">Observação (opcional)</label><input id="rc-obs" class="inp" value="' + esc(obs) + '"></div>' +
+        '<button class="btn" data-m="fim">✓ Confirmar recebimento</button><button class="btn sec2" data-m="nao">Cancelar</button>';
       return '<h3>Conferir entrega · ' + esc(p.fornecedor) + '</h3><p class="dica" style="margin:0">Marque <b>✓</b> no que chegou e <b>✗</b> no que não chegou. Confira o <b>peso ou quantidade</b> e o <b>valor</b> de cada item. ' + feitos + ' de ' + itens.length + ' conferidos.</p>' +
         '<button class="btn sec2 peq" data-m="todos">✓ Chegou tudo</button>' +
         '<div style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:6px">' + itens.map((i, k) => {
@@ -2021,7 +2045,7 @@
       nfFoto: (b, m) => { guardar(m); nfH.nfFoto(b, m); },
       bolEscanear: (b, m) => { guardar(m); nfH.bolEscanear(b, m); },
       nfLer: (b, m) => { guardar(m); nfH.nfLer(b, m); },
-      nao: fecharModal,
+      nao: () => { fecharModal(); if (p.semPedido) { const q = S.pedido(p.id); if (q && q.status === 'aguardando' && !(q.itens || []).length) S.excluirPedido(q.id); atualizar(); } },
       input: (el, m) => {
         if (nfH.nfInput(el, m)) return; if (el.id === 'rc-nome') quem = el.value; if (el.id === 'rc-obs') obs = el.value;
         const kq = el.dataset && el.dataset.rq, kv = el.dataset && el.dataset.rv;
@@ -2040,6 +2064,7 @@
         if (falta.length) { toast('Falta conferir ' + plural(falta.length, 'item', 'itens') + ': marque ✓ ou ✗.'); return; }
         const semValor = itens.map((i, k) => k).filter((k) => rc[k] > 0 && !(vr[k] > 0));
         if (semValor.length) { toast('Coloque o valor que chegou de: ' + semValor.map((k) => itens[k].nome).slice(0, 3).join(', ') + (semValor.length > 3 ? '…' : '') + '.'); const x = m.querySelector('[data-rv="' + semValor[0] + '"]'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } return; }
+        if (!itens.length && !(nfSt.nfItens && nfSt.nfItens.some((x) => x.itemId && !x.ignorar))) { toast(nfSt.semNota ? 'Entrega sem pedido precisa da nota: os produtos entram por ela.' : 'Leia os produtos da nota (XML ou foto) e ligue ao estoque antes de confirmar.'); const b2 = m.querySelector('#nf-bloco'); if (b2) b2.scrollIntoView({ block: 'center' }); return; }
         if (!quem) { toast('Escreva quem recebeu.'); $('#rc-nome', m).focus(); return; }
         if (nfFaltando(nfSt)) { toast('Escaneie a nota fiscal ou digite o número. Se não veio nota, toque em "Chegou sem nota".'); const b2 = m.querySelector('#nf-bloco'); if (b2) b2.scrollIntoView({ block: 'center' }); return; }
         if (boletoFaltando(nfSt)) { toast(MSG_BOLETO); const b3 = m.querySelector('#nf-bloco'); if (b3) b3.scrollIntoView({ block: 'center' }); return; }
@@ -2049,6 +2074,11 @@
         const q = S.pedido(p.id);
         Object.assign(q, { status: dif.length ? 'problema' : 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: [resumo, obs].filter(Boolean).join(' · '), conferencia: conf });
         gravarNfNoPedido(q, nfSt);
+        if (q.semPedido) {
+          if (!q.fornecedor) q.fornecedor = (nfSt.xml && (nfSt.xml.nota.fantasia || nfSt.xml.nota.fornecedor)) || (q.nf && q.nf.cnpj ? 'CNPJ ' + fmtCnpj(q.nf.cnpj) : 'Fornecedor');
+          q.status = 'recebido'; q.obsRecebimento = ['Entrega sem pedido', obs].filter(Boolean).join(' · ');
+          const its = (nfSt.nfItens || []).filter((x) => !x.ignorar); q.valor = (q.nf && q.nf.valor) || Math.round(its.reduce((a, x) => a + (x.vTot || x.qtd * x.vUnit || 0), 0) * 100) / 100;
+        }
         S.salvarPedido(q); fecharModal();
         const fim2 = () => { if (depois) depois(); else atualizar(); };
         darEntradaPedido(q.id, (r) => { toast((dif.length ? 'Entrega conferida com ' + plural(dif.length, 'diferença', 'diferenças') : 'Entrega conferida') + (r && r.n ? ' · entrada de ' + plural(r.n, 'item', 'itens') + ' no estoque.' : '.')); enviarFinanceiro(q.id, 'enviar'); fim2(); });
@@ -2173,7 +2203,7 @@
         return '<button class="chip" role="tab" data-a="lojaP" data-v="' + esc(v) + '" aria-pressed="' + (S.norm(ui.pedLoja) === S.norm(v)) + '" style="white-space:nowrap">' + esc(t) + (n ? ' <b>' + n + '</b>' : '') + '</button>'; }).join('') + '</div>';
     let html = '<header class="hdr"><h1><span class="sup">Entregas de fornecedores</span>Pedidos da semana</h1></header><div class="sec">' +
       abasPedidos('rec') +
-      '<a class="btn" href="#/pedidos/novo">' + I.mais + 'Novo pedido</a>' + finChaveHtml() +
+      '<a class="btn" href="#/pedidos/novo">' + I.mais + 'Novo pedido</a>' + '<button class="btn sec2" data-a="semPedido">📥 Entrega com nota que não está em Pedidos</button>' + finChaveHtml() +
       '<div class="card linha" style="padding:6px"><button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="-1" aria-label="Semana anterior">‹</button>' +
       '<span class="tx" style="text-align:center"><span class="t1">' + (ui.pedSem === 0 ? 'Esta semana' : ui.pedSem === 1 ? 'Próxima semana' : ui.pedSem === -1 ? 'Semana passada' : 'Semana') + '</span><span class="t2">' + S.fmtData(ini, true).slice(0, 5) + ' a ' + S.fmtData(fim, true).slice(0, 5) + ' · ' + plural(lista.length, 'a receber', 'a receber') + (lista.some((p) => p.valor > 0) ? ' · ' + valorPedTxt({ valor: lista.reduce((a, p) => a + (Number(p.valor) || 0), 0) }) : '') + (rec ? ' · ' + rec + ' conferido' + (rec > 1 ? 's' : '') : '') + '</span></span>' +
       '<button class="btn sec2 peq" style="width:auto;padding:0 14px" data-a="sem" data-v="1" aria-label="Próxima semana">›</button></div>' + abas + '</div>';

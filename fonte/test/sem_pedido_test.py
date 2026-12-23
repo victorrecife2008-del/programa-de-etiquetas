@@ -1,0 +1,52 @@
+import asyncio, pathlib, sys
+from playwright.async_api import async_playwright
+URL='http://localhost:8765/'
+falhas=[]
+def check(c,m):
+    print(('OK   ' if c else 'FALHA')+' '+m)
+    if not c: falhas.append(m)
+async def ir(pg, h):
+    await pg.evaluate("(h) => { const a = document.createElement('a'); a.href = h; document.body.appendChild(a); a.click(); a.remove(); }", h); await pg.wait_for_timeout(300)
+async def main():
+    async with async_playwright() as p:
+        b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+        ctx=await b.new_context(viewport={'width':420,'height':900})
+        await ctx.add_init_script('window.__SEED = ' + pathlib.Path('test/seed.json').read_text(encoding='utf-8') + ';')
+        await ctx.add_init_script(path='test/firebase_mock.js')
+        await ctx.route('**/fonts.g*/**', lambda r: r.abort())
+        pg=await ctx.new_page(); erros=[]; pg.on('pageerror', lambda e: erros.append(str(e)))
+        await pg.goto(URL); await pg.wait_for_selector('#l-email')
+        await pg.fill('#l-email', await pg.evaluate('FirebaseSync.DONO')); await pg.fill('#l-senha','senha-teste'); await pg.click('#f-login button[type=submit]')
+        await pg.wait_for_selector('.nav')
+        L = await pg.evaluate("Store.minhaLoja()")
+        await pg.evaluate("""(L) => { const d = new Date(2026, 11, 1, 10).toISOString(); Store.importarMovimentos(L, [{ em: d, nome: 'LOMBINHO DEFUMADO PEÇA', motivo: 'Ajuste', qtd: 2, unidade: 'KG' }], {}); }""", L)
+        await pg.wait_for_timeout(400)
+        n0 = await pg.evaluate("Store.pedidos().length")
+        await ir(pg, '#/pedidos')
+        await pg.click('[data-a="semPedido"]'); await pg.wait_for_selector('.modal >> text=Entrega com nota sem pedido')
+        await pg.click('.modal [data-m="ok"]'); await pg.wait_for_selector('#nf-bloco')
+        t = await pg.inner_text('.modal')
+        check('Entrega sem pedido' in t and 'Chegou tudo' not in t, 'abre a conferência pela nota, sem lista de pedido')
+        await pg.click('[data-m="bolSem"]'); await pg.wait_for_timeout(100)
+        await pg.click('[data-m="fim"]'); await pg.wait_for_timeout(300)
+        check('Leia os produtos da nota' in await pg.inner_text('.toast'), 'não confirma sem os produtos da nota')
+        await pg.set_input_files('#nf-xml', 'test/nfe_comal.xml')
+        await pg.wait_for_selector('.modal >> text=Produtos da nota nº 1485152', timeout=15000)
+        v = await pg.evaluate("document.querySelector('.modal select[data-c=item]').value")
+        await pg.select_option('.modal select[data-c="item"]', v); await pg.wait_for_timeout(150)
+        await pg.click('.modal [data-m="riTodos"]'); await pg.click('.modal [data-m="ok"]'); await pg.wait_for_selector('#nf-bloco'); await pg.wait_for_timeout(300)
+        t = await pg.inner_text('.modal')
+        check('1 produto vai entrar no estoque' in t and 'LOMBO CANADENSE' in t, f'mostra o que vai entrar: {t[:200]!r}')
+        await pg.click('[data-m="fim"]'); await pg.wait_for_timeout(1500)
+        r = await pg.evaluate("""(L) => { const p = Store.pedidos().find((x) => x.semPedido); return { n: Store.pedidos().length, forn: p && p.fornecedor, st: p && p.status, valor: p && p.valor, seq: p && p.seq, sal: Store.estoqueRel(L).itens.find((i) => i.nome === 'LOMBINHO DEFUMADO PEÇA').atual }; }""", L)
+        check(r['n'] == n0 + 1 and r['st'] == 'recebido' and r['forn'] == 'COMAL COMERCIO ATACADISTA DE ALIMENTOS' and r['valor'] == 1183.26 and r['seq'], f'criou o pedido já recebido, com fornecedor e valor da nota: {r}')
+        check(abs(r['sal'] - 34.145) < 0.001, f'entrou no estoque: {r["sal"]}')
+        # cancelar não deixa pedido vazio para trás
+        await ir(pg, '#/pedidos')
+        await pg.click('[data-a="semPedido"]'); await pg.wait_for_selector('.modal >> text=Entrega com nota sem pedido')
+        await pg.click('.modal [data-m="ok"]'); await pg.wait_for_selector('#nf-bloco')
+        await pg.click('.modal [data-m="nao"]'); await pg.wait_for_timeout(400)
+        check(await pg.evaluate("Store.pedidos().length") == n0 + 1, 'cancelar apaga o pedido vazio')
+        check(not erros, f'sem erros: {erros}')
+        await b.close()
+asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)
