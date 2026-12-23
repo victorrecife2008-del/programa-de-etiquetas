@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '97788eed39'; window.__VERSAO_EM = '2026-12-23T17:34:46Z';
+window.__VERSAO = '8c700393a6'; window.__VERSAO_EM = '2026-12-23T17:38:37Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -5342,7 +5342,7 @@ const BtPrinter = (() => {
       const q = S.norm(it.busca || '').trim(), pals = q.split(/\s+/).filter(Boolean);
       const L = est.filter((e) => { const n = S.norm(e.nome); return pals.every((w) => n.includes(w)); });
       const i = itens.indexOf(it);
-      return (L.length ? L.slice(0, q ? 8 : 40).map((e) => '<button class="btn sec2 peq" style="justify-content:flex-start;text-align:left;min-height:38px" data-m="riPick" data-i="' + i + '" data-id="' + esc(e.id) + '">' + esc(e.nome) + ' <span class="dica" style="margin:0 0 0 auto">' + esc(String(e.unidade || '').toLowerCase()) + (Number(e.atual) ? ' · tem ' + S.fmtNum(Number(e.atual)) : '') + '</span></button>').join('') + (!q && L.length > 40 ? '<span class="dica" style="margin:0">… digite para achar os outros ' + (L.length - 40) + '.</span>' : '')
+      return (L.length ? L.slice(0, q ? 8 : 40).map((e) => '<button class="btn sec2 peq" style="justify-content:flex-start;text-align:left;min-height:38px" data-m="riPick" data-i="' + i + '" data-id="' + esc(e.id) + '">' + esc(e.nome) + ' <span class="dica" style="margin:0 0 0 auto">' + esc(String(e.unidade || '').toLowerCase()) + (Number(e.atual) ? ' · tem ' + S.fmtNum(Number(e.atual)) : '') + (e.ultimaCompra && Number(e.ultimaCompra.valor) > 0 ? ' · ' + brl(Number(e.ultimaCompra.valor)) : Number(e.custo) > 0 ? ' · ' + brl(Number(e.custo)) : '') + '</span></button>').join('') + (!q && L.length > 40 ? '<span class="dica" style="margin:0">… digite para achar os outros ' + (L.length - 40) + '.</span>' : '')
         : '<span class="dica" style="margin:0">Nada com "' + esc(it.busca) + '" no estoque.</span>') + '<button class="lnk" data-m="riPick" data-i="' + i + '" data-id="-" style="align-self:flex-start">Não entra no estoque</button>';
     };
     const resTxt = (it) => {
@@ -5359,7 +5359,7 @@ const BtPrinter = (() => {
           const difUn = it.itemId && !it.ignorar && (it.un !== ue || it.fator !== 1);
           return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : it.conferido ? 'var(--green)' : '#1E4E80') + '">' +
             (it.fonte === 'manual' ? (it.itemId && !it.buscando ? '<div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px;flex:1">' + esc((porId.get(it.itemId) || {}).nome || it.desc) + '</b><button class="lnk" data-m="riTrocar" data-i="' + i + '">Trocar</button></div>'
-                : '<input class="inp" data-ri="' + i + '" data-c="busca" value="' + esc(it.busca || '') + '" placeholder="Digite para procurar o produto no estoque…" autocomplete="off"><div id="ri-sug-' + i + '" style="display:flex;flex-direction:column;gap:4px">' + sugEst(it) + '</div>')
+                : '<input class="inp" data-ri="' + i + '" data-c="busca" value="' + esc(it.busca || '') + '" placeholder="Digite o nome do produto…" autocomplete="off" enterkeyhint="done" onkeydown="if(event.key===\'Enter\'){event.preventDefault();var b=document.querySelector(\'#ri-sug-' + i + ' [data-m=riPick]\');if(b)b.click();}"><div id="ri-sug-' + i + '" style="display:flex;flex-direction:column;gap:4px">' + sugEst(it) + '</div>')
               : it.novo ? '<input class="inp" data-ri="' + i + '" data-c="desc" value="' + esc(it.desc) + '" placeholder="Nome do produto na nota">' : '<b style="font-size:14px">' + esc(it.desc) + '</b>') +
             (mv.length ? '<span style="font-size:13px;color:#B26A00">⚠ ' + esc(mv.join(' · ')) + '</span>' : '') +
             '<div style="display:grid;grid-template-columns:1fr 0.8fr 1fr;gap:6px">' +
@@ -5368,6 +5368,7 @@ const BtPrinter = (() => {
             '<label style="font-size:12px;color:var(--quiet)">Valor por ' + esc(it.un.toLowerCase()) + '<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="vUnit" value="' + (it.vUnit > 0 ? String(it.vUnit).replace('.', ',') : '') + '"></label></div>' +
             (it.fonte === 'manual' ? '' : '<label style="font-size:12px;color:var(--quiet)">Produto no sistema<select class="inp" data-ri="' + i + '" data-c="item">' + opts(it.ignorar ? '-' : it.itemId) + '</select></label>') +
             (difUn ? '<div style="display:flex;align-items:center;gap:6px;font-size:14px;flex-wrap:wrap;background:var(--bg2,#f6f1e7);border-radius:8px;padding:6px 8px"><span>Conversão: 1 <b>' + esc(it.un) + '</b> =</span><input class="inp" style="width:80px;min-height:36px" inputmode="decimal" data-ri="' + i + '" data-c="fator" value="' + (it.fator > 0 ? String(it.fator).replace('.', ',') : '') + '" placeholder="?" aria-label="Quanto vale 1 ' + esc(it.un) + '"><b>' + esc(ue.toLowerCase()) + '</b>' + (it.fCerteza === 'lembrado' ? '<span class="dica" style="margin:0">(lembrado)</span>' : '') + '</div>' : '') +
+            (it.precoDe ? '<span class="dica" style="margin:0">Valor puxado da ' + esc(it.precoDe) + ': confira com a nota.</span>' : '') +
             '<div style="display:flex;align-items:center;gap:8px"><span data-res="' + i + '" style="flex:1;font-size:13px">' + resTxt(it) + '</span>' +
             (it.ignorar ? '' : '<button class="btn ' + (it.conferido ? '' : 'sec2 ') + 'peq" style="width:auto;padding:0 12px" data-m="riConf" data-i="' + i + '" aria-pressed="' + !!it.conferido + '">' + (it.conferido ? '✓ Conferido' : '✓ Conferi') + '</button>') + '</div></div>'; }).join('') + '</div>' +
         '<button class="btn sec2 peq" data-m="riNovo">' + (itens.some((x) => x.fonte === 'manual') ? '+ Outro produto' : '+ Produto que o app não leu') + '</button>' +
@@ -5377,7 +5378,16 @@ const BtPrinter = (() => {
     const desenhar = (m) => { const md = m.querySelector('.modal') || m, y = md.scrollTop; md.innerHTML = corpo(); md.scrollTop = y; };
     modal(corpo(), {
       nao: () => { fecharModal(); fim(null); },
-      riPick: (b, m) => { const it = itens[Number(b.dataset.i)], id = b.dataset.id; it.buscando = false; it.ignorar = id === '-'; it.itemId = id === '-' ? '' : id; it.certeza = it.itemId ? 'escolhido' : ''; it.conferido = false; if (it.itemId) { it.desc = (porId.get(it.itemId) || {}).nome || it.desc; if (!it.unMexida) it.un = unEst(it) || 'UN'; } acharFator(it); desenhar(m); },
+      riPick: (b, m) => {
+        const i = Number(b.dataset.i), it = itens[i], id = b.dataset.id; it.buscando = false; it.ignorar = id === '-'; it.itemId = id === '-' ? '' : id; it.certeza = it.itemId ? 'escolhido' : ''; it.conferido = false;
+        if (it.itemId) {
+          // puxa os dados do item: nome, unidade do estoque e o valor da última compra (ou o custo atual)
+          const e = porId.get(it.itemId) || {}; it.desc = e.nome || it.desc; if (!it.unMexida) it.un = unEst(it) || 'UN';
+          if (!(it.vUnit > 0)) { const uc = e.ultimaCompra && Number(e.ultimaCompra.valor) > 0 ? e.ultimaCompra : null; it.vUnit = uc ? Number(uc.valor) : (Number(e.custo) || 0); it.precoDe = uc ? 'última compra' + (uc.em ? ' (' + S.fmtData(new Date(uc.em), true).slice(0, 5) + ')' : '') : (it.vUnit > 0 ? 'custo atual' : ''); }
+        }
+        acharFator(it); desenhar(m);
+        const q = m.querySelector('input[data-c="qtd"][data-ri="' + i + '"]'); if (q && it.itemId) { q.focus(); q.select && q.select(); }
+      },
       riTrocar: (b, m) => { const it = itens[Number(b.dataset.i)]; it.buscando = true; it.busca = ''; desenhar(m); const x = m.querySelector('[data-c="busca"][data-ri="' + b.dataset.i + '"]'); if (x) x.focus(); },
       riNovo: (b, m) => { itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual', fator: 0 }); ordem.unshift(itens.length - 1); desenhar(m); },
       riConf: (b, m) => { const it = itens[Number(b.dataset.i)]; if (!it.conferido && motivos(it).length) { toast('Acerte antes: ' + motivos(it).join(', ') + '.'); return; } it.conferido = !it.conferido; desenhar(m); },
@@ -5385,7 +5395,7 @@ const BtPrinter = (() => {
       input: (el, m) => {
         const i = el.dataset && el.dataset.ri; if (i == null) return; const it = itens[Number(i)], c = el.dataset.c;
         if (c === 'qtd' || c === 'vUnit' || c === 'fator') {
-          it[c] = numBr(el.value) || 0; if (c !== 'fator') it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); if (c === 'fator') it.fCerteza = 'digitado';
+          it[c] = numBr(el.value) || 0; if (c === 'vUnit') it.precoDe = ''; if (c !== 'fator') it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); if (c === 'fator') it.fCerteza = 'digitado';
           const r = m.querySelector('[data-res="' + i + '"]'); if (r) r.innerHTML = resTxt(it);
         } else if (c === 'desc') it.desc = el.value;
         else if (c === 'busca') { it.busca = el.value; const d = m.querySelector('#ri-sug-' + i); if (d) d.innerHTML = sugEst(it); }
