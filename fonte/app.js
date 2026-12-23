@@ -1704,6 +1704,14 @@
     const ordem = itens.map((it, i) => i).sort((a, b) => (motivos(itens[b]).length > 0) - (motivos(itens[a]).length > 0) || a - b);
     const opts = (sel) => '<option value="">— escolha —</option>' + est.map((i) => '<option value="' + esc(i.id) + '"' + (i.id === sel ? ' selected' : '') + '>' + esc(i.nome) + ' (' + esc(String(i.unidade || '').toLowerCase()) + ')</option>').join('') + '<option value="-"' + (sel === '-' ? ' selected' : '') + '>Não entra no estoque</option>';
     const brl = (n) => 'R$ ' + (Math.round(n * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // produtos do estoque que batem com o que está sendo digitado (todos, se não digitou nada)
+    const sugEst = (it) => {
+      const q = S.norm(it.busca || '').trim(), pals = q.split(/\s+/).filter(Boolean);
+      const L = est.filter((e) => { const n = S.norm(e.nome); return pals.every((w) => n.includes(w)); });
+      const i = itens.indexOf(it);
+      return (L.length ? L.slice(0, q ? 8 : 40).map((e) => '<button class="btn sec2 peq" style="justify-content:flex-start;text-align:left;min-height:38px" data-m="riPick" data-i="' + i + '" data-id="' + esc(e.id) + '">' + esc(e.nome) + ' <span class="dica" style="margin:0 0 0 auto">' + esc(String(e.unidade || '').toLowerCase()) + (Number(e.atual) ? ' · tem ' + S.fmtNum(Number(e.atual)) : '') + '</span></button>').join('') + (!q && L.length > 40 ? '<span class="dica" style="margin:0">… digite para achar os outros ' + (L.length - 40) + '.</span>' : '')
+        : '<span class="dica" style="margin:0">Nada com "' + esc(it.busca) + '" no estoque.</span>') + '<button class="lnk" data-m="riPick" data-i="' + i + '" data-id="-" style="align-self:flex-start">Não entra no estoque</button>';
+    };
     const resTxt = (it) => {
       if (it.ignorar) return 'Não entra no estoque';
       if (!it.itemId || !(it.qtd > 0)) return '';
@@ -1717,13 +1725,15 @@
         '<div style="display:flex;flex-direction:column;gap:8px">' + ordem.map((i) => { const it = itens[i], mv = motivos(it), ue = unEst(it);
           const difUn = it.itemId && !it.ignorar && (it.un !== ue || it.fator !== 1);
           return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : it.conferido ? 'var(--green)' : '#1E4E80') + '">' +
-            (it.novo ? '<input class="inp" data-ri="' + i + '" data-c="desc" value="' + esc(it.desc) + '" placeholder="Nome do produto na nota">' : '<b style="font-size:14px">' + esc(it.desc) + '</b>') +
+            (it.fonte === 'manual' ? (it.itemId && !it.buscando ? '<div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px;flex:1">' + esc((porId.get(it.itemId) || {}).nome || it.desc) + '</b><button class="lnk" data-m="riTrocar" data-i="' + i + '">Trocar</button></div>'
+                : '<input class="inp" data-ri="' + i + '" data-c="busca" value="' + esc(it.busca || '') + '" placeholder="Digite para procurar o produto no estoque…" autocomplete="off"><div id="ri-sug-' + i + '" style="display:flex;flex-direction:column;gap:4px">' + sugEst(it) + '</div>')
+              : it.novo ? '<input class="inp" data-ri="' + i + '" data-c="desc" value="' + esc(it.desc) + '" placeholder="Nome do produto na nota">' : '<b style="font-size:14px">' + esc(it.desc) + '</b>') +
             (mv.length ? '<span style="font-size:13px;color:#B26A00">⚠ ' + esc(mv.join(' · ')) + '</span>' : '') +
             '<div style="display:grid;grid-template-columns:1fr 0.8fr 1fr;gap:6px">' +
             '<label style="font-size:12px;color:var(--quiet)">Quantidade<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="qtd" value="' + (it.qtd > 0 ? String(it.qtd).replace('.', ',') : '') + '"></label>' +
             '<label style="font-size:12px;color:var(--quiet)">Unidade<select class="inp" data-ri="' + i + '" data-c="un">' + UNS_NF.concat(UNS_NF.includes(it.un) ? [] : [it.un]).map((u) => '<option' + (u === it.un ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select></label>' +
             '<label style="font-size:12px;color:var(--quiet)">Valor por ' + esc(it.un.toLowerCase()) + '<input class="inp" inputmode="decimal" data-ri="' + i + '" data-c="vUnit" value="' + (it.vUnit > 0 ? String(it.vUnit).replace('.', ',') : '') + '"></label></div>' +
-            '<label style="font-size:12px;color:var(--quiet)">Produto no sistema<select class="inp" data-ri="' + i + '" data-c="item">' + opts(it.ignorar ? '-' : it.itemId) + '</select></label>' +
+            (it.fonte === 'manual' ? '' : '<label style="font-size:12px;color:var(--quiet)">Produto no sistema<select class="inp" data-ri="' + i + '" data-c="item">' + opts(it.ignorar ? '-' : it.itemId) + '</select></label>') +
             (difUn ? '<div style="display:flex;align-items:center;gap:6px;font-size:14px;flex-wrap:wrap;background:var(--bg2,#f6f1e7);border-radius:8px;padding:6px 8px"><span>Conversão: 1 <b>' + esc(it.un) + '</b> =</span><input class="inp" style="width:80px;min-height:36px" inputmode="decimal" data-ri="' + i + '" data-c="fator" value="' + (it.fator > 0 ? String(it.fator).replace('.', ',') : '') + '" placeholder="?" aria-label="Quanto vale 1 ' + esc(it.un) + '"><b>' + esc(ue.toLowerCase()) + '</b>' + (it.fCerteza === 'lembrado' ? '<span class="dica" style="margin:0">(lembrado)</span>' : '') + '</div>' : '') +
             '<div style="display:flex;align-items:center;gap:8px"><span data-res="' + i + '" style="flex:1;font-size:13px">' + resTxt(it) + '</span>' +
             (it.ignorar ? '' : '<button class="btn ' + (it.conferido ? '' : 'sec2 ') + 'peq" style="width:auto;padding:0 12px" data-m="riConf" data-i="' + i + '" aria-pressed="' + !!it.conferido + '">' + (it.conferido ? '✓ Conferido' : '✓ Conferi') + '</button>') + '</div></div>'; }).join('') + '</div>' +
@@ -1734,6 +1744,8 @@
     const desenhar = (m) => { const md = m.querySelector('.modal') || m, y = md.scrollTop; md.innerHTML = corpo(); md.scrollTop = y; };
     modal(corpo(), {
       nao: () => { fecharModal(); fim(null); },
+      riPick: (b, m) => { const it = itens[Number(b.dataset.i)], id = b.dataset.id; it.buscando = false; it.ignorar = id === '-'; it.itemId = id === '-' ? '' : id; it.certeza = it.itemId ? 'escolhido' : ''; it.conferido = false; if (it.itemId) { it.desc = (porId.get(it.itemId) || {}).nome || it.desc; if (!it.unMexida) it.un = unEst(it) || 'UN'; } acharFator(it); desenhar(m); },
+      riTrocar: (b, m) => { const it = itens[Number(b.dataset.i)]; it.buscando = true; it.busca = ''; desenhar(m); const x = m.querySelector('[data-c="busca"][data-ri="' + b.dataset.i + '"]'); if (x) x.focus(); },
       riNovo: (b, m) => { itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual', fator: 0 }); ordem.unshift(itens.length - 1); desenhar(m); },
       riConf: (b, m) => { const it = itens[Number(b.dataset.i)]; if (!it.conferido && motivos(it).length) { toast('Acerte antes: ' + motivos(it).join(', ') + '.'); return; } it.conferido = !it.conferido; desenhar(m); },
       riTodos: (b, m) => { let n = 0; itens.forEach((it) => { if (!it.ignorar && !it.conferido && !motivos(it).length && it.qtd > 0) { it.conferido = true; n++; } }); desenhar(m); toast(n ? plural(n, 'item marcado', 'itens marcados') + ' como conferido.' : 'Nenhum item sem dúvida para marcar.'); },
@@ -1743,6 +1755,7 @@
           it[c] = numBr(el.value) || 0; if (c !== 'fator') it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); if (c === 'fator') it.fCerteza = 'digitado';
           const r = m.querySelector('[data-res="' + i + '"]'); if (r) r.innerHTML = resTxt(it);
         } else if (c === 'desc') it.desc = el.value;
+        else if (c === 'busca') { it.busca = el.value; const d = m.querySelector('#ri-sug-' + i); if (d) d.innerHTML = sugEst(it); }
         else if (c === 'un') { it.un = el.value; it.unMexida = true; it.conferido = false; acharFator(it); desenhar(m); }
         else if (c === 'item') { it.ignorar = el.value === '-'; it.itemId = el.value === '-' ? '' : el.value; it.certeza = it.itemId ? 'escolhido' : ''; it.conferido = false; it.duvidas = (it.duvidas || []).filter((d) => !/legível/.test(d)); if (it.fonte === 'manual' && !it.unMexida && it.itemId) it.un = unEst(it) || 'UN'; acharFator(it); desenhar(m); }
       },
