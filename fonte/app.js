@@ -1994,9 +1994,17 @@
   const MSG_BOLETO = 'Escaneie o boleto junto com a nota. Se foi pago na hora (Pix, dinheiro), toque em "Sem boleto".';
   // conferência item a item da entrega do fornecedor (✓ chegou, ✗ não chegou, tocar no nome = quanto chegou)
   function receberPedidoItens(p, depois) {
-    const itens = p.itens || [], rc = {}, mk = {}, vr = {};
+    const itens = p.itens || [], rc = {}, mk = {}, vr = {}, uc = {}, fc = {};
+    // unidade do item no estoque (para converter o que chegou: peça → kg, g → kg, cx → un…)
+    const lojaR = p.loja || S.minhaLoja(), estR = (S.estoqueRel(lojaR) || { itens: [] }).itens;
+    const unEstK = itens.map((i) => { const id = S.itemEstoqueDoPedido(lojaR, i), e = id && estR.find((x) => x.id === id); return String((e && e.unidade) || i.unidade || 'UN').toUpperCase(); });
+    const UNS_REC = ['KG', 'G', 'UN', 'PÇ', 'L', 'ML', 'CX', 'PCT', 'FD', 'DZ', 'BD'];
+    const unRec = (k) => uc[k] || unEstK[k];
+    const fatorRec = (k) => { const u = unRec(k); if (S.unNorm(u) === S.unNorm(unEstK[k])) return 1; if (fc[k] > 0) return fc[k]; const f = S.fatorUn(u, unEstK[k], itens[k].nome); return f.certeza === 'igual' ? f.fator : 0; };
+    const qEst = (k) => (Number(rc[k]) || 0) * (fatorRec(k) || 0);
+    const marcaQ = (k) => { const q = Number(itens[k].qtd) || 0, v = unRec(k) === unEstK[k] ? (Number(rc[k]) || 0) : qEst(k); mk[k] = v >= q - 1e-9 ? 'ok' : v > 0 ? 'parte' : (Number(rc[k]) > 0 ? 'parte' : 'x'); };
     itens.forEach((i, k) => { if (Number(i.preco) > 0) vr[k] = Number(i.preco); });
-    (p.conferencia || []).forEach((c, i) => { if (itens[i]) { if (Number(c.preco) > 0) vr[i] = Number(c.preco); rc[i] = c.recebida; mk[i] = c.recebida >= (Number(itens[i].qtd) || 0) ? 'ok' : c.recebida > 0 ? 'parte' : 'x'; } });
+    (p.conferencia || []).forEach((c, i) => { if (itens[i]) { if (Number(c.preco) > 0) vr[i] = Number(c.preco); if (c.unidadeRec) uc[i] = c.unidadeRec; if (Number(c.fator) > 0) fc[i] = Number(c.fator); rc[i] = c.recebida; mk[i] = c.recebida >= (Number(itens[i].qtd) || 0) ? 'ok' : c.recebida > 0 ? 'parte' : 'x'; } });
     let quem = S.perfil ? S.perfil.nome : '', obs = '';
     const nfSt = nfVazia();
     if (p.nf) { if (p.nf.semNota) nfSt.semNota = true; else { nfSt.numero = p.nf.numero || ''; nfSt.chave = p.nf.chave || ''; nfSt.info = S.lerChaveNfe(p.nf.chave || p.nf.numero); } }
@@ -2004,6 +2012,7 @@
     if (p.boleto) { if (p.boleto.semBoleto) nfSt.semBoleto = true; else nfSt.boleto = { codigo: p.boleto.codigo, linha: p.boleto.linha, valor: p.boleto.valor, vencimento: p.boleto.vencimento }; }
     const un = (i) => String(i.unidade || 'UN').toLowerCase(), passo = (i) => /kg|^l$|lt/i.test(i.unidade || '') ? 0.5 : 1;
     const totalTxt = (k) => rc[k] > 0 && vr[k] > 0 ? '= <b>' + valorPedTxt({ valor: Math.round(rc[k] * vr[k] * 100) / 100 }) + '</b>' : '';
+    const convTxt = (k) => fatorRec(k) > 0 && rc[k] > 0 ? '→ entra <b>' + S.fmtNum(Math.round(qEst(k) * 1000) / 1000) + ' ' + esc(unEstK[k].toLowerCase()) + '</b>' + (vr[k] > 0 ? ' a ' + valorPedTxt({ valor: Math.round(vr[k] / fatorRec(k) * 100) / 100 }) + '/' + esc(unEstK[k].toLowerCase()) : '') : '';
     const corpo = () => {
       const feitos = Object.keys(mk).length;
       if (!itens.length) return '<h3>Entrega sem pedido' + (p.fornecedor ? ' · ' + esc(p.fornecedor) : '') + '</h3><p class="dica" style="margin:0">Os produtos entram pela <b>nota fiscal</b>: anexe o <b>XML</b> (exato) ou escaneie a nota e toque em <b>Ler os produtos da nota</b>. Depois confira peso e valor na lista de produtos.</p>' +
@@ -2018,11 +2027,13 @@
           const q = Number(i.qtd) || 0, r = rc[k], m = mk[k];
           const cor = !m ? 'var(--line)' : m === 'ok' ? 'var(--green)' : '#B3261E';
           return '<div class="card" style="padding:8px 8px 8px 12px;border-left:4px solid ' + cor + ';display:flex;flex-direction:column;gap:2px"><div style="display:flex;align-items:center;gap:8px"><span class="tx" data-m="qtd" data-i="' + k + '" role="button" tabindex="0" style="cursor:pointer;display:flex;flex-direction:column;flex:1;min-width:0"><span class="t1">' + esc(i.nome) + '</span><span class="t2">Pedido: ' + S.fmtNum(q) + ' ' + esc(un(i)) +
-            (m ? ' · <b style="color:' + cor + '">' + (m === 'x' ? 'não chegou' : 'chegou ' + S.fmtNum(r) + (m === 'parte' ? ' de ' + S.fmtNum(q) : '')) + '</b>' : '') + '</span></span>' +
+            (m ? ' · <b style="color:' + cor + '">' + (m === 'x' ? 'não chegou' : 'chegou ' + S.fmtNum(r) + (unRec(k) !== unEstK[k] ? ' ' + esc(unRec(k).toLowerCase()) : '') + (m === 'parte' ? ' de ' + S.fmtNum(q) : '')) + '</b>' : '') + '</span></span>' +
             '<div class="marcas"><button class="marca ok" data-m="ok1" data-i="' + k + '" aria-pressed="' + (m === 'ok') + '" aria-label="Chegou: ' + esc(i.nome) + '">✓</button><button class="marca x" data-m="x1" data-i="' + k + '" aria-pressed="' + (m === 'x') + '" aria-label="Não chegou: ' + esc(i.nome) + '">✗</button></div></div>' +
-            (m && m !== 'x' ? '<span style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap" onclick="event.stopPropagation()"><label style="font-size:12px;color:var(--quiet);display:flex;flex-direction:column">Chegou (' + esc(un(i)) + ')<input class="inp" style="width:92px;min-height:38px" inputmode="decimal" data-rq="' + k + '" value="' + (r != null ? String(r).replace('.', ',') : '') + '"></label>' +
-              '<label style="font-size:12px;color:var(--quiet);display:flex;flex-direction:column">Valor (R$/' + esc(un(i)) + ')<input class="inp" style="width:104px;min-height:38px' + (vr[k] > 0 ? '' : ';border-color:#B26A00') + '" inputmode="decimal" data-rv="' + k + '" value="' + (vr[k] > 0 ? String(vr[k]).replace('.', ',') : '') + '" placeholder="?"></label>' +
-              '<span data-rt="' + k + '" style="font-size:13px;align-self:flex-end;padding-bottom:8px">' + totalTxt(k) + '</span></span>' : '') + '</div>';
+            (m && m !== 'x' ? '<span style="display:flex;gap:6px;align-items:flex-end;margin-top:6px;flex-wrap:wrap" onclick="event.stopPropagation()"><label style="font-size:12px;color:var(--quiet);display:flex;flex-direction:column">Chegou<input class="inp" style="width:84px;min-height:38px" inputmode="decimal" data-rq="' + k + '" value="' + (r != null ? String(r).replace('.', ',') : '') + '"></label>' +
+              '<label style="font-size:12px;color:var(--quiet);display:flex;flex-direction:column">Unidade<select class="inp" style="width:78px;min-height:38px;padding:0 4px" data-ru="' + k + '">' + UNS_REC.concat(UNS_REC.includes(unRec(k)) ? [] : [unRec(k)]).map((u) => '<option' + (u === unRec(k) ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select></label>' +
+              '<label style="font-size:12px;color:var(--quiet);display:flex;flex-direction:column">Valor (R$/' + esc(unRec(k).toLowerCase()) + ')<input class="inp" style="width:96px;min-height:38px' + (vr[k] > 0 ? '' : ';border-color:#B26A00') + '" inputmode="decimal" data-rv="' + k + '" value="' + (vr[k] > 0 ? String(vr[k]).replace('.', ',') : '') + '" placeholder="?"></label>' +
+              '<span data-rt="' + k + '" style="font-size:13px;padding-bottom:8px">' + totalTxt(k) + '</span></span>' +
+              (S.unNorm(unRec(k)) !== S.unNorm(unEstK[k]) ? '<span style="display:flex;align-items:center;gap:6px;font-size:14px;flex-wrap:wrap;background:var(--bg2,#f6f1e7);border-radius:8px;padding:6px 8px;margin-top:4px" onclick="event.stopPropagation()">1 <b>' + esc(unRec(k)) + '</b> =<input class="inp" style="width:80px;min-height:36px' + (fatorRec(k) > 0 ? '' : ';border-color:#B26A00') + '" inputmode="decimal" data-rf="' + k + '" value="' + (fatorRec(k) > 0 ? String(fatorRec(k)).replace('.', ',') : '') + '" placeholder="?"><b>' + esc(unEstK[k].toLowerCase()) + '</b><span data-rc="' + k + '" class="dica" style="margin:0">' + convTxt(k) + '</span></span>' : '') : '') + '</div>';
         }).join('') + '</div>' +
         nfBlocoHtml(nfSt) +
         '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(quem) + '" autocomplete="name"></div>' +
@@ -2049,28 +2060,35 @@
       input: (el, m) => {
         if (nfH.nfInput(el, m)) return; if (el.id === 'rc-nome') quem = el.value; if (el.id === 'rc-obs') obs = el.value;
         const kq = el.dataset && el.dataset.rq, kv = el.dataset && el.dataset.rv;
-        if (kq != null) { const k = Number(kq), v = numBr(el.value), q = Number(itens[k].qtd) || 0; rc[k] = v > 0 ? v : 0; mk[k] = rc[k] >= q ? 'ok' : rc[k] > 0 ? 'parte' : 'x'; }
+        if (kq != null) { const k = Number(kq), v = numBr(el.value); rc[k] = v > 0 ? v : 0; marcaQ(k); }
+        const ku = el.dataset && el.dataset.ru, kf = el.dataset && el.dataset.rf;
+        if (ku != null) { const k = Number(ku); uc[k] = el.value; delete fc[k]; marcaQ(k); guardar(m); redesenhar(m); return; }
+        if (kf != null) { const k = Number(kf), v = numBr(el.value); if (v > 0) fc[k] = v; else delete fc[k]; el.style.borderColor = v > 0 ? '' : '#B26A00'; marcaQ(k); const c = m.querySelector('[data-rc="' + k + '"]'); if (c) c.innerHTML = convTxt(k); return; }
         if (kv != null) { const k = Number(kv), v = numBr(el.value); if (v > 0) vr[k] = v; else delete vr[k]; el.style.borderColor = v > 0 ? '' : '#B26A00'; }
-        const k2 = Number(kq != null ? kq : kv); if (kq != null || kv != null) { const t = m.querySelector('[data-rt="' + k2 + '"]'); if (t) t.innerHTML = totalTxt(k2); }
+        const k2 = Number(kq != null ? kq : kv); if (kq != null || kv != null) { const t = m.querySelector('[data-rt="' + k2 + '"]'); if (t) t.innerHTML = totalTxt(k2); const c = m.querySelector('[data-rc="' + k2 + '"]'); if (c) c.innerHTML = convTxt(k2); }
       },
-      todos: (b, m) => { guardar(m); itens.forEach((i, k) => { if (mk[k] !== 'x') { mk[k] = 'ok'; rc[k] = Number(i.qtd) || 0; } }); redesenhar(m); },
-      ok1: (b, m) => { guardar(m); const k = Number(b.dataset.i); if (mk[k] === 'ok') { delete mk[k]; delete rc[k]; } else { mk[k] = 'ok'; rc[k] = Number(itens[k].qtd) || 0; } redesenhar(m); },
+      todos: (b, m) => { guardar(m); itens.forEach((i, k) => { if (mk[k] !== 'x') { mk[k] = 'ok'; rc[k] = Number(i.qtd) || 0; delete uc[k]; delete fc[k]; } }); redesenhar(m); },
+      ok1: (b, m) => { guardar(m); const k = Number(b.dataset.i); if (mk[k] === 'ok') { delete mk[k]; delete rc[k]; } else { mk[k] = 'ok'; rc[k] = Number(itens[k].qtd) || 0; delete uc[k]; delete fc[k]; } redesenhar(m); },
       x1: (b, m) => { guardar(m); const k = Number(b.dataset.i); if (mk[k] === 'x') { delete mk[k]; delete rc[k]; } else { mk[k] = 'x'; rc[k] = 0; } redesenhar(m); },
       qtd: (b, m) => { guardar(m); const k = Number(b.dataset.i), i = itens[k], q = Number(i.qtd) || 0;
-        pedirQtd(i.nome, 'Pedido: ' + S.fmtNum(q) + ' ' + esc(un(i)) + '. Quanto chegou?', rc[k] != null ? rc[k] : q, passo(i), (v) => { rc[k] = v; mk[k] = v >= q ? 'ok' : v > 0 ? 'parte' : 'x'; abrir(); }); },
+        pedirQtd(i.nome, 'Pedido: ' + S.fmtNum(q) + ' ' + esc(un(i)) + '. Quanto chegou?', rc[k] != null ? rc[k] : q, passo(i), (v) => { rc[k] = v; marcaQ(k); abrir(); }); },
       fim: (b, m) => {
         guardar(m); quem = quem.trim(); obs = obs.trim();
         const falta = itens.map((i, k) => k).filter((k) => !mk[k]);
         if (falta.length) { toast('Falta conferir ' + plural(falta.length, 'item', 'itens') + ': marque ✓ ou ✗.'); return; }
+        const semConv = itens.map((i, k) => k).filter((k) => rc[k] > 0 && !(fatorRec(k) > 0));
+        if (semConv.length) { const k = semConv[0]; toast('Diga quanto vale 1 ' + unRec(k) + ' em ' + unEstK[k].toLowerCase() + ' (' + itens[k].nome + ').'); const x = m.querySelector('[data-rf="' + k + '"]'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } return; }
         const semValor = itens.map((i, k) => k).filter((k) => rc[k] > 0 && !(vr[k] > 0));
         if (semValor.length) { toast('Coloque o valor que chegou de: ' + semValor.map((k) => itens[k].nome).slice(0, 3).join(', ') + (semValor.length > 3 ? '…' : '') + '.'); const x = m.querySelector('[data-rv="' + semValor[0] + '"]'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } return; }
         if (!itens.length && !(nfSt.nfItens && nfSt.nfItens.some((x) => x.itemId && !x.ignorar))) { toast(nfSt.semNota ? 'Entrega sem pedido precisa da nota: os produtos entram por ela.' : 'Leia os produtos da nota (XML ou foto) e ligue ao estoque antes de confirmar.'); const b2 = m.querySelector('#nf-bloco'); if (b2) b2.scrollIntoView({ block: 'center' }); return; }
         if (!quem) { toast('Escreva quem recebeu.'); $('#rc-nome', m).focus(); return; }
         if (nfFaltando(nfSt)) { toast('Escaneie a nota fiscal ou digite o número. Se não veio nota, toque em "Chegou sem nota".'); const b2 = m.querySelector('#nf-bloco'); if (b2) b2.scrollIntoView({ block: 'center' }); return; }
         if (boletoFaltando(nfSt)) { toast(MSG_BOLETO); const b3 = m.querySelector('#nf-bloco'); if (b3) b3.scrollIntoView({ block: 'center' }); return; }
-        const conf = itens.map((i, k) => ({ produtoId: i.produtoId || '', nome: i.nome, unidade: i.unidade || '', pedida: Number(i.qtd) || 0, recebida: Number(rc[k]) || 0, preco: Number(vr[k]) || 0, precoPedido: Number(i.preco) || 0 }));
-        const dif = conf.filter((c) => c.recebida !== c.pedida);
-        const resumo = dif.map((c) => c.nome + ': ' + (c.recebida === 0 ? 'não chegou' : 'chegou ' + S.fmtNum(c.recebida) + ' de ' + S.fmtNum(c.pedida) + ' ' + String(c.unidade || '').toLowerCase())).join('; ');
+        const conf = itens.map((i, k) => ({ produtoId: i.produtoId || '', nome: i.nome, unidade: i.unidade || '', pedida: Number(i.qtd) || 0, recebida: Number(rc[k]) || 0, preco: Number(vr[k]) || 0, precoPedido: Number(i.preco) || 0,
+          unidadeRec: unRec(k), unidadeEst: unEstK[k], fator: fatorRec(k) || 1, recebidaEst: Math.round(qEst(k) * 1000) / 1000, precoEst: vr[k] > 0 && fatorRec(k) > 0 ? Math.round(vr[k] / fatorRec(k) * 10000) / 10000 : 0 }));
+        const naUn = (c) => c.unidadeRec && S.unNorm(c.unidadeRec) !== S.unNorm(c.unidadeEst) ? c.recebidaEst : c.recebida;
+        const dif = conf.filter((c) => Math.abs(naUn(c) - c.pedida) > 1e-9 || (c.unidadeRec && S.unNorm(c.unidadeRec) !== S.unNorm(c.unidadeEst)));
+        const resumo = dif.map((c) => c.nome + ': ' + (c.recebida === 0 ? 'não chegou' : 'chegou ' + S.fmtNum(c.recebida) + (c.unidadeRec && S.unNorm(c.unidadeRec) !== S.unNorm(c.unidadeEst) ? ' ' + String(c.unidadeRec).toLowerCase() + ' (= ' + S.fmtNum(c.recebidaEst) + ' ' + String(c.unidadeEst).toLowerCase() + ')' : '') + ' de ' + S.fmtNum(c.pedida) + ' ' + String(c.unidade || '').toLowerCase())).join('; ');
         const q = S.pedido(p.id);
         Object.assign(q, { status: dif.length ? 'problema' : 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: [resumo, obs].filter(Boolean).join(' · '), conferencia: conf });
         gravarNfNoPedido(q, nfSt);
