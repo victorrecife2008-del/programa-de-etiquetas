@@ -1156,7 +1156,7 @@
         corpo = {
           acao: 'enviar',
           pedido: { id: p.id, numero: S.numPedido(p), fornecedor: p.fornecedor, loja: p.loja, lojaCnpj: loja.cnpj || '', valor: Number(p.valor) || 0, resumo: (p.itens || []).slice(0, 3).map((i) => i.nome).join(', ') + ((p.itens || []).length > 3 ? '…' : ''),
-            recebidoPor: p.recebidoPor || '', recebidoEm: p.recebidoEm || '', parcelas: 1 + (p.boletosExtra || []).length, entrada: e ? (e.movs || []).map((m) => '+' + S.fmtNum(m.qtd) + ' ' + String(m.unidade || '').toLowerCase() + ' ' + m.nome).join(', ').slice(0, 300) : '' },
+            recebidoPor: p.recebidoPor || '', recebidoEm: p.recebidoEm || '', pagamento: p.pagamento || null, parcelas: 1 + (p.boletosExtra || []).length, entrada: e ? (e.movs || []).map((m) => '+' + S.fmtNum(m.qtd) + ' ' + String(m.unidade || '').toLowerCase() + ' ' + m.nome).join(', ').slice(0, 300) : '' },
           nf: p.nf ? { numero: p.nf.numero || '', chave: p.nf.chave || '', cnpj: p.nf.cnpj || '', semNota: !!p.nf.semNota, arquivo: await arq(p.nf.anexo, nomeArq('NF')) } : { semNota: false },
           boleto: p.boleto ? { valor: p.boleto.valor || (p.nf && p.nf.valor) || 0, vencimento: p.boleto.vencimento || (p.nf && p.nf.dups && p.nf.dups[0] ? p.nf.dups[0].venc : ''), linha: p.boleto.linha || '', semBoleto: !!p.boleto.semBoleto, arquivo: await arq(p.boleto.anexo, nomeArq('boleto')) } : {},
           valorNota
@@ -1713,7 +1713,7 @@
     };
     const corpo = () => {
       const nDuv = itens.filter((it) => motivos(it).length).length, nConf = itens.filter((it) => it.ignorar || it.conferido).length;
-      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' com dúvida</b>' : '') + ' · <b>' + nConf + ' de ' + itens.length + ' conferidos</b>. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : itens[0] && itens[0].fonte === 'xml' ? 'Do XML da nota: quantidades e valores exatos.' : 'Lidos da foto da nota.') + ' Confira quantidade e unidade de cada um e toque em <b>✓ Conferi</b>.</p>' +
+      return '<h3>' + esc(titulo) + '</h3><p class="dica" style="margin:0">' + plural(itens.length, 'produto', 'produtos') + ' na nota' + (nDuv ? ' · <b style="color:#B26A00">' + nDuv + ' com dúvida</b>' : '') + ' · <b>' + nConf + ' de ' + itens.length + ' conferidos</b>. ' + (itens[0] && itens[0].fonte === 'saipos' ? 'Itens da NF lançada na Saipos.' : itens[0] && itens[0].fonte === 'xml' ? 'Do XML da nota: quantidades e valores exatos.' : itens[0] && itens[0].fonte === 'manual' ? 'Digite cada produto: escolha o item do estoque, quantidade, unidade e valor.' : 'Lidos da foto da nota.') + ' Confira quantidade e unidade de cada um e toque em <b>✓ Conferi</b>.</p>' +
         '<div style="display:flex;flex-direction:column;gap:8px">' + ordem.map((i) => { const it = itens[i], mv = motivos(it), ue = unEst(it);
           const difUn = it.itemId && !it.ignorar && (it.un !== ue || it.fator !== 1);
           return '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (it.ignorar ? 'var(--line)' : mv.length ? '#B26A00' : it.conferido ? 'var(--green)' : '#1E4E80') + '">' +
@@ -1727,7 +1727,7 @@
             (difUn ? '<div style="display:flex;align-items:center;gap:6px;font-size:14px;flex-wrap:wrap;background:var(--bg2,#f6f1e7);border-radius:8px;padding:6px 8px"><span>Conversão: 1 <b>' + esc(it.un) + '</b> =</span><input class="inp" style="width:80px;min-height:36px" inputmode="decimal" data-ri="' + i + '" data-c="fator" value="' + (it.fator > 0 ? String(it.fator).replace('.', ',') : '') + '" placeholder="?" aria-label="Quanto vale 1 ' + esc(it.un) + '"><b>' + esc(ue.toLowerCase()) + '</b>' + (it.fCerteza === 'lembrado' ? '<span class="dica" style="margin:0">(lembrado)</span>' : '') + '</div>' : '') +
             '<div style="display:flex;align-items:center;gap:8px"><span data-res="' + i + '" style="flex:1;font-size:13px">' + resTxt(it) + '</span>' +
             (it.ignorar ? '' : '<button class="btn ' + (it.conferido ? '' : 'sec2 ') + 'peq" style="width:auto;padding:0 12px" data-m="riConf" data-i="' + i + '" aria-pressed="' + !!it.conferido + '">' + (it.conferido ? '✓ Conferido' : '✓ Conferi') + '</button>') + '</div></div>'; }).join('') + '</div>' +
-        '<button class="btn sec2 peq" data-m="riNovo">+ Produto que o app não leu</button>' +
+        '<button class="btn sec2 peq" data-m="riNovo">' + (itens.some((x) => x.fonte === 'manual') ? '+ Outro produto' : '+ Produto que o app não leu') + '</button>' +
         '<button class="btn sec2 peq" data-m="riTodos">Conferi todos que estão sem dúvida</button>' +
         '<button class="btn" data-m="ok">✓ Confirmar os produtos</button><button class="btn sec2" data-m="nao">Voltar</button>';
     };
@@ -1743,8 +1743,8 @@
           it[c] = numBr(el.value) || 0; if (c !== 'fator') it.duvidas = (it.duvidas || []).filter((d) => !/quantidade|conta/.test(d)); if (c === 'fator') it.fCerteza = 'digitado';
           const r = m.querySelector('[data-res="' + i + '"]'); if (r) r.innerHTML = resTxt(it);
         } else if (c === 'desc') it.desc = el.value;
-        else if (c === 'un') { it.un = el.value; it.conferido = false; acharFator(it); desenhar(m); }
-        else if (c === 'item') { it.ignorar = el.value === '-'; it.itemId = el.value === '-' ? '' : el.value; it.certeza = it.itemId ? 'escolhido' : ''; it.conferido = false; it.duvidas = (it.duvidas || []).filter((d) => !/legível/.test(d)); acharFator(it); desenhar(m); }
+        else if (c === 'un') { it.un = el.value; it.unMexida = true; it.conferido = false; acharFator(it); desenhar(m); }
+        else if (c === 'item') { it.ignorar = el.value === '-'; it.itemId = el.value === '-' ? '' : el.value; it.certeza = it.itemId ? 'escolhido' : ''; it.conferido = false; it.duvidas = (it.duvidas || []).filter((d) => !/legível/.test(d)); if (it.fonte === 'manual' && !it.unMexida && it.itemId) it.un = unEst(it) || 'UN'; acharFator(it); desenhar(m); }
       },
       ok: (b, m) => {
         const falta = itens.filter((it) => !it.ignorar && (!it.itemId || !(it.qtd > 0) || !(it.fator > 0)));
@@ -1752,7 +1752,7 @@
         const semConf = itens.filter((it) => !it.ignorar && !it.conferido);
         if (semConf.length) { toast('Falta conferir ' + plural(semConf.length, 'item', 'itens') + ': ' + semConf.map((it) => it.desc).slice(0, 2).join(', ') + (semConf.length > 2 ? '…' : '') + '. Toque em ✓ Conferi.'); return; }
         S.lembrarItensNf(cnpj, itens.filter((it) => it.fonte !== 'saipos'));
-        fecharModal(); fim(itens.map((it) => ({ desc: it.desc, codigo: it.codigo || '', ncm: it.ncm || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, fator: Number(it.fator) || 1, unEst: unEst(it), itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
+        fecharModal(); fim(itens.map((it) => ({ desc: it.desc || ((porId.get(it.itemId) || {}).nome || ''), codigo: it.codigo || '', ncm: it.ncm || '', un: it.un || '', qtd: Number(it.qtd) || 0, vUnit: Number(it.vUnit) || 0, fator: Number(it.fator) || 1, unEst: unEst(it), itemId: it.ignorar ? '' : it.itemId, ignorar: !!it.ignorar, fonte: it.fonte || '' })));
       }
     });
   }
@@ -1809,7 +1809,7 @@
       (xmlTexto ? '<button class="btn sec2" data-m="baixarXml">Baixar o XML</button>' : '') + '<button class="btn" data-m="ok">Fechar</button>';
     modal(html, { ok: () => { fecharModal(); if (depois) depois(); }, baixarXml: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([xmlTexto], { type: 'application/xml' })); a.download = 'NFe' + n.chave + '.xml'; a.click(); } });
   }
-  const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null, boleto: null, semBoleto: false, mini: null, paginas: null, nfItens: null, xml: null });
+  const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null, boleto: null, semBoleto: false, mini: null, paginas: null, nfItens: null, xml: null, pagto: 'boleto', vencPg: '' });
   const nfInfoHtml = (st) => { const i = st.info; return i ? (i.chave ? (i.valida ? '✓ Chave válida · ' : '⚠ Chave com dígito errado · ') : '') + 'NF nº <b>' + esc(i.numero) + '</b>' + (i.serie ? ' · série ' + esc(i.serie) : '') + (i.cnpj ? ' · CNPJ ' + esc(i.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) : '') : ''; };
   function nfBlocoHtml(st) {
     return '<div class="card" id="nf-bloco" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (st.semNota ? '#B3261E' : (st.foto || st.info) ? 'var(--green)' : 'var(--line)') + '">' +
@@ -1825,16 +1825,18 @@
           : '<div class="grid2"><button class="btn sec2 peq" data-m="xmlFsist">🔎 Baixar XML no FSist</button><button class="btn sec2 peq" data-m="xmlArq">📎 Anexar XML</button></div>') +
         '<input type="file" id="nf-xml" accept=".xml,text/xml,application/xml" hidden>' +
         (st.nfItens ? '<span style="font-size:14px;color:var(--green)">✓ ' + plural(st.nfItens.filter((x) => !x.ignorar).length, 'produto da nota ligado', 'produtos da nota ligados') + ' ao sistema</span><button class="lnk" data-m="nfLer" style="align-self:flex-start">Revisar os produtos da nota</button>'
-          : (st.paginas || st.numero ? '<button class="btn peq" data-m="nfLer">' + I.busca + 'Ler os produtos da nota</button>' : '')) +
+          : (st.paginas || st.numero ? '<button class="btn peq" data-m="nfLer">' + I.busca + 'Ler os produtos da nota</button>' : '') + (st.digitar ? '<button class="btn sec2 peq" data-m="nfDigitar">✍ Digitar os produtos</button>' : '')) +
         (!st.nfItens && st.sug ? '<button class="btn sec2 peq" data-m="nfPreencher">Preencher com o que veio na nota (' + plural(st.sug.n, 'item', 'itens') + ')</button>' : '')) +
       '<button class="lnk" data-m="nfSem" style="align-self:flex-start">' + (st.semNota ? 'Tem nota, sim' : 'Chegou sem nota') + '</button>' +
-      '<div style="border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px"><b>Boleto</b> <span class="dica" style="margin:0;color:' + (st.semBoleto ? '#B3261E' : st.boleto ? 'var(--green)' : 'var(--quiet)') + '">' + (st.semBoleto ? 'sem boleto (pago na hora)' : st.boleto ? '✓ escaneado' + (st.boleto.valor ? ' · ' + valorPedTxt({ valor: st.boleto.valor }) : '') + (st.boleto.vencimento ? ' · vence ' + S.fmtData(S.deKey(st.boleto.vencimento), true).slice(0, 5) : '') : 'obrigatório') + '</span></span>' +
+      '<div style="border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">Pagamento</b>' +
+        '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px">' + [['boleto', 'Boleto', 'pgForma'], ['cartao', 'Cartão', 'pgForma'], ['pix', 'Pix', 'pgForma'], ['dinheiro', 'Dinheiro', 'bolSem']].map(([v, t, a]) => '<button class="btn ' + ((st.pagto || 'boleto') === v ? '' : 'sec2 ') + 'peq" style="padding:0 4px" data-m="' + a + '" data-v="' + v + '" aria-pressed="' + ((st.pagto || 'boleto') === v) + '">' + t + '</button>').join('') + '</div>' +
+        ((st.pagto || 'boleto') !== 'boleto' ? '<div class="campo" style="margin:0"><label class="lbl" for="nf-venc">' + (st.pagto === 'cartao' ? 'Vencimento (fatura do cartão)' : st.pagto === 'pix' ? 'Data do pagamento (ou vencimento, se for pagar depois)' : 'Data do pagamento') + '</label><input id="nf-venc" type="date" class="inp" value="' + esc(st.vencPg || '') + '"' + (st.vencPg ? '' : ' style="border-color:#B26A00"') + '></div>' : '') +
+      ((st.pagto || 'boleto') === 'boleto' ?       '<div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px"><b>Boleto</b> <span class="dica" style="margin:0;color:' + (st.semBoleto ? '#B3261E' : st.boleto ? 'var(--green)' : 'var(--quiet)') + '">' + (st.semBoleto ? 'sem boleto (pago na hora)' : st.boleto ? '✓ escaneado' + (st.boleto.valor ? ' · ' + valorPedTxt({ valor: st.boleto.valor }) : '') + (st.boleto.vencimento ? ' · vence ' + S.fmtData(S.deKey(st.boleto.vencimento), true).slice(0, 5) : '') : 'obrigatório') + '</span></span>' +
         (st.semBoleto ? '' : '<button class="btn sec2 peq" style="width:auto;padding:0 12px" data-m="bolEscanear">' + I.camera + (st.boleto ? 'Trocar' : 'Escanear') + '</button>') + '</div>' +
         (st.boleto ? miniHtml(st.boleto.mini) : '') +
         (!st.semBoleto ? (st.boletosMais || []).map((b, k) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px dashed var(--line);padding-top:6px"><span style="font-size:14px"><b>Boleto ' + (k + 2) + '</b> <span class="dica" style="margin:0;color:var(--green)">✓' + (b.valor ? ' ' + valorPedTxt({ valor: b.valor }) : '') + (b.vencimento ? ' · vence ' + S.fmtData(S.deKey(b.vencimento), true).slice(0, 5) : '') + '</span></span><button class="lnk" data-m="bolTirar" data-i="' + k + '">Tirar</button></div>' + miniHtml(b.mini)).join('') : '') +
         (st.boleto && !st.semBoleto ? '<button class="btn sec2 peq" data-m="bolMais">' + I.camera + '+ Outro boleto (parcela)</button>' : '') +
-        (!st.semBoleto && st.xml && st.xml.nota.dups.length > 1 ? '<span class="dica" style="margin:0">A nota tem <b>' + st.xml.nota.dups.length + ' parcelas</b> (' + st.xml.nota.dups.map((d) => dataBr(d.venc).slice(0, 5)).join(', ') + ')' + ((st.boleto ? 1 : 0) + (st.boletosMais || []).length >= st.xml.nota.dups.length ? ': todos os boletos escaneados.' : ': escaneie um boleto para cada.') + '</span>' : '') +
-        '<button class="lnk" data-m="bolSem" style="align-self:flex-start">' + (st.semBoleto ? 'Tem boleto, sim' : 'Sem boleto (pago na hora: Pix, dinheiro…)') + '</button></div></div>';
+        (!st.semBoleto && st.xml && st.xml.nota.dups.length > 1 ? '<span class="dica" style="margin:0">A nota tem <b>' + st.xml.nota.dups.length + ' parcelas</b> (' + st.xml.nota.dups.map((d) => dataBr(d.venc).slice(0, 5)).join(', ') + ')' + ((st.boleto ? 1 : 0) + (st.boletosMais || []).length >= st.xml.nota.dups.length ? ': todos os boletos escaneados.' : ': escaneie um boleto para cada.') + '</span>' : '')  + '</div>' : '') + '</div></div>';
   }
   // ações do bloco da nota dentro de um modal (st = estado; redesenhar(m) = desenha o modal de novo; p = pedido)
   // escaneia um boleto e lê o código de barras (valor e vencimento)
@@ -1929,6 +1931,12 @@
           if (reabrir) reabrir();
         });
       },
+      nfDigitar: () => {
+        const loja = p.loja || S.minhaLoja(), cnpj = (st.info && st.info.cnpj) || p.fornecedor || '';
+        const itens = (st.nfItens || []).map((x) => Object.assign({}, x, { certeza: 'escolhido' }));
+        if (!itens.length) itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual', fator: 0 });
+        revisarItensNf(itens, loja, cnpj, 'Produtos da entrega', (r) => { if (r) { st.nfItens = r; if (aoNf) aoNf(r); } if (reabrir) reabrir(); });
+      },
       xmlFsist: async () => {
         const ch = st.chave || '';
         if (ch) { try { await navigator.clipboard.writeText(ch); toast('Chave copiada: cole no FSist, baixe o XML e volte para anexar.'); } catch (e) { toast('Chave: ' + ch); } }
@@ -1937,13 +1945,15 @@
       },
       xmlArq: (b, m) => { const x = $('#nf-xml', m); if (x) { x.value = ''; x.click(); } },
       xmlVer: () => { if (st.xml) verNotaXml(st.xml.nota, st.xml.texto, () => { if (reabrir) reabrir(); }); },
-      bolSem: (b, m) => { st.semBoleto = !st.semBoleto; if (st.semBoleto) st.boleto = null; redesenhar(m); },
+      bolSem: (b, m) => { if (st.pagto === 'dinheiro') { st.pagto = 'boleto'; st.semBoleto = false; } else { st.pagto = 'dinheiro'; st.semBoleto = true; st.boleto = null; st.boletosMais = []; if (!st.vencPg) st.vencPg = S.diaKey(new Date()); } redesenhar(m); },
+      pgForma: (b, m) => { const v = b.dataset.v; st.pagto = v; st.semBoleto = v !== 'boleto'; if (v !== 'boleto') { st.boleto = null; st.boletosMais = []; if (!st.vencPg && v === 'pix') st.vencPg = S.diaKey(new Date()); if (v === 'cartao' && st.vencPg === S.diaKey(new Date())) st.vencPg = ''; } redesenhar(m); },
       nfArq: (b, m) => { const x = $('#nf-arq', m); if (x) x.click(); },
       nfSem: (b, m) => { st.semNota = !st.semNota; redesenhar(m); },
       nfPreencher: (b, m) => { if (st.sug && aoPreencher) aoPreencher(st.sug.c); st.sug = null; redesenhar(m); },
       nfInput: (el, m) => {
         if (el.id === 'nf-num') { clearTimeout(st._t); st._t = setTimeout(() => { const tinha = !!st.sug; definir(el.value, m); const d = $('#nf-info', m); if (d) d.innerHTML = nfInfoHtml(st); if (tinha) redesenhar(m); }, 500); return true; }
         if ((el.id === 'nf-cam' || el.id === 'nf-arq') && el.files && el.files[0]) { foto(el.files[0], m); return true; }
+        if (el.id === 'nf-venc') { st.vencPg = el.value; el.style.borderColor = el.value ? '' : '#B26A00'; return true; }
         if (el.id === 'nf-xml' && el.files && el.files[0]) {
           const f = el.files[0]; const fr = new FileReader();
           fr.onload = () => {
@@ -1977,6 +1987,7 @@
   }
   function gravarNfNoPedido(q, st) {
     gravarBoletoNoPedido(q, st.boleto, st.semBoleto);
+    q.pagamento = { forma: st.pagto || (st.semBoleto ? 'dinheiro' : 'boleto'), vencimento: (st.pagto || 'boleto') === 'boleto' ? ((st.boleto && st.boleto.vencimento) || '') : (st.vencPg || '') };
     if (st.semBoleto) { (q.boletosExtra || []).forEach((b) => { if (b.anexo) S.excluirAnexo(b.anexo); }); delete q.boletosExtra; }
     else if (st.boletosMais) q.boletosExtra = st.boletosMais.map((b) => ({ anexo: b.anexo || (b.arquivo ? S.salvarAnexo(q.id, b.arquivo.nome, b.arquivo.tipo, b.arquivo.dados) : null), codigo: b.codigo || '', linha: b.linha || '', valor: b.valor || 0, vencimento: b.vencimento || '', em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' }));
     if (st.nfItens) q.nfItens = st.nfItens;
@@ -1990,8 +2001,8 @@
       valor: xn ? xn.valor : ((q.nf && q.nf.valor) || 0), dups: xn ? xn.dups : ((q.nf && q.nf.dups) || []), fornecedorNome: xn ? xn.fornecedor : ((q.nf && q.nf.fornecedorNome) || ''), em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' };
   }
   const nfFaltando = (st) => !st.semNota && !st.foto && !st.numero && !st.xml;
-  const boletoFaltando = (st) => !st.semBoleto && !st.boleto;
-  const MSG_BOLETO = 'Escaneie o boleto junto com a nota. Se foi pago na hora (Pix, dinheiro), toque em "Sem boleto".';
+  const boletoFaltando = (st) => ((st.pagto || 'boleto') === 'boleto' && !st.semBoleto && !st.boleto) || ((st.pagto || 'boleto') !== 'boleto' && !st.vencPg);
+  const MSG_BOLETO = 'Diga como foi o pagamento: escaneie o boleto, ou escolha Cartão, Pix ou Dinheiro com a data.';
   // conferência item a item da entrega do fornecedor (✓ chegou, ✗ não chegou, tocar no nome = quanto chegou)
   function receberPedidoItens(p, depois) {
     const itens = p.itens || [], rc = {}, mk = {}, vr = {}, uc = {}, fc = {};
@@ -2006,16 +2017,17 @@
     itens.forEach((i, k) => { if (Number(i.preco) > 0) vr[k] = Number(i.preco); });
     (p.conferencia || []).forEach((c, i) => { if (itens[i]) { if (Number(c.preco) > 0) vr[i] = Number(c.preco); if (c.unidadeRec) uc[i] = c.unidadeRec; if (Number(c.fator) > 0) fc[i] = Number(c.fator); rc[i] = c.recebida; mk[i] = c.recebida >= (Number(itens[i].qtd) || 0) ? 'ok' : c.recebida > 0 ? 'parte' : 'x'; } });
     let quem = S.perfil ? S.perfil.nome : '', obs = '';
-    const nfSt = nfVazia();
+    const nfSt = nfVazia(); if (!(p.itens || []).length) nfSt.digitar = true;
     if (p.nf) { if (p.nf.semNota) nfSt.semNota = true; else { nfSt.numero = p.nf.numero || ''; nfSt.chave = p.nf.chave || ''; nfSt.info = S.lerChaveNfe(p.nf.chave || p.nf.numero); } }
     if (p.nfItens) nfSt.nfItens = p.nfItens;
-    if (p.boleto) { if (p.boleto.semBoleto) nfSt.semBoleto = true; else nfSt.boleto = { codigo: p.boleto.codigo, linha: p.boleto.linha, valor: p.boleto.valor, vencimento: p.boleto.vencimento }; }
+    if (p.boleto) { if (p.boleto.semBoleto) { nfSt.semBoleto = true; nfSt.pagto = 'dinheiro'; } else nfSt.boleto = { codigo: p.boleto.codigo, linha: p.boleto.linha, valor: p.boleto.valor, vencimento: p.boleto.vencimento }; }
+    if (p.pagamento) { nfSt.pagto = p.pagamento.forma || nfSt.pagto; if (nfSt.pagto !== 'boleto') nfSt.vencPg = p.pagamento.vencimento || ''; }
     const un = (i) => String(i.unidade || 'UN').toLowerCase(), passo = (i) => /kg|^l$|lt/i.test(i.unidade || '') ? 0.5 : 1;
     const totalTxt = (k) => rc[k] > 0 && vr[k] > 0 ? '= <b>' + valorPedTxt({ valor: Math.round(rc[k] * vr[k] * 100) / 100 }) + '</b>' : '';
     const convTxt = (k) => fatorRec(k) > 0 && rc[k] > 0 ? '→ entra <b>' + S.fmtNum(Math.round(qEst(k) * 1000) / 1000) + ' ' + esc(unEstK[k].toLowerCase()) + '</b>' + (vr[k] > 0 ? ' a ' + valorPedTxt({ valor: Math.round(vr[k] / fatorRec(k) * 100) / 100 }) + '/' + esc(unEstK[k].toLowerCase()) : '') : '';
     const corpo = () => {
       const feitos = Object.keys(mk).length;
-      if (!itens.length) return '<h3>Entrega sem pedido' + (p.fornecedor ? ' · ' + esc(p.fornecedor) : '') + '</h3><p class="dica" style="margin:0">Os produtos entram pela <b>nota fiscal</b>: anexe o <b>XML</b> (exato) ou escaneie a nota e toque em <b>Ler os produtos da nota</b>. Depois confira peso e valor na lista de produtos.</p>' +
+      if (!itens.length) return '<h3>Entrega sem pedido' + (p.fornecedor ? ' · ' + esc(p.fornecedor) : '') + '</h3><p class="dica" style="margin:0">Escaneie a nota (ou anexe o <b>XML</b>) e diga os produtos: <b>Ler os produtos da nota</b> ou <b>✍ Digitar os produtos</b>. No fim, diga como foi pago (boleto, cartão, Pix ou dinheiro) e o vencimento.</p>' +
         (nfSt.nfItens && nfSt.nfItens.length ? '<div class="card" style="padding:10px 12px;border-left:4px solid var(--green)"><b>' + plural(nfSt.nfItens.filter((x) => !x.ignorar).length, 'produto vai', 'produtos vão') + ' entrar no estoque</b>' + nfSt.nfItens.filter((x) => !x.ignorar).map((x) => '<div style="font-size:13px;display:flex;justify-content:space-between;gap:8px"><span>' + esc(x.desc) + '</span><b>' + S.fmtNum(x.qtd * (x.fator || 1)) + ' ' + esc(String(x.unEst || x.un || '').toLowerCase()) + '</b></div>').join('') + '</div>' : '') +
         nfBlocoHtml(nfSt) +
         '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(quem) + '" autocomplete="name"></div>' +
@@ -3297,7 +3309,8 @@
     const b = p.boleto;
     let h = '<div class="sec-t" style="padding:6px 0 0"><h2>Boleto</h2></div>';
     if (!b) return h + '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><span style="color:var(--quiet)">Nenhum boleto guardado.</span><button class="btn sec2 peq" data-a="bolAnexar">' + I.camera + 'Escanear ou anexar o boleto</button></div>';
-    if (b.semBoleto) return h + '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid #B3261E"><span><b>Sem boleto</b> (pago na hora) · ' + esc(b.por || '') + '</span><button class="btn sec2 peq" data-a="bolAnexar">' + I.camera + 'Anexar o boleto agora</button></div>';
+    const pg = p.pagamento || {}, NPG = { cartao: 'Cartão', pix: 'Pix', dinheiro: 'Dinheiro' };
+    if (b.semBoleto) return h.replace('<h2>Boleto</h2>', '<h2>Pagamento</h2>') + '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (pg.forma && pg.forma !== 'dinheiro' ? '#1E4E80' : '#B3261E') + '"><span><b>' + (NPG[pg.forma] || 'Sem boleto') + '</b>' + (pg.vencimento ? (pg.forma === 'cartao' ? ' · vence ' : ' · ') + S.fmtData(S.deKey(pg.vencimento), true) : ' (pago na hora)') + ' · ' + esc(b.por || '') + '</span><button class="btn sec2 peq" data-a="bolAnexar">' + I.camera + 'Anexar o boleto agora</button></div>';
     const vence = b.vencimento ? S.deKey(b.vencimento) : null, hoje = S.deKey(S.diaKey(new Date())), atrasado = vence && vence < hoje;
     return h + '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;border-left:4px solid ' + (atrasado ? '#B3261E' : 'var(--green)') + '">' +
       '<span>' + (b.valor ? '<b>' + valorPedTxt({ valor: b.valor }) + '</b>' : '<b>Boleto</b>') + (vence ? ' · vence <b style="color:' + (atrasado ? '#B3261E' : 'inherit') + '">' + S.fmtData(vence, true) + '</b>' : '') + '</span>' +
