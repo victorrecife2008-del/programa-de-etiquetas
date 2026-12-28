@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '8c700393a6'; window.__VERSAO_EM = '2026-12-23T17:38:37Z';
+window.__VERSAO = 'c3288cb86c'; window.__VERSAO_EM = '2026-12-28T18:01:50Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -5653,7 +5653,7 @@ const BtPrinter = (() => {
     let xml = (q.nf && q.nf.xml) || null;
     if (st.xml) { if (xml) S.excluirAnexo(xml); xml = S.salvarAnexo(q.id, 'NFe ' + (st.xml.nota.chave || st.numero) + '.xml', 'application/xml', 'data:application/xml;base64,' + btoa(unescape(encodeURIComponent(st.xml.texto)))); }
     const xn = st.xml ? st.xml.nota : null;
-    q.nf = { numero: st.numero || (xn && xn.numero) || '', chave: st.chave || (xn && xn.chave) || '', cnpj: i.cnpj || (xn && xn.cnpj) || '', serie: i.serie || (xn && xn.serie) || '', emissao: i.emissao || (xn && xn.emissao) || '', anexo, xml,
+    q.nf = { numero: st.numero || (xn && xn.numero) || '', chave: st.chave || (xn && xn.chave) || '', cnpj: i.cnpj || (xn && xn.cnpj) || '', serie: i.serie || (xn && xn.serie) || '', emissao: (xn && xn.emissao) || i.emissao || '', anexo, xml,
       valor: xn ? xn.valor : ((q.nf && q.nf.valor) || 0), dups: xn ? xn.dups : ((q.nf && q.nf.dups) || []), fornecedorNome: xn ? xn.fornecedor : ((q.nf && q.nf.fornecedorNome) || ''), em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' };
   }
   const nfFaltando = (st) => !st.semNota && !st.foto && !st.numero && !st.xml;
@@ -5877,6 +5877,7 @@ const BtPrinter = (() => {
     if (ui.pedSem == null) ui.pedSem = 0;
     if (S.ehAdmin && !ui.pedNumerou) { ui.pedNumerou = true; setTimeout(() => S.numerarPedidosAntigos().then((n) => { if (n) { toast(plural(n, 'pedido antigo ganhou número', 'pedidos antigos ganharam número') + '.'); atualizar(); } }), 1500); }
     if (ui.pedAba === 'conf') return viewPedidosConferidos();
+    if (ui.pedAba === 'bol') return viewBoletosDda();
     if (ui.pedAba === 'cot') ui.pedAba = 'rec';
     if (ui.pedLoja == null || S.lojas().length > 1) ui.pedLoja = ''; // multiloja: só os pedidos da loja em uso
     const ini = S.addDias(inicioSemana(new Date()), 7 * ui.pedSem), dias = Array.from({ length: 7 }, (_, i) => S.diaKey(S.addDias(ini, i)));
@@ -5931,9 +5932,11 @@ const BtPrinter = (() => {
   }
   function abasPedidos(at) {
     const nConf = S.pedidos().filter(pedRecebido).length, nRec = S.pedidos().filter((p) => !pedRecebido(p)).length;
-    return '<div class="seg" style="grid-template-columns:1fr 1fr" role="tablist" aria-label="Pedidos">' +
+    const nBol = boletosDda().filter((r) => !r.agendado).length;
+    return '<div class="seg" style="grid-template-columns:1fr 1fr 1fr" role="tablist" aria-label="Pedidos">' +
       '<button role="tab" data-a="pedAba" data-v="rec" aria-pressed="' + (at === 'rec') + '">A receber' + (nRec ? ' · ' + nRec : '') + '</button>' +
-      '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button></div>';
+      '<button role="tab" data-a="pedAba" data-v="conf" aria-pressed="' + (at === 'conf') + '">Conferidos' + (nConf ? ' · ' + nConf : '') + '</button>' +
+      '<button role="tab" data-a="pedAba" data-v="bol" aria-pressed="' + (at === 'bol') + '">Boletos' + (nBol ? ' · ' + nBol : '') + '</button></div>';
   }
   // ===== Pedido da semana / cotação: itens com quanto tem em estoque e quanto pedir; preços de cada fornecedor; gera os pedidos =====
   // ===== Fichas técnicas (trazidas da Saipos): quanto de cada porção vai em cada pizza =====
@@ -6658,6 +6661,73 @@ const BtPrinter = (() => {
     if (r === 'ok') toast('PDF salvo.');
   }
   // Aba dos pedidos já conferidos: por dia em que foram conferidos, com filtro de período
+  // ===== Boletos para agendar no DDA (Itaú): fornecedor, valor, vencimento (cada boleto/parcela numa linha) e emissão =====
+  function boletosDda() {
+    const out = [];
+    S.pedidos().filter((p) => pedRecebido(p) && p.status !== 'cancelado').forEach((p) => {
+      const nf = p.nf || {}, forn = nf.fornecedorNome || p.fornecedor || '', emis = nf.emissao || p.dia || '', ag = p.agendaDda || {};
+      const base = { pid: p.id, num: S.numPedido(p), forn, cnpj: nf.cnpj || '', nfNum: nf.numero || '', emissao: emis, loja: p.loja || '' };
+      const bols = []; if (p.boleto && !p.boleto.semBoleto) bols.push(p.boleto); (p.boletosExtra || []).forEach((b) => bols.push(b));
+      if (bols.length) bols.forEach((b, k) => { const d = (nf.dups || [])[k] || {}; out.push(Object.assign({}, base, { chave: 'b' + k, parcela: (k + 1) + '/' + bols.length, valor: Number(b.valor) || Number(d.valor) || (bols.length === 1 ? Number(nf.valor) || Number(p.valor) || 0 : 0), venc: b.vencimento || d.venc || '', linha: b.linha || b.codigo || '', escaneado: true, agendado: ag['b' + k] || null })); });
+      else if ((!p.pagamento || p.pagamento.forma === 'boleto') && !(p.boleto && p.boleto.semBoleto) && (nf.dups || []).length) nf.dups.forEach((d, k) => out.push(Object.assign({}, base, { chave: 'd' + k, parcela: (k + 1) + '/' + nf.dups.length, valor: Number(d.valor) || 0, venc: d.venc || '', linha: '', escaneado: false, agendado: ag['d' + k] || null })));
+    });
+    return out.sort((a, b) => (a.venc || '9999').localeCompare(b.venc || '9999') || a.forn.localeCompare(b.forn, 'pt-BR'));
+  }
+  function viewBoletosDda() {
+    if (ui.ddaVer == null) ui.ddaVer = 'agendar';
+    const hoje = S.diaKey(new Date()), brl = (v) => valorPedTxt({ valor: v }), dBr = (k) => !k ? '—' : k.length >= 10 ? k.slice(8, 10) + '/' + k.slice(5, 7) + '/' + k.slice(0, 4) : k.length === 7 ? k.slice(5, 7) + '/' + k.slice(0, 4) : k;
+    const todos = boletosDda(), lojas = [...new Set(todos.map((r) => r.loja).filter(Boolean))];
+    // período pelo vencimento (início e fim)
+    const de = ui.ddaDe || '', ate = ui.ddaAte || '';
+    const L = todos.filter((r) => (ui.ddaVer === 'todos' || (ui.ddaVer === 'agendar' ? !r.agendado : !!r.agendado)) && (!ui.ddaLoja || r.loja === ui.ddaLoja) && (!de || (r.venc && r.venc >= de)) && (!ate || (r.venc && r.venc <= ate)));
+    const tot = L.reduce((a, r) => a + r.valor, 0), venc = L.filter((r) => !r.agendado && r.venc && r.venc < hoje).length;
+    const grupos = {}; L.forEach((r) => { (grupos[r.venc || ''] = grupos[r.venc || ''] || []).push(r); });
+    let html = '<header class="hdr"><h1>Pedidos</h1></header><div class="sec">' + abasPedidos('bol') +
+      '<p class="dica" style="margin:0">Boletos das entregas conferidas, para agendar no <b>DDA do Itaú</b>. Cada boleto (parcela) é uma linha. Depois de agendar, toque em <b>Agendei</b>.</p>' +
+      '<div class="seg" style="grid-template-columns:1fr 1fr 1fr">' + [['agendar', 'A agendar'], ['feitos', 'Agendados'], ['todos', 'Todos']].map(([v, t]) => '<button data-a="ddaVer" data-v="' + v + '" aria-pressed="' + (ui.ddaVer === v) + '">' + t + '</button>').join('') + '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end"><label class="lbl" style="margin:0">Vencimento de<input id="dda-de" type="date" class="inp" value="' + esc(de) + '"></label><label class="lbl" style="margin:0">até<input id="dda-ate" type="date" class="inp" value="' + esc(ate) + '"></label>' + (de || ate ? '<button class="lnk" data-a="ddaLimpar" style="padding-bottom:12px">Limpar</button>' : '<span></span>') + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' + [['sem', 'Esta semana'], ['prox7', 'Próximos 7 dias'], ['mes', 'Este mês'], ['prox', 'Próximo mês']].map(([v, t]) => '<button class="btn sec2 peq" style="width:auto;padding:0 10px;min-height:34px" data-a="ddaPer" data-v="' + v + '">' + t + '</button>').join('') + '</div>' +
+      (lojas.length > 1 ? '<select class="inp" id="dda-loja" aria-label="Loja"><option value="">Todas as lojas</option>' + lojas.map((l) => '<option' + (l === ui.ddaLoja ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>' : '') +
+      '<div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;gap:8px;align-items:center"><span>' + plural(L.length, 'boleto', 'boletos') + (venc ? ' · <b style="color:#B3261E">' + venc + ' vencido' + (venc > 1 ? 's' : '') + '</b>' : '') + '</span><b style="font-size:18px">' + brl(tot) + '</b></div>' +
+      (L.length ? '<div class="grid2"><button class="btn sec2 peq" data-a="ddaCsv">' + I.pdf + 'Baixar planilha</button><button class="btn sec2 peq" data-a="ddaCopiar">Copiar a lista</button></div>' : '');
+    if (!L.length) html += '<div class="vazio">' + (ui.ddaVer === 'agendar' ? 'Nenhum boleto esperando agendamento.' : 'Nada aqui.') + '</div>';
+    Object.keys(grupos).sort((a, b) => (a || '9999').localeCompare(b || '9999')).forEach((v) => {
+      const g = grupos[v], at = v && v < hoje;
+      html += '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:8px"><b style="color:' + (at ? '#B3261E' : 'inherit') + '">' + (v ? 'Vence ' + dBr(v) + (v === hoje ? ' · hoje' : at ? ' · vencido' : '') : 'Sem vencimento') + '</b><span class="dica" style="margin:0">' + brl(g.reduce((a, r) => a + r.valor, 0)) + '</span></div>' +
+        g.map((r) => '<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:4px;border-left:4px solid ' + (r.agendado ? 'var(--green)' : at ? '#B3261E' : '#1E4E80') + '">' +
+          '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(r.forn) + '</b><b style="white-space:nowrap">' + brl(r.valor) + '</b></div>' +
+          '<span class="dica" style="margin:0">' + (r.cnpj ? 'CNPJ ' + esc(fmtCnpj(r.cnpj)) + ' · ' : '') + (r.nfNum ? 'NF ' + esc(r.nfNum) + ' · ' : '') + 'emissão ' + dBr(r.emissao) + ' · vence ' + dBr(r.venc) + (r.parcela !== '1/1' ? ' · parcela ' + r.parcela : '') + ' · ' + esc(r.loja) + '</span>' +
+          (r.linha ? '<span class="dica" style="margin:0;word-break:break-all;font-family:monospace">' + esc(fmtLinha(r.linha)) + '</span>' : !r.escaneado ? '<span class="dica" style="margin:0;color:#B26A00">Boleto não escaneado: valor e vencimento tirados do XML da nota.</span>' : '') +
+          '<div style="display:flex;gap:8px;align-items:center"><a class="lnk" href="#/pedidos/' + esc(r.pid) + '">Pedido nº ' + esc(r.num) + '</a><span style="flex:1"></span>' +
+          (r.agendado ? '<span style="font-size:13px;color:var(--green)">✓ Agendado' + (r.agendado.por ? ' por ' + esc(r.agendado.por) : '') + '</span><button class="lnk" data-a="ddaDesf" data-p="' + esc(r.pid) + '" data-k="' + r.chave + '">Desfazer</button>'
+            : '<button class="btn peq" style="width:auto;padding:0 14px" data-a="ddaOk" data-p="' + esc(r.pid) + '" data-k="' + r.chave + '">✓ Agendei</button>') + '</div></div>').join('');
+    });
+    html += '</div>';
+    const marcar = (b, v) => { const q = S.pedido(b.dataset.p); if (!q) return; q.agendaDda = Object.assign({}, q.agendaDda || {}); if (v) q.agendaDda[b.dataset.k] = { em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' }; else delete q.agendaDda[b.dataset.k]; S.salvarPedido(q); atualizar(); };
+    const linhaTxt = (r) => [r.forn, r.cnpj ? fmtCnpj(r.cnpj) : '', 'NF ' + (r.nfNum || '—'), 'emissão ' + dBr(r.emissao), 'vence ' + dBr(r.venc) + (r.parcela !== '1/1' ? ' (' + r.parcela + ')' : ''), brl(r.valor)].filter(Boolean).join(' · ');
+    return { html, aba: 'pedidos', acoes: {
+      pedAba: (b) => { ui.pedAba = b.dataset.v; atualizar(); },
+      ddaVer: (b) => { ui.ddaVer = b.dataset.v; atualizar(); },
+      change: (el) => { if (el.id === 'dda-loja') { ui.ddaLoja = el.value; atualizar(); } if (el.id === 'dda-de') { ui.ddaDe = el.value; atualizar(); } if (el.id === 'dda-ate') { ui.ddaAte = el.value; atualizar(); } },
+      ddaLimpar: () => { ui.ddaDe = ''; ui.ddaAte = ''; atualizar(); },
+      ddaPer: (b) => { const d = new Date(), k = (x) => S.diaKey(x), v = b.dataset.v;
+        if (v === 'sem') { const i = inicioSemana(d); ui.ddaDe = k(i); ui.ddaAte = k(S.addDias(i, 6)); }
+        else if (v === 'prox7') { ui.ddaDe = k(d); ui.ddaAte = k(S.addDias(d, 6)); }
+        else if (v === 'mes') { ui.ddaDe = k(new Date(d.getFullYear(), d.getMonth(), 1)); ui.ddaAte = k(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
+        else { ui.ddaDe = k(new Date(d.getFullYear(), d.getMonth() + 1, 1)); ui.ddaAte = k(new Date(d.getFullYear(), d.getMonth() + 2, 0)); }
+        atualizar(); },
+      ddaOk: (b) => marcar(b, true),
+      ddaDesf: (b) => marcar(b, false),
+      ddaCopiar: async () => { const t = 'Boletos para agendar (DDA)' + (de || ate ? ' · vencimento ' + (de ? dBr(de) : '…') + ' a ' + (ate ? dBr(ate) : '…') : '') + '\n' + L.map(linhaTxt).join('\n') + '\nTotal: ' + brl(tot); try { await navigator.clipboard.writeText(t); toast('Lista copiada: cole no WhatsApp ou e-mail.'); } catch (e) { toast('Não deu para copiar.'); } },
+      ddaCsv: async () => {
+        const c = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', n2 = (v) => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
+        const csv = '\ufeff' + ['Fornecedor', 'CNPJ', 'NF', 'Emissão', 'Vencimento', 'Parcela', 'Valor', 'Linha digitável', 'Loja', 'Pedido', 'Agendado'].map(c).join(';') + '\r\n' +
+          L.map((r) => [r.forn, r.cnpj ? fmtCnpj(r.cnpj) : '', r.nfNum, dBr(r.emissao), dBr(r.venc), r.parcela, n2(r.valor), r.linha ? fmtLinha(r.linha) : '', r.loja, r.num, r.agendado ? 'sim' : 'não'].map(c).join(';')).join('\r\n');
+        const res = await salvarArquivo('boletos-dda-' + (de || ate ? (de || 'inicio') + '_a_' + (ate || 'fim') : hoje) + '.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        if (res === 'ok') toast('Planilha salva.');
+      }
+    } };
+  }
   function viewPedidosConferidos() {
     if (ui.pedConfData == null) ui.pedConfData = '30';
     const diaConf = (p) => p.recebidoEm ? S.diaKey(new Date(p.recebidoEm)) : p.dia;
