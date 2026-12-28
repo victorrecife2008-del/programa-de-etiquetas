@@ -39,6 +39,18 @@ async def main():
         await contar(prods[1]['id'], '5')      # bateu
         await contar(prods[2]['id'], '3,5')    # sobrou (sistema 0)
         check('3 de' in await pg.inner_text('#inv-prog'), 'progresso sem perder o campo')
+        # Enter grava e pula para o próximo; digitar sem sair do campo também grava sozinho
+        await pg.fill(f'[data-inv="{prods[3]["id"]}"]', '2'); await pg.press(f'[data-inv="{prods[3]["id"]}"]', 'Enter'); await pg.wait_for_timeout(200)
+        foco = await pg.evaluate("document.activeElement.dataset.inv")
+        prox = await pg.evaluate(f"(() => {{ const a = [...document.querySelectorAll('[data-inv]')]; const i = a.findIndex(x => x.dataset.inv === '{prods[3]['id']}'); return a[i+1] && a[i+1].dataset.inv; }})()")
+        check(foco == prox and '4 de' in await pg.inner_text('#inv-prog'), 'Enter grava e vai para o próximo item')
+        await pg.type(f'[data-inv="{prods[4]["id"]}"]', '7'); await pg.wait_for_timeout(1100)
+        q = await pg.evaluate(f"(Store.estoqueRel('Boa Viagem').inventario.contas['{prods[4]['id']}']||{{}}).q")
+        check(q == 7, f'grava sozinho sem precisar de Tab ({q})')
+        await pg.evaluate("document.activeElement.blur()")
+        for pid in (prods[3]['id'], prods[4]['id']):
+            await pg.fill(f'[data-inv="{pid}"]', ''); await pg.press(f'[data-inv="{pid}"]', 'Tab'); await pg.wait_for_timeout(150)
+        check('3 de' in await pg.inner_text('#inv-prog'), 'apagar o campo tira a contagem')
         await pg.screenshot(path='test/shots/inv-contando.png')
         await ir(pg, '#/inventario?etapa=revisar')
         body = await pg.inner_text('body')

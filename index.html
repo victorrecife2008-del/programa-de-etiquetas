@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '9ab4801977'; window.__VERSAO_EM = '2026-12-28T18:33:00Z';
+window.__VERSAO = '87c38672fb'; window.__VERSAO_EM = '2026-12-28T18:47:21Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -8687,11 +8687,25 @@ const BtPrinter = (() => {
     vis.forEach((l) => {
       if (l.categoria !== cat) { cat = l.categoria; html += '<div class="dica" style="margin:8px 0 0;font-weight:700">' + esc(cat) + '</div>'; }
       html += '<div class="card linha" style="padding:8px 10px 8px 14px' + (l.contado != null ? ';border-color:var(--green)' : '') + '"><span class="tx"><span class="t1">' + esc(l.nome) + '</span><span class="t2">' + (ui.invVer ? 'sistema: ' + fmtQ(l.sistema, l.unidade) : esc(l.unidade.toLowerCase())) + (l.por ? ' · ✓ ' + esc(l.por) : '') + '</span></span>' +
-        '<input class="inp" data-inv="' + esc(l.pid) + '" inputmode="decimal" value="' + (l.contado != null ? esc(String(l.contado).replace('.', ',')) : '') + '" aria-label="Contado de ' + esc(l.nome) + '" style="width:88px;text-align:right;font-weight:700"><span class="dica" style="min-width:24px">' + esc(l.unidade.toLowerCase()) + '</span></div>';
+        '<input class="inp" id="inv-q-' + esc(l.pid) + '" data-inv="' + esc(l.pid) + '" inputmode="decimal" enterkeyhint="next" value="' + ((ui.invRasc && ui.invRasc[l.pid] != null) ? esc(ui.invRasc[l.pid]) : (l.contado != null ? esc(String(l.contado).replace('.', ',')) : '')) + '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();var a=[].slice.call(document.querySelectorAll(\'[data-inv]\')),i=a.indexOf(this);this.dispatchEvent(new Event(\'change\',{bubbles:true}));if(a[i+1])a[i+1].focus();else this.blur();}" aria-label="Contado de ' + esc(l.nome) + '" style="width:88px;text-align:right;font-weight:700"><span class="dica" style="min-width:24px">' + esc(l.unidade.toLowerCase()) + '</span></div>';
     });
     if (!vis.length) html += '<div class="vazio">Nada nesse filtro.</div>';
     html += '<button class="lnk perigo" data-a="invCancelar" style="margin-top:12px">Cancelar este inventário</button></div></div>' +
       '<div class="rodape-fixo"><a class="btn" href="#/inventario?etapa=revisar"' + (n ? '' : ' aria-disabled="true" style="opacity:.5;pointer-events:none"') + '>Revisar e finalizar</a></div>';
+    // grava a contagem de um campo sem redesenhar a tela, para não perder o campo que a pessoa já tocou
+    const gravarInv = (el) => {
+      clearTimeout(el._t);
+      const v = el.value.trim(), pid = el.dataset.inv;
+      const atual = (((S.estoqueRel(loja) || {}).inventario || {}).contas || {})[pid];
+      const novo = v === '' ? null : S.num(v);
+      if (!(novo == null && !atual) && !(atual && novo != null && Math.abs(atual.q - novo) < 1e-9)) S.contarInventario(loja, pid, novo);
+      if (ui.invRasc) delete ui.invRasc[pid];
+          const card = el.closest('.card'); if (card) card.style.borderColor = v === '' ? '' : 'var(--green)';
+      const k = Object.keys(((S.estoqueRel(loja) || {}).inventario || {}).contas || {}).length;
+      const pr = $('#inv-prog'), br = $('#inv-bar'); if (pr) pr.textContent = k + ' de ' + linhas.length + ' produtos contados'; if (br) br.style.width = Math.round(k / Math.max(1, linhas.length) * 100) + '%';
+      const fim = $('.rodape-fixo .btn'); if (fim) { fim.style.opacity = k ? '' : '.5'; fim.style.pointerEvents = k ? '' : 'none'; }
+
+    };
     return { html, semNav: true, acoes: {
       invFolha: (b) => { const so = linhas.filter((l) => l.contado == null); const usar = so.length && so.length < linhas.length ? null : linhas;
         if (!usar) modal('<h3>Imprimir folha</h3><p>Já tem ' + (linhas.length - so.length) + ' produtos contados. Imprimir quais?</p><button class="btn" data-m="falta">Só os que faltam (' + so.length + ')</button><button class="btn sec2" data-m="todos">Todos (' + linhas.length + ')</button>', {
@@ -8717,16 +8731,16 @@ const BtPrinter = (() => {
       },
       invCat: (bt) => { ui.invCat = bt.dataset.v; atualizar(); },
       invSo: (bt) => { ui.invSo = bt.dataset.v; atualizar(); },
-      input: (el) => { if (el.id === 'inv-busca') { ui.invBusca = el.value; atualizar(); } },
+      input: (el) => {
+        if (el.id === 'inv-busca') { ui.invBusca = el.value; atualizar(); return; }
+        if (el.dataset.inv) { // guarda o que está sendo digitado e grava sozinho logo depois (não depende do Tab)
+          ui.invRasc = ui.invRasc || {}; ui.invRasc[el.dataset.inv] = el.value;
+          clearTimeout(el._t); el._t = setTimeout(() => gravarInv(el), 700);
+        }
+      },
       change: (el) => {
         if (el.dataset.a === 'invVer') { ui.invVer = el.checked; atualizar(); return; }
-        if (el.dataset.inv) { // grava sem redesenhar a tela, para não perder o campo que a pessoa já tocou
-          const v = el.value.trim(); S.contarInventario(loja, el.dataset.inv, v === '' ? null : S.num(v));
-          const card = el.closest('.card'); if (card) card.style.borderColor = v === '' ? '' : 'var(--green)';
-          const k = Object.keys(((S.estoqueRel(loja) || {}).inventario || {}).contas || {}).length;
-          const pr = $('#inv-prog'), br = $('#inv-bar'); if (pr) pr.textContent = k + ' de ' + linhas.length + ' produtos contados'; if (br) br.style.width = Math.round(k / Math.max(1, linhas.length) * 100) + '%';
-          const fim = $('.rodape-fixo .btn'); if (fim) { fim.style.opacity = k ? '' : '.5'; fim.style.pointerEvents = k ? '' : 'none'; }
-        }
+        if (el.dataset.inv) gravarInv(el);
       },
       invCancelar: () => modal('<h3>Cancelar o inventário?</h3><p>As contagens feitas até agora são descartadas e o estoque não muda.</p><button class="btn perigo" data-m="sim">Cancelar inventário</button><button class="btn sec2" data-m="nao">Voltar</button>', { nao: fecharModal, sim: () => { S.cancelarInventario(loja); fecharModal(); ui.invBusca = ''; toast('Inventário cancelado.'); ir('#/inventario'); } })
     } };
