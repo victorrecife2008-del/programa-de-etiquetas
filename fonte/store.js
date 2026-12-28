@@ -184,14 +184,15 @@ const Store = (() => {
 
   // ---------- modo nuvem ----------
   function escrever(path, data) {
+    return escreverOp(path, () => (data === null ? rdb.doc(path).delete() : rdb.doc(path).set(clone(data))));
+  }
+  // grava na fila do documento (uma gravação por vez, na ordem), com uma nova tentativa se a internet falhar
+  function escreverOp(path, op) {
     if (modo !== 'nuvem') { salvarLocal(); return Promise.resolve(); }
     const ant = fila[path] || Promise.resolve();
-    const p = ant.then(() => (data === null ? rdb.doc(path).delete() : rdb.doc(path).set(clone(data))))
+    const p = ant.then(op)
       .catch((e) => {
-        if (e && e.code === 'unavailable') {
-          return new Promise((r) => setTimeout(r, 800 + Math.random() * 800))
-            .then(() => (data === null ? rdb.doc(path).delete() : rdb.doc(path).set(clone(data))));
-        }
+        if (e && e.code === 'unavailable') return new Promise((r) => setTimeout(r, 800 + Math.random() * 800)).then(op);
         throw e;
       })
       .catch((e) => {
@@ -309,10 +310,10 @@ const Store = (() => {
       if (restrito) { ouvirLoja('transferencias', 'origem', -60, 3, transfOk, transfErro); ouvirLoja('transferencias', 'destino', -60, 3, transfOk, transfErro); }
       else rdb.collection('transferencias').where('dia', '>=', diaKey(addDias(new Date(), -60))).onSnapshot(transfOk, transfErro);
       // Estoque das lojas (vem da Saipos pelo robô do Google): a matriz vê todas; a loja, só o dela
-      const estoqueOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, Object.assign(clone(ch.doc.data()), { id: ch.doc.id })); }); if (mem.pronto) emitir('dados'); };
+      const estoqueOk = (s) => { s.docChanges().forEach((ch) => { if (ch.type === 'removed') mem.estoque.delete(ch.doc.id); else mem.estoque.set(ch.doc.id, limparInv(Object.assign(clone(ch.doc.data()), { id: ch.doc.id }))); }); if (mem.pronto) emitir('dados'); };
       if (naMatriz) rdb.collection('estoqueSaipos').onSnapshot((s) => { mem.estoqueTodos = true; estoqueOk(s); }, () => { mem.estoqueTodos = true; });
       else {
-        const um = (id) => rdb.doc('estoqueSaipos/' + id).onSnapshot((d) => { (mem.estoqueVisto = mem.estoqueVisto || new Set()).add(id); if (d.exists) mem.estoque.set(id, Object.assign(clone(d.data()), { id })); else mem.estoque.delete(id); if (mem.pronto) emitir('dados'); }, () => {});
+        const um = (id) => rdb.doc('estoqueSaipos/' + id).onSnapshot((d) => { (mem.estoqueVisto = mem.estoqueVisto || new Set()).add(id); if (d.exists) mem.estoque.set(id, limparInv(Object.assign(clone(d.data()), { id }))); else mem.estoque.delete(id); if (mem.pronto) emitir('dados'); }, () => {});
         um('_status');
         Object.entries((mem.config.saipos || {}).lojas || {}).filter(([, n]) => LS.some((L) => norm(n) === norm(L))).forEach(([id]) => um(id));
       }
@@ -547,12 +548,28 @@ const Store = (() => {
     return doc.contagensDia[dia];
   }
   const idItemEst = (nome) => norm(nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
-  function salvarEstoqueRel(nome, doc) {
+  // op.inv: esta gravação começa, cancela ou finaliza o inventário. Nas demais, o inventário em andamento que vale é o
+  // que está no banco: assim um aparelho com a tela desatualizada (ou a baixa automática de vendas) não apaga as
+  // contagens que outra pessoa acabou de digitar.
+  function salvarEstoqueRel(nome, doc, op) {
     const id = idEstoqueRel(nome);
     const d = Object.assign({}, doc, { loja: id, lojaNome: nome, origem: 'relatorio', atualizadoEm: new Date().toISOString() });
     mem.estoque.set(id, Object.assign({}, d, { id }));
-    const { id: _i, ...corpo } = d;
-    return escrever('estoqueSaipos/' + id, corpo);
+    const { id: _i, ...corpo } = d, path = 'estoqueSaipos/' + id;
+    if (op && op.inv || modo !== 'nuvem' || typeof rdb.runTransaction !== 'function') return escrever(path, corpo);
+    const dados = clone(corpo);
+    return escreverOp(path, () => rdb.runTransaction(async (t) => {
+      const ref = rdb.doc(path), sv = await t.get(ref), v = sv.exists ? sv.data() : {};
+      const c = clone(dados);
+      if (v.inventario) c.inventario = v.inventario; else delete c.inventario;
+      t.set(ref, c);
+    }).catch((e) => { if (e && e.code === 'unavailable') return rdb.doc(path).set(clone(dados)); throw e; }));
+  }
+  // contagens vazias (apagadas) chegam como null quando o banco não sabe apagar o campo
+  function limparInv(d) {
+    const c = d && d.inventario && d.inventario.contas;
+    if (c) Object.keys(c).forEach((k) => { if (c[k] == null) delete c[k]; });
+    return d;
   }
   // movs: [{ em: ISO, nome, grupo, motivo, qtd (com sinal), unidade, custo, ident, obs }]; info: { de, ate, arquivo }
   // Cada linha do relatório tem uma "impressão digital" (data, item, motivo, quantidade, identificação e a vez em que
@@ -985,7 +1002,7 @@ const Store = (() => {
     const esc = escopo && ((escopo.cats || []).length || (escopo.pids || []).length) ? { cats: (escopo.cats || []).slice(), pids: (escopo.pids || []).slice() } : null;
     doc.inventario = { id: uid(), base: 'produtos', iniciadoEm: new Date().toISOString(), por: perfil ? perfil.nome : '', contas: {} };
     if (esc) doc.inventario.escopo = esc;
-    salvarEstoqueRel(loja, doc);
+    salvarEstoqueRel(loja, doc, { inv: true });
     return doc.inventario;
   }
   // valor: número ou null (apaga a contagem do produto)
@@ -993,11 +1010,19 @@ const Store = (() => {
     const doc = docEstoque(loja); if (!doc.inventario) return false;
     if (valor == null || valor === '') delete doc.inventario.contas[pid];
     else doc.inventario.contas[pid] = { q: r4(valor), por: perfil ? perfil.nome : '', em: new Date().toISOString() };
-    doc.inventario.atualizadoEm = new Date().toISOString();
-    salvarEstoqueRel(loja, doc);
+    const agora = new Date().toISOString(); doc.inventario.atualizadoEm = agora;
+    // grava só a contagem deste produto (não o documento inteiro): rápido no celular e não esbarra em quem grava junto
+    const id = idEstoqueRel(loja), path = 'estoqueSaipos/' + id;
+    mem.estoque.set(id, Object.assign({}, doc, { id, atualizadoEm: agora }));
+    const conta = doc.inventario.contas[pid] ? clone(doc.inventario.contas[pid]) : null;
+    escreverOp(path, () => {
+      const F = typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore : null;
+      if (F && F.FieldPath && F.FieldValue) return rdb.doc(path).update(new F.FieldPath('inventario', 'contas', pid), conta || F.FieldValue.delete(), new F.FieldPath('inventario', 'atualizadoEm'), agora, 'atualizadoEm', agora);
+      return rdb.doc(path).update({ ['inventario.contas.' + pid]: conta, 'inventario.atualizadoEm': agora, atualizadoEm: agora });
+    });
     return true;
   }
-  function cancelarInventario(loja) { const doc = docEstoque(loja); delete doc.inventario; salvarEstoqueRel(loja, doc); }
+  function cancelarInventario(loja) { const doc = docEstoque(loja); delete doc.inventario; salvarEstoqueRel(loja, doc, { inv: true }); }
   // Finaliza: o saldo de cada produto contado vira o contado (cria o item no estoque se não existir).
   function finalizarInventario(loja, op) {
     const zerar = !!(op && op.zerarResto);
@@ -1023,7 +1048,7 @@ const Store = (() => {
       itens: linhas.map((l) => ({ nome: l.nome, categoria: l.categoria, unidade: l.unidade, sistema: l.sistema, contado: l.contado, dif: l.dif, situacao: l.situacao, custo: l.custo, por: l.por })) };
     doc.inventarios = [resumo].concat(doc.inventarios || []).slice(0, 12);
     delete doc.inventario;
-    salvarEstoqueRel(loja, doc);
+    salvarEstoqueRel(loja, doc, { inv: true });
     return resumo;
   }
   // ----- CMV da loja num período -----

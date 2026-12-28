@@ -52,6 +52,7 @@
   }
   const db = { doc: docRef, collection: (c) => colRef(c), enablePersistence: async () => {},
     batch: () => { const ops = []; return { update: (ref, d) => ops.push(() => ref.update(d)), set: (ref, d) => ops.push(() => ref.set(d)), commit: async () => { for (const o of ops) await o(); } }; } };
+  if (window.__MOCK_TX) db.runTransaction = async (fn) => fn({ get: (r) => r.get(), set: (r, d) => r.set(d), update: (r, d) => r.update(d) });
   const KUS = '__mockusers';
   const contas = () => JSON.parse(localStorage.getItem(KUS) || '{"victorrecife2008@gmail.com":{"senha":"senha-teste","uid":"uid-dono"}}');
   const salvarContas = (c) => localStorage.setItem(KUS, JSON.stringify(c));
