@@ -50,6 +50,12 @@ async def main():
         s2 = [await sal('SALAME A'), await sal('PRESUNTO A')]
         check(s2 == [2, 7.5], f'somar ou tirar: salame 3-1, presunto 5+2,5 = {s2}')
         await pg.screenshot(path='test/shots/ajuste-lote.png', full_page=True)
+        # outro administrador (não o principal) não tem acesso
+        await pg.evaluate("Store.perfil.dono = false; Store.perfil.email = 'outro@adm.com'")
+        await ir(pg, '#/estoque'); await pg.wait_for_timeout(200)
+        check(await pg.locator('a[href="#/ajuste-lote"]').count() == 0, 'outro admin não vê o botão de ajustar vários itens')
+        await ir(pg, '#/ajuste-lote'); await pg.wait_for_timeout(200)
+        check('Só o administrador principal' in await pg.inner_text('main'), 'e não abre a tela pelo endereço')
         check(not erros, f'sem erros: {erros}')
         await b.close()
 asyncio.run(main()); print('FALHAS:',len(falhas)); sys.exit(1 if falhas else 0)

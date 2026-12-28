@@ -184,7 +184,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = 'b6dd435e2c'; window.__VERSAO_EM = '2026-12-28T18:18:03Z';
+window.__VERSAO = '9ab4801977'; window.__VERSAO_EM = '2026-12-28T18:33:00Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -3915,7 +3915,10 @@ const BtPrinter = (() => {
   // relatório do admin: contagens diárias de cada loja (sistema × contado)
   // ===== Unidades iguais em todas as lojas =====
   // ===== Ajuste de vários itens de uma vez, por categoria (não é inventário: só corrige os itens que você mudar) =====
+  // só o administrador principal (dono do app) ajusta vários itens de uma vez
+  const ehDonoApp = () => !!(S.perfil && (S.perfil.dono || (typeof FirebaseSync !== 'undefined' && S.perfil.email && String(S.perfil.email).toLowerCase() === FirebaseSync.DONO)));
   VIEWS['ajuste-lote'] = () => {
+    if (!ehDonoApp()) return { html: '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Ajustar vários itens</h1></header><div class="sec"><div class="aviso warn">Só o administrador principal pode ajustar vários itens de uma vez.</div><a class="btn" href="#/estoque">Voltar ao estoque</a></div>', aba: 'estoque' };
     const loja = S.minhaLoja(), doc = S.estoqueRel(loja), itens = ((doc && doc.itens) || []).filter((i) => i.controla !== false);
     const st = ui.aj = ui.aj && ui.aj.loja === loja ? ui.aj : { loja, cat: '', busca: '', modo: 'saldo', motivo: 'Correção', obs: '', v: {} };
     const hdr = '<header class="hdr sub"><a class="voltar" href="#/estoque" aria-label="Voltar">' + I.voltar + '</a><h1>Ajustar vários itens<span class="sup">' + esc(loja) + '</span></h1></header>';
@@ -7952,7 +7955,7 @@ const BtPrinter = (() => {
     const manuais = ((doc && doc.manuais) || []).filter((m) => m.em.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
     let html = '<header class="hdr"><h1><span class="sup">Entradas, saídas e ajustes</span>Estoque · ' + esc(loja) + '</h1></header><div class="sec">' +
       '<div class="grid3"><button class="btn" data-a="mov" data-v="entrada" style="padding:0 6px">+ Entrada</button><button class="btn" data-a="mov" data-v="saida" style="padding:0 6px;background:#9A3412;border-color:#9A3412">− Saída</button><button class="btn sec2" data-a="mov" data-v="ajuste" style="padding:0 6px">Ajuste</button></div>' +
-      '<a class="btn sec2" href="#/ajuste-lote">Ajustar vários itens (por categoria)</a>' +
+      (ehDonoApp() ? '<a class="btn sec2" href="#/ajuste-lote">Ajustar vários itens (por categoria)</a>' : '') +
       '<a class="btn sec2" href="#/estoque-lojas">Estoque por loja (todas lado a lado)</a>' +
       '<a class="btn sec2" href="#/cmv">CMV por loja</a>' +
       '<a class="btn sec2" href="#/fichas">Fichas técnicas das pizzas</a>' +
