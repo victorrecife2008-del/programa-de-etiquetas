@@ -1151,13 +1151,13 @@
       if (window.__finFake) return window.__finFake(p, acao, marcar);
       const tok = typeof FirebaseSync !== 'undefined' && FirebaseSync.tokenLogin ? await FirebaseSync.tokenLogin() : '';
       if (!tok) throw new Error('sem login');
+      const arq = async (a, nome) => { if (!a) return null; try { const u = await S.lerAnexo(a); return { nome: nome + (/pdf/.test(a.tipo) ? '.pdf' : '.jpg'), tipo: a.tipo, base64: b64DeDataUrl(u) }; } catch (e) { return null; } };
+      const nomeArq = (t) => t + '-pedido-' + S.numPedido(p) + '-' + String(p.fornecedor || '').normalize('NFD').replace(/[^\w]+/g, '_').slice(0, 30);
       let corpo;
       if (acao === 'desfazer') corpo = { acao: 'desfazer', pedido: { id: p.id }, por: S.perfil ? S.perfil.nome : '' };
       else {
-        const arq = async (a, nome) => { if (!a) return null; try { const u = await S.lerAnexo(a); return { nome: nome + (/pdf/.test(a.tipo) ? '.pdf' : '.jpg'), tipo: a.tipo, base64: b64DeDataUrl(u) }; } catch (e) { return null; } };
         const loja = S.lojaPorNome(p.loja) || {}, e = p.entradaEstoque && !p.entradaEstoque.desfeita ? p.entradaEstoque : null;
-        const nfIt = (p.nfItens || []).filter((x) => !x.ignorar), valorNota = Math.round(nfIt.reduce((a, x) => a + (Number(x.qtd) || 0) * (Number(x.vUnit) || 0), 0) * 100) / 100;
-        const nomeArq = (t) => t + '-pedido-' + S.numPedido(p) + '-' + String(p.fornecedor || '').normalize('NFD').replace(/[^\w]+/g, '_').slice(0, 30);
+        const nfIt = (p.nfItens || []).filter((x) => !x.ignorar && !x.nfx), valorNota = Math.round(nfIt.reduce((a, x) => a + (Number(x.qtd) || 0) * (Number(x.vUnit) || 0), 0) * 100) / 100;
         corpo = {
           acao: 'enviar',
           pedido: { id: p.id, numero: S.numPedido(p), fornecedor: p.fornecedor, loja: p.loja, lojaCnpj: loja.cnpj || '', valor: Number(p.valor) || 0, resumo: (p.itens || []).slice(0, 3).map((i) => i.nome).join(', ') + ((p.itens || []).length > 3 ? '…' : ''),
@@ -1168,6 +1168,8 @@
         };
       }
       const post = async (c) => { const r = await fetch(FIN_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-firebase-token': tok }, body: JSON.stringify(c) }); const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || ('erro ' + r.status)); return j; };
+      const resumo0 = acao === 'desfazer' ? '' : corpo.pedido.resumo || '';
+      if (acao !== 'desfazer' && (p.nfsExtra || []).length) { corpo.pedido.resumo += ' · NF 1 de ' + (1 + p.nfsExtra.length); corpo.pedido.valor = (p.nf && p.nf.valor) || corpo.valorNota || corpo.pedido.valor; }
       if (acao !== 'desfazer' && (p.boletosExtra || []).length) { corpo.pedido.resumo += ' · boleto 1 de ' + (1 + p.boletosExtra.length); if (p.boleto && p.boleto.valor) corpo.valorNota = p.boleto.valor; }
       const j = await post(corpo);
       // mais de um boleto (parcelas): cada um vira uma conta a pagar própria no financeiro
@@ -1177,9 +1179,26 @@
         await post(Object.assign({}, corpo, { pedido: Object.assign({}, corpo.pedido, { id: p.id + '-p' + (k + 2), resumo: (corpo.pedido.resumo || '') + ' · boleto ' + (k + 2) + ' de ' + total }), nf: Object.assign({}, corpo.nf, { arquivo: null }),
           boleto: { valor: x.valor || 0, vencimento: x.vencimento || '', linha: x.linha || '', semBoleto: false, arquivo: arqB }, valorNota: x.valor || 0 }));
       }
+      // outras notas da mesma entrega: cada nota (e cada boleto dela) vira uma conta a pagar própria
+      const idsNotas = [], notas = acao === 'desfazer' ? [] : (p.nfsExtra || []), totNotas = 1 + notas.length;
+      for (let j = 0; j < notas.length; j++) {
+        const x = notas[j], base = p.id + '-n' + (j + 2), nfx = x.nf || {}, bx = x.boleto || {}, bols = x.boletosExtra || [];
+        const somaIt = Math.round((p.nfItens || []).filter((it) => it.nfx === j + 1 && !it.ignorar).reduce((a, it) => a + (Number(it.qtd) || 0) * (Number(it.vUnit) || 0), 0) * 100) / 100;
+        const rotulo = resumo0 + ' · NF ' + (j + 2) + ' de ' + totNotas;
+        const nfC = { numero: nfx.numero || '', chave: nfx.chave || '', cnpj: nfx.cnpj || '', emissao: /^\d{4}-\d{2}-\d{2}$/.test(nfx.emissao || '') ? nfx.emissao : '', semNota: false, arquivo: await arq(nfx.anexo, nomeArq('NF' + (j + 2))) };
+        await post(Object.assign({}, corpo, { pedido: Object.assign({}, corpo.pedido, { id: base, resumo: rotulo + (bols.length ? ' · boleto 1 de ' + (1 + bols.length) : ''), pagamento: x.pagamento || null, parcelas: 1 + bols.length, valor: nfx.valor || somaIt || 0 }), nf: nfC,
+          boleto: { valor: bx.valor || nfx.valor || 0, vencimento: bx.vencimento || (nfx.dups && nfx.dups[0] ? nfx.dups[0].venc : ''), linha: bx.linha || '', semBoleto: !!bx.semBoleto, arquivo: await arq(bx.anexo, nomeArq('boleto-NF' + (j + 2))) }, valorNota: bx.valor || nfx.valor || somaIt }));
+        idsNotas.push(base);
+        for (let k = 0; k < bols.length; k++) { const y = bols[k];
+          await post(Object.assign({}, corpo, { pedido: Object.assign({}, corpo.pedido, { id: base + '-p' + (k + 2), resumo: rotulo + ' · boleto ' + (k + 2) + ' de ' + (1 + bols.length), pagamento: x.pagamento || null }), nf: Object.assign({}, nfC, { arquivo: null }),
+            boleto: { valor: y.valor || 0, vencimento: y.vencimento || '', linha: y.linha || '', semBoleto: false, arquivo: await arq(y.anexo, 'boleto-' + (k + 2) + '-NF' + (j + 2)) }, valorNota: y.valor || 0 }));
+          idsNotas.push(base + '-p' + (k + 2)); }
+      }
+      // notas que saíram (ou conferência desfeita): avisa o financeiro
+      for (const idA of ((p.financeiro && p.financeiro.notasIds) || [])) if (!idsNotas.includes(idA)) { try { await post({ acao: 'desfazer', pedido: { id: idA }, por: S.perfil ? S.perfil.nome : '' }); } catch (e) { /* tenta de novo depois */ } }
       // boletos que saíram (ou conferência desfeita): avisa o financeiro de cada um
       for (let k = acao === 'desfazer' ? 0 : extras.length; k < antes; k++) { try { await post({ acao: 'desfazer', pedido: { id: p.id + '-p' + (k + 2) }, por: S.perfil ? S.perfil.nome : '' }); } catch (e) { /* tenta de novo depois */ } }
-      marcar({ status: acao === 'desfazer' ? 'desfeito' : 'enviado', erro: '', id: j.id || '', extras: acao === 'desfazer' ? 0 : extras.length });
+      marcar({ status: acao === 'desfazer' ? 'desfeito' : 'enviado', erro: '', id: j.id || '', extras: acao === 'desfazer' ? 0 : extras.length, notasIds: idsNotas });
       return true;
     } catch (e) {
       marcar({ status: acao === 'desfazer' ? 'desfazerPendente' : 'pendente', erro: String((e && e.message) || e).slice(0, 160), tentativas: ((S.pedido(id) || {}).financeiro || {}).tentativas + 1 || 1 });
@@ -1888,7 +1907,9 @@
   }
   const nfVazia = () => ({ numero: '', chave: '', info: null, foto: null, semNota: false, lendo: false, sug: null, boleto: null, semBoleto: false, mini: null, paginas: null, nfItens: null, xml: null, pagto: 'boleto', vencPg: '' });
   const nfInfoHtml = (st) => { const i = st.info; return i ? (i.chave ? (i.valida ? '✓ Chave válida · ' : '⚠ Chave com dígito errado · ') : '') + 'NF nº <b>' + esc(i.numero) + '</b>' + (i.serie ? ' · série ' + esc(i.serie) : '') + (i.cnpj ? ' · CNPJ ' + esc(i.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) : '') : ''; };
-  function nfBlocoHtml(st) {
+  // pf: prefixo das outras notas da mesma entrega ('x1', 'x2'…): muda os ids e as ações do bloco
+  function nfBlocoHtml(st, pf, titulo) {
+    if (pf) return nfBlocoHtml(st).replace(/(id|for)="(nf|bol)-/g, '$1="$2' + pf + '-').replace(/data-m="/g, 'data-m="' + pf).replace('<b>Nota fiscal</b>', '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>' + esc(titulo || 'Outra nota fiscal') + '</b><button class="lnk perigo" data-m="nfOutraTirar" data-n="' + pf + '">Tirar esta nota</button></div>');
     return '<div class="card" id="nf-bloco" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (st.semNota ? '#B3261E' : (st.foto || st.info) ? 'var(--green)' : 'var(--line)') + '">' +
       '<b>Nota fiscal</b>' +
       (st.semNota ? '<span style="color:#B3261E;font-size:14px">Chegou sem nota.</span>' :
@@ -1943,7 +1964,8 @@
     toast(b ? 'Boleto lido: ' + valorPedTxt({ valor: b.valor }) + (b.vencimento ? ', vence ' + S.fmtData(S.deKey(b.vencimento), true).slice(0, 5) : '') + '.' : 'Boleto guardado. Não consegui ler o código de barras: dá para digitar a linha depois, no pedido.');
     return Object.assign({ arquivo: { nome: r.nome, tipo: r.tipo, dados: r.dados }, mini: miniDeCanvas(r.paginas) }, b || {});
   }
-  function nfAcoes(st, p, redesenhar, aoPreencher, reabrir, aoNf) {
+  function nfAcoes(st, p, redesenhar, aoPreencher, reabrir, aoNf, pf) {
+    pf = pf || ''; const idn = (x) => 'nf' + pf + '-' + x;
     // boleto sem valor ou vencimento lido: usa a parcela da nota (XML) na mesma ordem
     const completarPeloXml = (b, k) => { const d = st.xml && st.xml.nota.dups[k]; if (d) { if (!b.valor) b.valor = d.valor; if (!b.vencimento) b.vencimento = d.venc; } return b; };
     const buscar = async (m) => {
@@ -1958,6 +1980,7 @@
       if (st.lendo) { const ch = await lerChaveDaFoto(st.foto.dados); st.lendo = false; if (ch) { definir(ch, m); toast('Chave da nota lida pelo código de barras.'); } else toast('Não consegui ler o código de barras: digite o número da nota.'); redesenhar(m); }
     };
     return {
+      __aoNf: aoNf,
       nfFoto: async () => {
         const r = await escanearDocumento('Escanear a nota fiscal', 'NF'); if (reabrir) reabrir(); const m = $('.modal-fundo'); if (!r) return;
         st.foto = { nome: r.nome, tipo: r.tipo, dados: r.dados }; st.mini = miniDeCanvas(r.paginas); st.paginas = r.paginas; st.nfItens = null; st.lendo = true; if (m) redesenhar(m);
@@ -2020,18 +2043,18 @@
         else toast('Escaneie a nota ou digite a chave antes, para colar no FSist.');
         window.open('https://www.fsist.com.br/', '_blank', 'noopener');
       },
-      xmlArq: (b, m) => { const x = $('#nf-xml', m); if (x) { x.value = ''; x.click(); } },
+      xmlArq: (b, m) => { const x = $('#' + idn('xml'), m); if (x) { x.value = ''; x.click(); } },
       xmlVer: () => { if (st.xml) verNotaXml(st.xml.nota, st.xml.texto, () => { if (reabrir) reabrir(); }); },
       bolSem: (b, m) => { if (st.pagto === 'dinheiro') { st.pagto = 'boleto'; st.semBoleto = false; } else { st.pagto = 'dinheiro'; st.semBoleto = true; st.boleto = null; st.boletosMais = []; if (!st.vencPg) st.vencPg = S.diaKey(new Date()); } redesenhar(m); },
       pgForma: (b, m) => { const v = b.dataset.v; st.pagto = v; st.semBoleto = v !== 'boleto'; if (v !== 'boleto') { st.boleto = null; st.boletosMais = []; if (!st.vencPg && v === 'pix') st.vencPg = S.diaKey(new Date()); if (v === 'cartao' && st.vencPg === S.diaKey(new Date())) st.vencPg = ''; } redesenhar(m); },
-      nfArq: (b, m) => { const x = $('#nf-arq', m); if (x) x.click(); },
+      nfArq: (b, m) => { const x = $('#' + idn('arq'), m); if (x) x.click(); },
       nfSem: (b, m) => { st.semNota = !st.semNota; redesenhar(m); },
       nfPreencher: (b, m) => { if (st.sug && aoPreencher) aoPreencher(st.sug.c); st.sug = null; redesenhar(m); },
       nfInput: (el, m) => {
-        if (el.id === 'nf-num') { clearTimeout(st._t); st._t = setTimeout(() => { const tinha = !!st.sug; definir(el.value, m); const d = $('#nf-info', m); if (d) d.innerHTML = nfInfoHtml(st); if (tinha) redesenhar(m); }, 500); return true; }
-        if ((el.id === 'nf-cam' || el.id === 'nf-arq') && el.files && el.files[0]) { foto(el.files[0], m); return true; }
-        if (el.id === 'nf-venc') { st.vencPg = el.value; el.style.borderColor = el.value ? '' : '#B26A00'; return true; }
-        if (el.id === 'nf-xml' && el.files && el.files[0]) {
+        if (el.id === idn('num')) { clearTimeout(st._t); st._t = setTimeout(() => { const tinha = !!st.sug; definir(el.value, m); const d = $('#' + idn('info'), m); if (d) d.innerHTML = nfInfoHtml(st); if (tinha) redesenhar(m); }, 500); return true; }
+        if ((el.id === idn('cam') || el.id === idn('arq')) && el.files && el.files[0]) { foto(el.files[0], m); return true; }
+        if (el.id === idn('venc')) { st.vencPg = el.value; el.style.borderColor = el.value ? '' : '#B26A00'; return true; }
+        if (el.id === idn('xml') && el.files && el.files[0]) {
           const f = el.files[0]; const fr = new FileReader();
           fr.onload = () => {
             let n; try { n = lerXmlNfe(String(fr.result)); } catch (e) { toast(e.message); return; }
@@ -2043,7 +2066,7 @@
               st.xml = { texto: String(fr.result), nota: n, nome: f.name }; st.nfItens = null; st.semNota = false;
               definir(n.chave || n.numero, m); toast('XML lido: NF ' + n.numero + ' · ' + plural(n.itens.length, 'produto', 'produtos') + '.');
               const mm = $('.modal-fundo'); if (mm) redesenhar(mm);
-              setTimeout(() => { if (modalAcoes.nfLer) modalAcoes.nfLer(); }, 50); // já abre os produtos para ligar ao estoque
+              setTimeout(() => { if (modalAcoes[pf + 'nfLer']) modalAcoes[pf + 'nfLer'](); }, 50); // já abre os produtos para ligar ao estoque
             };
             st.xmlAviso = avisos.length ? 'Atenção: ' + avisos.join(' e ') + '. Confira se é a nota desta entrega.' : '';
             aplicar();
@@ -2077,6 +2100,17 @@
     q.nf = { numero: st.numero || (xn && xn.numero) || '', chave: st.chave || (xn && xn.chave) || '', cnpj: i.cnpj || (xn && xn.cnpj) || '', serie: i.serie || (xn && xn.serie) || '', emissao: (xn && xn.emissao) || i.emissao || '', anexo, xml,
       valor: xn ? xn.valor : ((q.nf && q.nf.valor) || 0), dups: xn ? xn.dups : ((q.nf && q.nf.dups) || []), fornecedorNome: xn ? xn.fornecedor : ((q.nf && q.nf.fornecedorNome) || ''), em: new Date().toISOString(), por: S.perfil ? S.perfil.nome : '' };
   }
+  // outras notas da mesma entrega: cada uma com o seu arquivo, XML e boleto(s)
+  function gravarOutrasNotas(q, outras) {
+    const usadas = new Set(outras.map((o) => o.antigo).filter(Boolean));
+    (q.nfsExtra || []).forEach((x) => { if (usadas.has(x)) return; [x.nf && x.nf.anexo, x.nf && x.nf.xml, x.boleto && x.boleto.anexo].concat((x.boletosExtra || []).map((b) => b.anexo)).filter(Boolean).forEach((a) => S.excluirAnexo(a)); });
+    if (!outras.length) { delete q.nfsExtra; return; }
+    q.nfsExtra = outras.map((o) => {
+      const t = { id: q.id, nf: o.antigo ? o.antigo.nf : null, boleto: o.antigo ? o.antigo.boleto : null, boletosExtra: o.antigo ? o.antigo.boletosExtra : null };
+      gravarNfNoPedido(t, Object.assign({}, o, { nfItens: null }));
+      return { nf: t.nf, boleto: t.boleto || null, boletosExtra: t.boletosExtra || [], pagamento: t.pagamento || null };
+    });
+  }
   const nfFaltando = (st) => !st.semNota && !st.foto && !st.numero && !st.xml;
   const boletoFaltando = (st) => ((st.pagto || 'boleto') === 'boleto' && !st.semBoleto && !st.boleto) || ((st.pagto || 'boleto') !== 'boleto' && !st.vencPg);
   const MSG_BOLETO = 'Diga como foi o pagamento: escaneie o boleto, ou escolha Cartão, Pix ou Dinheiro com a data.';
@@ -2096,7 +2130,20 @@
     let quem = S.perfil ? S.perfil.nome : '', obs = '';
     const nfSt = nfVazia(); if (!(p.itens || []).length) nfSt.digitar = true;
     if (p.nf) { if (p.nf.semNota) nfSt.semNota = true; else { nfSt.numero = p.nf.numero || ''; nfSt.chave = p.nf.chave || ''; nfSt.info = S.lerChaveNfe(p.nf.chave || p.nf.numero); } }
-    if (p.nfItens) nfSt.nfItens = p.nfItens;
+    // outras notas da mesma entrega (itens do pedido que vieram em notas separadas, cada uma com seu boleto)
+    const outras = [];
+    const novaOutra = (x) => { const o = nfVazia(); o.digitar = true; o.pf = 'x' + (++seqOutra);
+      if (x) { if (x.nf) { o.numero = x.nf.numero || ''; o.chave = x.nf.chave || ''; o.info = S.lerChaveNfe(x.nf.chave || x.nf.numero); }
+        if (x.boleto) { if (x.boleto.semBoleto) { o.semBoleto = true; o.pagto = 'dinheiro'; } else o.boleto = { codigo: x.boleto.codigo, linha: x.boleto.linha, valor: x.boleto.valor, vencimento: x.boleto.vencimento, anexo: x.boleto.anexo }; }
+        if (x.pagamento) { o.pagto = x.pagamento.forma || o.pagto; if (o.pagto !== 'boleto') o.vencPg = x.pagamento.vencimento || ''; }
+        o.boletosMais = (x.boletosExtra || []).map((b) => Object.assign({}, b)); o.antigo = x; }
+      return o; };
+    let seqOutra = 0;
+    (p.nfsExtra || []).forEach((x, j) => { const o = novaOutra(x); const its = (p.nfItens || []).filter((it) => it.nfx === j + 1); if (its.length) o.nfItens = its; outras.push(o); });
+    if (p.nfItens) nfSt.nfItens = outras.length ? p.nfItens.filter((it) => !it.nfx) : p.nfItens;
+    // todos os produtos das notas juntos (cada um marcado com a nota de onde veio)
+    const todosNfItens = () => { const r = (nfSt.nfItens || []).map((it) => { const c = Object.assign({}, it); delete c.nfx; if (nfSt.numero) c.nf = nfSt.numero; return c; });
+      outras.forEach((o, j) => (o.nfItens || []).forEach((it) => r.push(Object.assign({}, it, { nfx: j + 1, nf: o.numero || '' })))); return r.length ? r : null; };
     if (p.boleto) { if (p.boleto.semBoleto) { nfSt.semBoleto = true; nfSt.pagto = 'dinheiro'; } else nfSt.boleto = { codigo: p.boleto.codigo, linha: p.boleto.linha, valor: p.boleto.valor, vencimento: p.boleto.vencimento }; }
     if (p.pagamento) { nfSt.pagto = p.pagamento.forma || nfSt.pagto; if (nfSt.pagto !== 'boleto') nfSt.vencPg = p.pagamento.vencimento || ''; }
     const un = (i) => String(i.unidade || 'UN').toLowerCase(), passo = (i) => /kg|^l$|lt/i.test(i.unidade || '') ? 0.5 : 1;
@@ -2105,8 +2152,8 @@
     const corpo = () => {
       const feitos = Object.keys(mk).length;
       if (!itens.length) return '<h3>Entrega sem pedido' + (p.fornecedor ? ' · ' + esc(p.fornecedor) : '') + '</h3><p class="dica" style="margin:0">Escaneie a nota (ou anexe o <b>XML</b>) e diga os produtos: <b>Ler os produtos da nota</b> ou <b>✍ Digitar os produtos</b>. No fim, diga como foi pago (boleto, cartão, Pix ou dinheiro) e o vencimento.</p>' +
-        (nfSt.nfItens && nfSt.nfItens.length ? '<div class="card" style="padding:10px 12px;border-left:4px solid var(--green)"><b>' + plural(nfSt.nfItens.filter((x) => !x.ignorar).length, 'produto vai', 'produtos vão') + ' entrar no estoque</b>' + nfSt.nfItens.filter((x) => !x.ignorar).map((x) => '<div style="font-size:13px;display:flex;justify-content:space-between;gap:8px"><span>' + esc(x.desc) + '</span><b>' + S.fmtNum(x.qtd * (x.fator || 1)) + ' ' + esc(String(x.unEst || x.un || '').toLowerCase()) + '</b></div>').join('') + '</div>' : '') +
-        nfBlocoHtml(nfSt) +
+        (todosNfItens() ? '<div class="card" style="padding:10px 12px;border-left:4px solid var(--green)"><b>' + plural(todosNfItens().filter((x) => !x.ignorar).length, 'produto vai', 'produtos vão') + ' entrar no estoque</b>' + todosNfItens().filter((x) => !x.ignorar).map((x) => '<div style="font-size:13px;display:flex;justify-content:space-between;gap:8px"><span>' + esc(x.desc) + '</span><b>' + S.fmtNum(x.qtd * (x.fator || 1)) + ' ' + esc(String(x.unEst || x.un || '').toLowerCase()) + '</b></div>').join('') + '</div>' : '') +
+        nfBlocoHtml(nfSt) + outras.map((o, j) => nfBlocoHtml(o, o.pf, 'Nota fiscal ' + (j + 2))).join('') + '<button class="btn sec2 peq" data-m="nfOutra">+ Outra nota fiscal (itens que vieram em outra nota)</button>' +
         '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(quem) + '" autocomplete="name"></div>' +
         '<div class="campo"><label class="lbl" for="rc-obs">Observação (opcional)</label><input id="rc-obs" class="inp" value="' + esc(obs) + '"></div>' +
         '<button class="btn" data-m="fim">✓ Confirmar recebimento</button><button class="btn sec2" data-m="nao">Cancelar</button>';
@@ -2124,7 +2171,7 @@
               '<span data-rt="' + k + '" style="font-size:13px;padding-bottom:8px">' + totalTxt(k) + '</span></span>' +
               (S.unNorm(unRec(k)) !== S.unNorm(unEstK[k]) ? '<span style="display:flex;align-items:center;gap:6px;font-size:14px;flex-wrap:wrap;background:var(--bg2,#f6f1e7);border-radius:8px;padding:6px 8px;margin-top:4px" onclick="event.stopPropagation()">1 <b>' + esc(unRec(k)) + '</b> =<input class="inp" style="width:80px;min-height:36px' + (fatorRec(k) > 0 ? '' : ';border-color:#B26A00') + '" inputmode="decimal" data-rf="' + k + '" value="' + (fatorRec(k) > 0 ? String(fatorRec(k)).replace('.', ',') : '') + '" placeholder="?"><b>' + esc(unEstK[k].toLowerCase()) + '</b><span data-rc="' + k + '" class="dica" style="margin:0">' + convTxt(k) + '</span></span>' : '') : '') + '</div>';
         }).join('') + '</div>' +
-        nfBlocoHtml(nfSt) +
+        nfBlocoHtml(nfSt) + outras.map((o, j) => nfBlocoHtml(o, o.pf, 'Nota fiscal ' + (j + 2))).join('') + '<button class="btn sec2 peq" data-m="nfOutra">+ Outra nota fiscal (itens que vieram em outra nota)</button>' +
         '<div class="campo"><label class="lbl" for="rc-nome">Quem recebeu</label><input id="rc-nome" class="inp" value="' + esc(quem) + '" autocomplete="name"></div>' +
         '<div class="campo"><label class="lbl" for="rc-obs">Observação (opcional)</label><input id="rc-obs" class="inp" value="' + esc(obs) + '" placeholder="Ex.: tomate veio amassado"></div>' +
         '<button class="btn" data-m="fim">✓ Confirmar recebimento</button><button class="btn sec2" data-m="nao">Cancelar</button>';
@@ -2134,20 +2181,29 @@
     const nfH = nfAcoes(nfSt, p, (m) => { guardar(m); redesenhar(m); }, (c) => {
       c.itens.forEach((x, k) => { if (!x.nf || mk[k]) return; rc[k] = x.nf.qtd; const q = Number(itens[k].qtd) || 0; mk[k] = x.nf.qtd >= q ? 'ok' : x.nf.qtd > 0 ? 'parte' : 'x'; });
       toast('Quantidades preenchidas pela nota. Confira o que chegou de verdade.');
-    }, () => abrir(), (nfIt) => {
+    }, () => abrir(), (nfIt0) => {
+      const nfIt = todosNfItens() || nfIt0 || [];
       const loja = S.lojaEstoquePedido(p), soma = {}; nfIt.forEach((x) => { if (x.itemId) soma[x.itemId] = (soma[x.itemId] || 0) + x.qtd; });
       const preco = {}; nfIt.forEach((x) => { if (x.itemId && x.vUnit > 0 && !preco[x.itemId]) preco[x.itemId] = Math.round(x.vUnit / (Number(x.fator) > 0 ? Number(x.fator) : 1) * 10000) / 10000; });
       const somaE = {}; nfIt.forEach((x) => { if (x.itemId) somaE[x.itemId] = (somaE[x.itemId] || 0) + x.qtd * (Number(x.fator) > 0 ? Number(x.fator) : 1); });
       itens.forEach((i, k) => { const id = S.itemEstoqueDoPedido(loja, i); if (!id) return; if (preco[id]) vr[k] = preco[id]; const v = somaE[id] || soma[id] || 0; rc[k] = Math.round(v * 1000) / 1000; const q2 = Number(i.qtd) || 0; mk[k] = v >= q2 ? 'ok' : v > 0 ? 'parte' : 'x'; });
       toast('Conferência preenchida com os produtos da nota.');
     });
+    const preencherPelaNota = nfH.__aoNf;
+    const ligarOutra = (o) => {
+      const a = nfAcoes(o, p, (m) => { guardar(m); redesenhar(m); }, null, () => abrir(), () => { if (preencherPelaNota) preencherPelaNota(); }, o.pf);
+      o.acoes = a;
+      Object.keys(a).forEach((k) => { if (k === 'nfInput' || k === '__aoNf') return; h[o.pf + k] = (b, m) => { if (m) guardar(m); return a[k](b, m); }; });
+    };
     const h = Object.assign({}, nfH, {
+      nfOutra: (b, m) => { guardar(m); const o = novaOutra(); outras.push(o); ligarOutra(o); redesenhar(m); const x = m.querySelector('#nf' + o.pf + '-bloco'); if (x) x.scrollIntoView({ block: 'center' }); },
+      nfOutraTirar: (b, m) => { guardar(m); const k = outras.findIndex((o) => o.pf === b.dataset.n); if (k < 0) return; const o = outras[k]; Object.keys(h).forEach((x) => { if (x.startsWith(o.pf) && /^x\d+[a-zA-Z]/.test(x)) delete h[x]; }); outras.splice(k, 1); redesenhar(m); },
       nfFoto: (b, m) => { guardar(m); nfH.nfFoto(b, m); },
       bolEscanear: (b, m) => { guardar(m); nfH.bolEscanear(b, m); },
       nfLer: (b, m) => { guardar(m); nfH.nfLer(b, m); },
       nao: () => { fecharModal(); if (p.semPedido) { const q = S.pedido(p.id); if (q && q.status === 'aguardando' && !(q.itens || []).length) S.excluirPedido(q.id); atualizar(); } },
       input: (el, m) => {
-        if (nfH.nfInput(el, m)) return; if (el.id === 'rc-nome') quem = el.value; if (el.id === 'rc-obs') obs = el.value;
+        if (nfH.nfInput(el, m)) return; for (const o of outras) if (o.acoes && o.acoes.nfInput(el, m)) return; if (el.id === 'rc-nome') quem = el.value; if (el.id === 'rc-obs') obs = el.value;
         const kq = el.dataset && el.dataset.rq, kv = el.dataset && el.dataset.rv;
         if (kq != null) { const k = Number(kq), v = numBr(el.value); rc[k] = v > 0 ? v : 0; marcaQ(k); }
         const ku = el.dataset && el.dataset.ru, kf = el.dataset && el.dataset.rf;
@@ -2169,10 +2225,13 @@
         if (semConv.length) { const k = semConv[0]; toast('Diga quanto vale 1 ' + unRec(k) + ' em ' + unEstK[k].toLowerCase() + ' (' + itens[k].nome + ').'); const x = m.querySelector('[data-rf="' + k + '"]'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } return; }
         const semValor = itens.map((i, k) => k).filter((k) => rc[k] > 0 && !(vr[k] > 0));
         if (semValor.length) { toast('Coloque o valor que chegou de: ' + semValor.map((k) => itens[k].nome).slice(0, 3).join(', ') + (semValor.length > 3 ? '…' : '') + '.'); const x = m.querySelector('[data-rv="' + semValor[0] + '"]'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } return; }
-        if (!itens.length && !(nfSt.nfItens && nfSt.nfItens.some((x) => x.itemId && !x.ignorar))) { toast(nfSt.semNota ? 'Entrega sem pedido precisa da nota: os produtos entram por ela.' : 'Leia os produtos da nota (XML ou foto) e ligue ao estoque antes de confirmar.'); const b2 = m.querySelector('#nf-bloco'); if (b2) b2.scrollIntoView({ block: 'center' }); return; }
+        if (!itens.length && !((todosNfItens() || []).some((x) => x.itemId && !x.ignorar))) { toast(nfSt.semNota ? 'Entrega sem pedido precisa da nota: os produtos entram por ela.' : 'Leia os produtos da nota (XML ou foto) e ligue ao estoque antes de confirmar.'); const b2 = m.querySelector('#nf-bloco'); if (b2) b2.scrollIntoView({ block: 'center' }); return; }
         if (!quem) { toast('Escreva quem recebeu.'); $('#rc-nome', m).focus(); return; }
         if (nfFaltando(nfSt)) { toast('Escaneie a nota fiscal ou digite o número. Se não veio nota, toque em "Chegou sem nota".'); const b2 = m.querySelector('#nf-bloco'); if (b2) b2.scrollIntoView({ block: 'center' }); return; }
         if (boletoFaltando(nfSt)) { toast(MSG_BOLETO); const b3 = m.querySelector('#nf-bloco'); if (b3) b3.scrollIntoView({ block: 'center' }); return; }
+        for (let j = 0; j < outras.length; j++) { const o = outras[j], b4 = m.querySelector('#nf' + o.pf + '-bloco');
+          if (o.semNota || nfFaltando(o)) { toast('Nota fiscal ' + (j + 2) + ': escaneie a nota ou digite o número (ou tire esta nota).'); if (b4) b4.scrollIntoView({ block: 'center' }); return; }
+          if (boletoFaltando(o)) { toast('Nota fiscal ' + (j + 2) + ': ' + MSG_BOLETO); if (b4) b4.scrollIntoView({ block: 'center' }); return; } }
         const conf = itens.map((i, k) => ({ produtoId: i.produtoId || '', nome: i.nome, unidade: i.unidade || '', pedida: Number(i.qtd) || 0, recebida: Number(rc[k]) || 0, preco: Number(vr[k]) || 0, precoPedido: Number(i.preco) || 0,
           unidadeRec: unRec(k), unidadeEst: unEstK[k], fator: fatorRec(k) || 1, recebidaEst: Math.round(qEst(k) * 1000) / 1000, precoEst: vr[k] > 0 && fatorRec(k) > 0 ? Math.round(vr[k] / fatorRec(k) * 10000) / 10000 : 0 }));
         const naUn = (c) => c.unidadeRec && S.unNorm(c.unidadeRec) !== S.unNorm(c.unidadeEst) ? c.recebidaEst : c.recebida;
@@ -2181,16 +2240,18 @@
         const q = S.pedido(p.id);
         Object.assign(q, { status: dif.length ? 'problema' : 'recebido', recebidoPor: quem, recebidoEm: new Date().toISOString(), recebidoUid: S.perfil ? S.perfil.uid : '', obsRecebimento: [resumo, obs].filter(Boolean).join(' · '), conferencia: conf });
         gravarNfNoPedido(q, nfSt);
+        gravarOutrasNotas(q, outras); if (outras.length) q.nfItens = todosNfItens() || undefined; if (!q.nfItens) delete q.nfItens;
         if (q.semPedido) {
           if (!q.fornecedor) q.fornecedor = (nfSt.xml && (nfSt.xml.nota.fantasia || nfSt.xml.nota.fornecedor)) || (q.nf && q.nf.cnpj ? 'CNPJ ' + fmtCnpj(q.nf.cnpj) : 'Fornecedor');
           q.status = 'recebido'; q.obsRecebimento = ['Entrega sem pedido', obs].filter(Boolean).join(' · ');
-          const its = (nfSt.nfItens || []).filter((x) => !x.ignorar); q.valor = (q.nf && q.nf.valor) || Math.round(its.reduce((a, x) => a + (x.vTot || x.qtd * x.vUnit || 0), 0) * 100) / 100;
+          const its = (todosNfItens() || []).filter((x) => !x.ignorar); q.valor = (q.nf && q.nf.valor && !outras.length) ? q.nf.valor : (q.nf && q.nf.valor && outras.every((o, j) => q.nfsExtra[j].nf.valor)) ? Math.round((q.nf.valor + q.nfsExtra.reduce((a, x) => a + x.nf.valor, 0)) * 100) / 100 : Math.round(its.reduce((a, x) => a + (x.vTot || x.qtd * x.vUnit || 0), 0) * 100) / 100;
         }
         S.salvarPedido(q); fecharModal();
         const fim2 = () => { if (depois) depois(); else atualizar(); };
         darEntradaPedido(q.id, (r) => { toast((dif.length ? 'Entrega conferida com ' + plural(dif.length, 'diferença', 'diferenças') : 'Entrega conferida') + (r && r.n ? ' · entrada de ' + plural(r.n, 'item', 'itens') + ' no estoque.' : '.')); enviarFinanceiro(q.id, 'enviar'); fim2(); });
       }
     });
+    outras.forEach(ligarOutra);
     const abrir = () => modal(corpo(), h);
     abrir();
   }
@@ -3384,6 +3445,22 @@
       ((e.pulados || []).length ? '<span class="dica" style="margin:0;color:#B26A00">Sem entrada: ' + esc(e.pulados.join(', ')) + '</span>' : '') + '</div>';
   }
   // seção "Boleto" na tela do pedido
+  // outras notas da mesma entrega (itens que vieram em notas separadas)
+  function outrasNotasHtml(p) {
+    const ns = p.nfsExtra || []; if (!ns.length) return '';
+    const hoje = S.deKey(S.diaKey(new Date()));
+    return '<div class="sec-t" style="padding:6px 0 0"><h2>Outras notas desta entrega</h2></div>' + ns.map((x, j) => {
+      const nf = x.nf || {}, bols = [x.boleto].concat(x.boletosExtra || []).filter((b) => b && !b.semBoleto), pg = x.pagamento || {};
+      const its = (p.nfItens || []).filter((it) => it.nfx === j + 1 && !it.ignorar);
+      return '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;border-left:4px solid var(--green)">' +
+        '<span><b>Nota fiscal ' + (j + 2) + (nf.numero ? ' · nº ' + esc(nf.numero) : '') + '</b>' + (nf.valor ? ' · ' + valorPedTxt({ valor: nf.valor }) : '') + '</span>' +
+        (its.length ? '<span class="dica" style="margin:0">' + its.map((it) => esc(it.desc) + ' ' + S.fmtNum(Number(it.qtd) || 0) + ' ' + esc(String(it.un || '').toLowerCase())).join(' · ') + '</span>' : '') +
+        (bols.length ? bols.map((b, k) => { const v = b.vencimento ? S.deKey(b.vencimento) : null, at = v && v < hoje;
+          return '<span style="font-size:14px">Boleto' + (bols.length > 1 ? ' ' + (k + 1) : '') + ': ' + (b.valor ? '<b>' + valorPedTxt({ valor: b.valor }) + '</b>' : '') + (v ? ' · vence <b style="color:' + (at ? '#B3261E' : 'inherit') + '">' + S.fmtData(v, true).slice(0, 5) + '</b>' : '') + (b.anexo ? ' <button class="lnk" data-a="nfxBol" data-j="' + j + '" data-k="' + k + '">ver</button>' : '') + '</span>'; }).join('')
+          : '<span style="font-size:14px">Pagamento: ' + esc({ cartao: 'Cartão', pix: 'Pix', dinheiro: 'Dinheiro' }[pg.forma] || 'sem boleto') + (pg.vencimento ? ' · ' + S.fmtData(S.deKey(pg.vencimento), true).slice(0, 5) : '') + '</span>') +
+        (nf.anexo ? '<button class="btn sec2 peq" data-a="nfxVer" data-j="' + j + '">' + I.pdf + 'Ver a nota</button>' : '') + '</div>';
+    }).join('');
+  }
   function boletoPedidoHtml(p) {
     const b = p.boleto;
     let h = '<div class="sec-t" style="padding:6px 0 0"><h2>Boleto</h2></div>';
@@ -3445,7 +3522,7 @@
       '<div class="sec-t" style="padding:6px 0 0"><h2>Romaneio</h2></div>' +
       ((p.anexos || []).length ? p.anexos.map((a, i) => '<button class="card linha" style="text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit" data-a="abrir" data-i="' + i + '"><span style="color:var(--green)">' + (/^image/.test(a.tipo) ? I.camera : I.pdf) + '</span><span class="tx"><span class="t1" style="word-break:break-all">' + esc(a.nome) + '</span><span class="t2">Toque para abrir</span></span></button>').join('')
         : '<div class="vazio" style="padding:14px">Sem romaneio. Toque em Editar para anexar o PDF ou a foto.</div>') +
-      finPedidoHtml(p) + nfPedidoHtml(p) + boletoPedidoHtml(p) + entradaPedidoHtml(p) +
+      finPedidoHtml(p) + nfPedidoHtml(p) + boletoPedidoHtml(p) + outrasNotasHtml(p) + entradaPedidoHtml(p) +
       '<div class="sec-t" style="padding:6px 0 0"><h2>Conferência</h2></div>' +
       '<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (ok ? (p.status === 'problema' ? '#B3261E' : 'var(--green)') : 'var(--line)') + '">' + statusPedTxt(p) + (p.obsRecebimento ? '<span>' + esc(p.obsRecebimento) + '</span>' : '') + '</div>' +
       '</div><div class="rodape-fixo" style="display:flex;flex-direction:column;gap:8px">' +
@@ -3459,6 +3536,8 @@
       bolAnexar: () => anexarBoletoPedido(p),
       finReenviar: async () => { toast('Enviando ao financeiro…'); const ok = await enviarFinanceiro(p.id, 'enviar'); toast(ok ? 'Conta enviada ao financeiro.' : 'Não foi: ' + ((S.pedido(p.id).financeiro || {}).erro || 'tente mais tarde')); atualizar(); },
       bolAbrir: () => { if (p.boleto && p.boleto.anexo) verEspelho(p.boleto.anexo, 'Boleto · ' + p.fornecedor); },
+      nfxVer: (b) => { const x = (p.nfsExtra || [])[Number(b.dataset.j)]; if (x && x.nf && x.nf.anexo) verEspelho(x.nf.anexo, 'Nota fiscal ' + (Number(b.dataset.j) + 2) + ' · ' + p.fornecedor); },
+      nfxBol: (b) => { const x = (p.nfsExtra || [])[Number(b.dataset.j)]; if (!x) return; const bols = [x.boleto].concat(x.boletosExtra || []).filter((y) => y && !y.semBoleto), y = bols[Number(b.dataset.k)]; if (y && y.anexo) verEspelho(y.anexo, 'Boleto da nota ' + (Number(b.dataset.j) + 2) + ' · ' + p.fornecedor); },
       bolAbrirX: (b) => { const x = (p.boletosExtra || [])[Number(b.dataset.i)]; if (x && x.anexo) verEspelho(x.anexo, 'Boleto ' + (Number(b.dataset.i) + 2) + ' · ' + p.fornecedor); },
       bolTirarX: (b) => { const q = S.pedido(p.id), k = Number(b.dataset.i), x = (q.boletosExtra || [])[k]; if (!x) return; if (x.anexo) S.excluirAnexo(x.anexo); q.boletosExtra.splice(k, 1); S.salvarPedido(q); if (q.financeiro && q.financeiro.status === 'enviado') enviarFinanceiro(q.id, 'enviar'); toast('Boleto tirado.'); atualizar(); },
       bolMaisP: async () => { const b = await escanearBoleto('boleto-' + ((p.boletosExtra || []).length + 2)); if (!b) { atualizar(); return; } const q = S.pedido(p.id), k = (q.boletosExtra || []).length + 1, d = q.nf && q.nf.dups && q.nf.dups[k];

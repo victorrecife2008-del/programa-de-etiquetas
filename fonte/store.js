@@ -1630,9 +1630,11 @@ const Store = (() => {
         if (cf) { if (cf.usado) return; cf.usado = true; it = Object.assign({}, it0, { qtd: cf.qtd, vUnit: cf.preco > 0 ? cf.preco : (Number(it0.vUnit) || 0) / (Number(it0.fator) > 0 ? Number(it0.fator) : 1), fator: 1 }); }
         if (it.ignorar || !(Number(it.qtd) > 0)) { if (!it.ignorar) pulados.push(it.desc); return; }
         if (!it.itemId) { pulados.push(it.desc); return; }
-        if (it.fonte === 'saipos' || (nf && Object.keys(lidas).some((x) => x.startsWith(nf + '|' + it.itemId + '|')))) { jaSaipos.push(it.desc); return; }
+        const nfI = it.nf || nf; // item de outra nota da mesma entrega
+        if (it.fonte === 'saipos' || (nfI && Object.keys(lidas).some((x) => x.startsWith(nfI + '|' + it.itemId + '|')))) { jaSaipos.push(it.desc); return; }
         const f = Number(it.fator) > 0 ? Number(it.fator) : 1, qE = Math.round(Number(it.qtd) * f * 1000) / 1000;
-        const r = movimentarEstoque(loja, { itemId: it.itemId, tipo: 'entrada', qtd: qE, motivo: 'Entrada por NF', obs: obs + (f !== 1 ? ' · ' + fmtNum(Number(it.qtd)) + ' ' + unNorm(it.un) + ' × ' + fmtNum(f) : ''), custo: Number(it.vUnit) > 0 ? Math.round(Number(it.vUnit) / f * 10000) / 10000 : undefined });
+        const obsI = it.nf && it.nf !== nf ? ['NF ' + it.nf, 'Pedido nº ' + numPedido(q), q.fornecedor].join(' · ') : obs;
+        const r = movimentarEstoque(loja, { itemId: it.itemId, tipo: 'entrada', qtd: qE, motivo: 'Entrada por NF', obs: obsI + (f !== 1 ? ' · ' + fmtNum(Number(it.qtd)) + ' ' + unNorm(it.un) + ' × ' + fmtNum(f) : ''), custo: Number(it.vUnit) > 0 ? Math.round(Number(it.vUnit) / f * 10000) / 10000 : undefined });
         if (r.ok) movs.push({ mov: r.mov, itemId: it.itemId, nome: r.item.nome, qtd: qE, unidade: r.item.unidade });
       });
       q.entradaEstoque = { em: new Date().toISOString(), por: perfil ? perfil.nome : '', loja, movs, pulados, jaSaipos, pelaNota: true };
