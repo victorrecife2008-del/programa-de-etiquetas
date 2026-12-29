@@ -177,6 +177,17 @@ a{color:var(--green)}
 .emblema{display:block;width:120px;height:auto;margin:0 auto 4px}
 .hdr .emblema-mini{width:58px;height:auto;flex:none}
 
+/* câmera do app (com flash) */
+.cam-fundo{position:fixed;inset:0;z-index:2000;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.cam-fundo video{width:100%;height:100%;object-fit:contain;background:#000}
+.cam-barra{position:absolute;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));display:flex;justify-content:space-around;align-items:center}
+.cam-bt{width:52px;height:52px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:22px}
+.cam-bt[aria-pressed=true]{background:#FFD54A;color:#000}
+.cam-disparo{width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:rgba(255,255,255,.85)}
+.cam-disparo:disabled{opacity:.5}
+.cam-msg{position:absolute;top:calc(14px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:#fff;margin:0;font-size:14px;text-shadow:0 1px 2px #000}
+.cam-nativa{position:absolute;bottom:calc(110px + env(safe-area-inset-bottom));background:none;border:0;color:#fff;text-decoration:underline;font-size:14px}
+
 </style>
 </head>
 <body>
@@ -184,7 +195,7 @@ a{color:var(--green)}
 <nav id="nav" class="nav" aria-label="Menu principal"></nav>
 <div id="area-impressao" aria-hidden="true"></div>
 <script>
-window.__VERSAO = '1aecf8ad9b'; window.__VERSAO_EM = '2026-12-29T15:04:15Z';
+window.__VERSAO = '494dab0bde'; window.__VERSAO_EM = '2026-12-29T19:38:47Z';
 // Recursos de app instalável (PWA): service worker e botão "Instalar".
 (() => {
   let pedido = null;
@@ -4292,6 +4303,8 @@ const BtPrinter = (() => {
       const video = $('#lt-video'); if (!video) { fim(); return; }
       video.srcObject = stream;
       try { await video.play(); } catch (e) { /* autoplay */ }
+      { const tr = stream.getVideoTracks()[0]; if (flashPreferido() && await ligarFlash(tr, true)) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sec2 peq'; b.style.cssText = 'width:auto;padding:0 12px;margin-top:6px'; let on = true; b.textContent = '⚡ Flash ligado';
+        b.onclick = async () => { on = !on; try { localStorage.setItem('camFlash', on ? '1' : '0'); } catch (e) { /* ok */ } await ligarFlash(tr, on); b.textContent = on ? '⚡ Flash ligado' : '⚡ Flash desligado'; }; const mm = $('#lt-msg'); if (mm) mm.after(b); } }
       let det;
       try { const sup = await BarcodeDetector.getSupportedFormats(); det = new BarcodeDetector({ formats: FORMATOS.filter((f) => sup.includes(f)) }); }
       catch (e) { det = new BarcodeDetector(); }
@@ -5004,14 +5017,63 @@ const BtPrinter = (() => {
   })();
   const NOME_MODO = { realce: 'Realçado', pb: 'Preto e branco', cor: 'Cor original' };
   const blobParaDataUrl = (b) => new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); });
+  // ===== Câmera do app com o flash (lanterna) já ligado =====
+  // No iPhone o navegador não deixa ligar o flash: lá abre a câmera do próprio celular (o flash fica no botão de raio dela).
+  const ehIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const flashPreferido = () => { try { return localStorage.getItem('camFlash') !== '0'; } catch (e) { return true; } };
+  async function ligarFlash(track, ligar) {
+    try { const c = track.getCapabilities ? track.getCapabilities() : {}; if (!c.torch) return false; await track.applyConstraints({ advanced: [{ torch: !!ligar }] }); return true; } catch (e) { return false; }
+  }
+  function cameraNativa(multi) {
+    return new Promise((ok) => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment'); if (multi) i.multiple = true;
+      i.onchange = () => ok(i.files && i.files.length ? Array.from(i.files) : null); i.click(); });
+  }
+  // devolve [File] (a foto tirada) ou null se cancelar
+  async function tirarFoto() {
+    // câmera do app só no Android (celular): no iPhone e no computador continua a câmera/arquivo do próprio aparelho
+    if (ehIos() || !/Android/i.test(navigator.userAgent) || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return cameraNativa();
+    return new Promise((fim) => {
+      let stream = null, track = null, flash = flashPreferido(), temFlash = false, acabou = false;
+      const fundo = document.createElement('div'); fundo.className = 'cam-fundo';
+      fundo.innerHTML = '<video playsinline muted autoplay></video><div class="cam-barra"><button type="button" class="cam-bt" data-c="sair" aria-label="Cancelar">✕</button>' +
+        '<button type="button" class="cam-disparo" data-c="foto" aria-label="Tirar foto"></button><button type="button" class="cam-bt" data-c="flash" aria-label="Flash" aria-pressed="false">⚡</button></div>' +
+        '<p class="cam-msg" role="status">Abrindo a câmera…</p><button type="button" class="cam-nativa" data-c="nativa">Usar a câmera do celular</button>';
+      document.body.appendChild(fundo);
+      const video = fundo.querySelector('video'), msg = fundo.querySelector('.cam-msg'), btF = fundo.querySelector('[data-c=flash]');
+      const sair = (r) => { if (acabou) return; acabou = true; if (track) ligarFlash(track, false); if (stream) stream.getTracks().forEach((t) => t.stop()); fundo.remove(); fim(r); };
+      const pintarFlash = () => { btF.setAttribute('aria-pressed', String(temFlash && flash)); btF.style.opacity = temFlash ? '' : '.35'; msg.textContent = temFlash ? (flash ? 'Flash ligado' : 'Flash desligado') : 'Este aparelho não deixa ligar o flash por aqui.'; };
+      fundo.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-c]'); if (!b) return; const c = b.dataset.c;
+        if (c === 'sair') sair(null);
+        else if (c === 'nativa') { if (track) ligarFlash(track, false); if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; fundo.style.display = 'none'; const r = await cameraNativa(); sair(r); }
+        else if (c === 'flash') { if (!temFlash) return; flash = !flash; try { localStorage.setItem('camFlash', flash ? '1' : '0'); } catch (e2) { /* ok */ } await ligarFlash(track, flash); pintarFlash(); }
+        else if (c === 'foto') {
+          if (!track || video.readyState < 2) return; b.disabled = true; msg.textContent = 'Tirando a foto…';
+          let blob = null;
+          try { if ('ImageCapture' in window) { const ic = new ImageCapture(track); blob = await Promise.race([ic.takePhoto(), new Promise((_, n) => setTimeout(() => n(new Error('t')), 4000))]); } } catch (e2) { blob = null; }
+          if (!blob) { const cv = document.createElement('canvas'); cv.width = video.videoWidth; cv.height = video.videoHeight; cv.getContext('2d').drawImage(video, 0, 0); blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.92)); }
+          if (!blob) { b.disabled = false; msg.textContent = 'Não consegui tirar a foto. Tente de novo.'; return; }
+          sair([new File([blob], 'foto-' + Date.now() + '.jpg', { type: blob.type || 'image/jpeg' })]);
+        }
+      });
+      (async () => {
+        try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } }, audio: false }); }
+        catch (e) { if (acabou) return; msg.textContent = 'Não consegui abrir a câmera por aqui.'; fundo.querySelector('[data-c=foto]').disabled = true; return; }
+        if (acabou) { stream.getTracks().forEach((t) => t.stop()); return; }
+        track = stream.getVideoTracks()[0]; video.srcObject = stream; try { await video.play(); } catch (e) { /* autoplay */ }
+        temFlash = !!(track.getCapabilities && (track.getCapabilities() || {}).torch);
+        if (temFlash && flash) await ligarFlash(track, true);
+        pintarFlash();
+      })();
+    });
+  }
   // abre o scanner: devolve { nome, tipo: 'application/pdf', dados (data URL), paginas: [canvas] } ou null se cancelar
   function escanearDocumento(titulo, nomeArq) {
     return new Promise((fim) => {
       const pags = []; let foto = null, q = null, modo = 'auto', fundo = null, pronto = false;
       const sair = (r) => { if (pronto) return; pronto = true; fecharModal(); fim(r); };
-      const pedirFoto = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment');
-        i.onchange = async () => { const f = i.files && i.files[0]; if (!f) return; try { toast('Procurando as bordas do documento…'); foto = Scan.paraCanvas(await Scan.carregar(f), 4096); q = Scan.cantos(foto); tela(); } catch (e) { toast(e.message); } };
-        i.click(); };
+      const pedirFoto = async () => { const fs = await tirarFoto(); const f = fs && fs[0]; if (!f) return;
+        try { toast('Procurando as bordas do documento…'); foto = Scan.paraCanvas(await Scan.carregar(f), 4096); q = Scan.cantos(foto); tela(); } catch (e) { toast(e.message); } };
       const corpo = () => {
         if (!foto) return '<h3>' + esc(titulo) + '</h3>' +
           (pags.length ? '<p style="margin:0">' + plural(pags.length, 'página pronta', 'páginas prontas') + '.</p><div style="display:flex;gap:6px;overflow-x:auto">' + pags.map((c, i) => '<img src="' + c.toDataURL('image/jpeg', 0.5) + '" alt="Página ' + (i + 1) + '" style="height:110px;border:1px solid var(--line);border-radius:6px">').join('') + '</div>' : '<p class="dica" style="margin:0">Coloque o documento numa superfície escura, com boa luz, e fotografe de cima. Depois você ajusta os cantos.</p>') +
@@ -6880,7 +6942,8 @@ const BtPrinter = (() => {
     const lerCampos = () => { p.fornecedor = $('#pd-forn').value.trim(); p.loja = $('#pd-loja').value; p.dia = $('#pd-dia').value || p.dia; p.obs = $('#pd-obs').value.trim(); p.prazo = $('#pd-prazo').value.trim(); p.valor = S.num($('#pd-valor').value) || 0; lerItensPed(p); };
     return { html, semNav: true, acoes: {
       arq: () => { lerCampos(); $('#pd-arq').click(); },
-      foto: () => { lerCampos(); $('#pd-cam').click(); },
+      foto: async () => { lerCampos(); const fs = await tirarFoto(); if (!fs) return; const x = $('#pd-cam'); if (!x) return;
+        try { const dt = new DataTransfer(); fs.forEach((f) => dt.items.add(f)); x.files = dt.files; x.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { toast('Não consegui usar a foto. Tente pelo botão Arquivo.'); } },
       tirarAnx: (b) => { lerCampos(); R.tirar.push(b.dataset.id); atualizar(); },
       tirarNovo: (b) => { lerCampos(); R.novos.splice(Number(b.dataset.i), 1); atualizar(); },
       pdPrazo: (b) => { lerCampos(); p.prazo = b.dataset.v; atualizar(); },
