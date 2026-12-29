@@ -1210,7 +1210,7 @@
     const lojas = S.lojasPermitidas ? S.lojasPermitidas() : S.lojas().map((l) => l.nome), minha = S.minhaLoja();
     modal('<h3>Entrega com nota sem pedido</h3><p class="dica" style="margin:0">Para mercadoria que chegou com nota fiscal e não está em Pedidos. Os produtos entram pela nota.</p>' +
       '<div class="campo"><label class="lbl" for="sp-forn">Fornecedor</label><input id="sp-forn" class="inp" list="sp-forns" placeholder="Pode deixar em branco: pego da nota" autocomplete="off"><datalist id="sp-forns">' + S.fornecedores().map((f) => '<option value="' + esc(f) + '">').join('') + '</datalist></div>' +
-      '<div class="campo"><label class="lbl" for="sp-loja">Loja que recebeu</label><select id="sp-loja" class="inp">' + lojas.map((l) => { const n = typeof l === 'string' ? l : l.nome; return '<option' + (S.norm(n) === S.norm(minha) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo"><label class="lbl" for="sp-loja">Loja (para lançar no financeiro)</label><select id="sp-loja" class="inp">' + lojas.map((l) => { const n = typeof l === 'string' ? l : l.nome; return '<option' + (S.norm(n) === S.norm(minha) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select><p class="dica" style="margin:4px 0 0">Os produtos entram no estoque de ' + esc(S.lojaEstoquePedido({ semPedido: true })) + '. A loja escolhida aqui é só para a conta a pagar no financeiro.</p></div>' +
       '<button class="btn" data-m="ok">Continuar: nota e produtos</button><button class="btn sec2" data-m="nao">Cancelar</button>', {
       nao: fecharModal,
       ok: async (bb, m) => {
@@ -1934,7 +1934,7 @@
       bolMais: async () => { const b = await escanearBoleto('boleto-' + ((st.boletosMais || []).length + 2)); if (reabrir) reabrir(); if (b) { st.boletosMais = (st.boletosMais || []).concat([completarPeloXml(b, (st.boletosMais || []).length + 1)]); } const m = $('.modal-fundo'); if (m) redesenhar(m); },
       bolTirar: (b, m) => { st.boletosMais.splice(Number(b.dataset.i), 1); redesenhar(m); },
       nfLer: async () => {
-        const loja = p.loja || S.minhaLoja(), cnpj = (st.xml && st.xml.nota.cnpj) || (st.info && st.info.cnpj) || p.fornecedor || '';
+        const loja = S.lojaEstoquePedido(p), cnpj = (st.xml && st.xml.nota.cnpj) || (st.info && st.info.cnpj) || p.fornecedor || '';
         let itens = st.nfItens ? st.nfItens.map((x) => Object.assign({}, x, { certeza: 'escolhido' })) : [];
         if (!itens.length && st.xml) itens = S.ligarItensNf(loja, cnpj, st.xml.nota.itens.map((x) => Object.assign({}, x)));
         if (!itens.length && st.numero) itens = await S.itensNfSaipos(loja, st.numero, p.dia);
@@ -1958,7 +1958,7 @@
         });
       },
       nfDigitar: () => {
-        const loja = p.loja || S.minhaLoja(), cnpj = (st.info && st.info.cnpj) || p.fornecedor || '';
+        const loja = S.lojaEstoquePedido(p), cnpj = (st.info && st.info.cnpj) || p.fornecedor || '';
         const itens = (st.nfItens || []).map((x) => Object.assign({}, x, { certeza: 'escolhido' }));
         if (!itens.length) itens.push({ desc: '', un: 'UN', qtd: 0, vUnit: 0, itemId: '', certeza: '', duvidas: [], novo: true, fonte: 'manual', fator: 0 });
         revisarItensNf(itens, loja, cnpj, 'Produtos da entrega', (r) => { if (r) { st.nfItens = r; if (aoNf) aoNf(r); } if (reabrir) reabrir(); });
@@ -2033,7 +2033,7 @@
   function receberPedidoItens(p, depois) {
     const itens = p.itens || [], rc = {}, mk = {}, vr = {}, uc = {}, fc = {};
     // unidade do item no estoque (para converter o que chegou: peça → kg, g → kg, cx → un…)
-    const lojaR = p.loja || S.minhaLoja(), estR = (S.estoqueRel(lojaR) || { itens: [] }).itens;
+    const lojaR = S.lojaEstoquePedido(p), estR = (S.estoqueRel(lojaR) || { itens: [] }).itens;
     const unEstK = itens.map((i) => { const id = S.itemEstoqueDoPedido(lojaR, i), e = id && estR.find((x) => x.id === id); return String((e && e.unidade) || i.unidade || 'UN').toUpperCase(); });
     const UNS_REC = ['KG', 'G', 'UN', 'PÇ', 'L', 'ML', 'CX', 'PCT', 'FD', 'DZ', 'BD'];
     const unRec = (k) => uc[k] || unEstK[k];
@@ -2084,7 +2084,7 @@
       c.itens.forEach((x, k) => { if (!x.nf || mk[k]) return; rc[k] = x.nf.qtd; const q = Number(itens[k].qtd) || 0; mk[k] = x.nf.qtd >= q ? 'ok' : x.nf.qtd > 0 ? 'parte' : 'x'; });
       toast('Quantidades preenchidas pela nota. Confira o que chegou de verdade.');
     }, () => abrir(), (nfIt) => {
-      const loja = p.loja || S.minhaLoja(), soma = {}; nfIt.forEach((x) => { if (x.itemId) soma[x.itemId] = (soma[x.itemId] || 0) + x.qtd; });
+      const loja = S.lojaEstoquePedido(p), soma = {}; nfIt.forEach((x) => { if (x.itemId) soma[x.itemId] = (soma[x.itemId] || 0) + x.qtd; });
       const preco = {}; nfIt.forEach((x) => { if (x.itemId && x.vUnit > 0 && !preco[x.itemId]) preco[x.itemId] = Math.round(x.vUnit / (Number(x.fator) > 0 ? Number(x.fator) : 1) * 10000) / 10000; });
       const somaE = {}; nfIt.forEach((x) => { if (x.itemId) somaE[x.itemId] = (somaE[x.itemId] || 0) + x.qtd * (Number(x.fator) > 0 ? Number(x.fator) : 1); });
       itens.forEach((i, k) => { const id = S.itemEstoqueDoPedido(loja, i); if (!id) return; if (preco[id]) vr[k] = preco[id]; const v = somaE[id] || soma[id] || 0; rc[k] = Math.round(v * 1000) / 1000; const q2 = Number(i.qtd) || 0; mk[k] = v >= q2 ? 'ok' : v > 0 ? 'parte' : 'x'; });
@@ -2147,9 +2147,9 @@
   function darEntradaPedido(id, fim) {
     const falta = S.itensSemEstoqueNoPedido(id), q = S.pedido(id);
     if (!falta.length) { fim(S.entradaPedido(id)); return; }
-    const est = (S.estoqueRel(q.loja) || { itens: [] }).itens.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), esc2 = {};
+    const est = (S.estoqueRel(S.lojaEstoquePedido(q)) || { itens: [] }).itens.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), esc2 = {};
     const opts = '<option value="">— escolha o item do estoque —</option>' + est.map((i) => '<option value="' + esc(i.id) + '">' + esc(i.nome) + ' (' + esc(String(i.unidade || '').toLowerCase()) + ')</option>').join('') + '<option value="-">Não dar entrada deste item</option>';
-    modal('<h3>Dar entrada no estoque</h3><p class="dica" style="margin:0">' + plural(falta.length, 'item do pedido não está ligado', 'itens do pedido não estão ligados') + ' a um item do estoque de ' + esc(q.loja) + '. Escolha qual é (o app lembra da próxima vez).</p>' +
+    modal('<h3>Dar entrada no estoque</h3><p class="dica" style="margin:0">' + plural(falta.length, 'item do pedido não está ligado', 'itens do pedido não estão ligados') + ' a um item do estoque de ' + esc(S.lojaEstoquePedido(q)) + '. Escolha qual é (o app lembra da próxima vez).</p>' +
       falta.map((f) => '<div class="campo"><label class="lbl" for="ep-' + f.k + '">' + esc(f.nome) + ' · chegou ' + S.fmtNum(f.recebida) + ' ' + esc(String(f.unidade || '').toLowerCase()) + '</label><select id="ep-' + f.k + '" class="inp" data-ep="' + f.k + '">' + opts + '</select></div>').join('') +
       '<button class="btn" data-m="ok">✓ Dar entrada</button><button class="btn sec2" data-m="nao">Agora não</button>', {
       input: (el) => { if (el.dataset && el.dataset.ep != null) esc2[el.dataset.ep] = el.value; },

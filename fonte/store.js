@@ -1277,6 +1277,8 @@ const Store = (() => {
   // ===== Cotações (pedido da semana): itens com estoque e quanto pedir, preços de cada fornecedor e os pedidos gerados =====
   // (guardadas na coleção dos pedidos, com tipo 'cotacao': mesmas permissões das lojas)
   // a cotação é só de Boa Viagem: quem tem acesso a Boa Viagem (ou admin) vê e cria, seja qual for a loja que está vendo
+  // entrega com nota sem pedido entra sempre no estoque de Boa Viagem (a loja escolhida serve só para o financeiro); pedido normal entra na loja do pedido
+  const lojaEstoquePedido = (q) => q && q.semPedido ? lojaCotacao() : ((q && q.loja) || minhaLoja());
   const lojaCotacao = () => { const l = lojaPorNome('Boa Viagem') || mem.config.lojas.find((x) => /boa\s*viagem/i.test(x.nome)) || matriz(); return l ? l.nome : 'Boa Viagem'; };
   // o que cada responsável pode acessar (admin acessa tudo). Guardado como lista do que está BLOQUEADO: quem não tem nada marcado acessa tudo
   const ACESSOS = [['etiquetas', 'Produção e etiquetas'], ['produtos', 'Produtos'], ['transf', 'Transferências'], ['nfe', 'Emitir NF-e da transferência'], ['req', 'Requisição'], ['estoque', 'Estoque e inventário'], ['pedidos', 'Pedidos'], ['cotacoes', 'Cotação'], ['relatorio', 'Relatório']];
@@ -1609,13 +1611,13 @@ const Store = (() => {
   }
   function itensSemEstoqueNoPedido(id) {
     const q = mem.pedidos.get(id); if (!q || (q.nfItens || []).length) return [];
-    return (q.conferencia || []).map((c, k) => ({ k, c })).filter((x) => x.c.recebida > 0 && !itemEstoqueDoPedido(q.loja, Object.assign({}, (q.itens || [])[x.k] || {}, { nome: x.c.nome, produtoId: x.c.produtoId }))).map((x) => ({ k: x.k, nome: x.c.nome, recebida: x.c.recebida, unidade: x.c.unidade }));
+    return (q.conferencia || []).map((c, k) => ({ k, c })).filter((x) => x.c.recebida > 0 && !itemEstoqueDoPedido(lojaEstoquePedido(q), Object.assign({}, (q.itens || [])[x.k] || {}, { nome: x.c.nome, produtoId: x.c.produtoId }))).map((x) => ({ k: x.k, nome: x.c.nome, recebida: x.c.recebida, unidade: x.c.unidade }));
   }
   // escolhas: { k: itemId | '' (não dar entrada) } para os itens que o app não ligou sozinho
   function entradaPedido(id, escolhas) {
     const q = mem.pedidos.get(id); if (!q || (!q.conferencia && !(q.nfItens || []).length)) return { n: 0 };
     if (q.entradaEstoque && !q.entradaEstoque.desfeita) return { n: 0, ja: true };
-    const loja = q.loja || minhaLoja(), nf = q.nf && q.nf.numero ? q.nf.numero : '';
+    const loja = lojaEstoquePedido(q), nf = q.nf && q.nf.numero ? q.nf.numero : '';
     const obs = [nf ? 'NF ' + nf : (q.nf && q.nf.semNota ? 'sem nota' : ''), 'Pedido nº ' + numPedido(q), q.fornecedor].filter(Boolean).join(' · ');
     const lig = Object.assign({}, (mem.config && mem.config.pedidoVinc) || {}); let mudouLig = false;
     const movs = [], pulados = [], jaSaipos = [];
@@ -2058,7 +2060,7 @@ const Store = (() => {
     emitir('dados');
   }
 
-  return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
+  return { cmvTeorico, vincularVendaItem, aplicarVendasApi, vendasApiInfo, testeVendasApi, consumoPelasVendas, ignorarVendaProduto, fichasTecnicas, ajustarFicha, corrigirLanc, agruparLancs, ouvirLinkGeral, contagemPessoalAtiva, itensContagemPessoa, contagemPessoa, ACESSOS, temAcesso, lojaCotacao, lojaEstoquePedido, podeCotar, salvarLinkCotacao, ouvirLinkCotacao, cotacoes, cotacao, salvarCotacao, novaCotacao, excluirCotacao, idItemEst, estoqueCarregado, cfgContagem, lojaFazContagem, itensContagemDia, contagemDoDia, registrarContagemDiaria,
     get transfBloqueada() { return !!mem.transfBloq; },
     lojas, lojaPorNome, matriz, minhaLoja, lojaDoCadastro, escolherLoja, vendoMatriz, lojasPermitidas, salvarLoja, tornarMatriz, excluirLoja, salvarFiscalLoja, salvarFiscalProduto, proximoNumeroPedido, numerarPedidosAntigos, numPedido, estoqueNoDia, buscarLote, unEst, movsSaipos, get versaoMovsSaipos() { return versaoMovsSaipos; }, ehInsumoBruto, insumoSugerido, ehCozimento, perdaDe, insumoDoProduto, custoDaProducao,
     estoqueStatus, estoqueLojas, estoqueRel, idEstoqueRel, importarMovimentos, previaImportacao, previaTransfEstoque, salvarVinculo, lancarPendencia, juntarItens, diferencasUnidade, padronizarUnidade, igualarItensA, ajustarItemEstoque, contagemEstoque, movimentarEstoque, estornarMov, baixaEstoque, entradaEstoque, estornarLote, conferirProducao, desfazerConferencia, salvarEstoqueProduto, adicionarCodigo, cmvLoja, unNorm, fatorUn, convLembrada, ncmsDoEstoque, financeiroLigado, financeiroDesde, financeiroVale, ligarFinanceiro, movimentarVarios, ligarItensNf, lembrarItensNf, itensNfSaipos, itemEstoqueDoPedido, itensSemEstoqueNoPedido, entradaPedido, desfazerEntradaPedido, lerChaveNfe, salvarNfPedido, tirarNfPedido, conciliarNfPedido, inventarioCompleto, marcarInventarioCmv, iniciarInventario, alcanceInventario, contarInventario, cancelarInventario, linhasInventario, finalizarInventario, requisicoes, requisicao, salvarReq, novaReq, excluirReq,
